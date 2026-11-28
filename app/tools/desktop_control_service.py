@@ -7,6 +7,7 @@ A user must explicitly arm control from the local IDE before ATM can interact.
 import asyncio
 import base64
 import io
+import importlib.util
 import logging
 import os
 import platform
@@ -30,6 +31,15 @@ class DesktopControlService:
         system = platform.system().lower()
         if system not in {"windows", "darwin", "linux"}:
             return {"supported": False, "reason": f"Unsupported operating system: {system}"}
+        missing_dependencies = [
+            module for module in ("pyautogui", "mss", "PIL")
+            if importlib.util.find_spec(module) is None
+        ]
+        if missing_dependencies:
+            return {
+                "supported": False,
+                "reason": "Missing desktop dependencies: " + ", ".join(missing_dependencies),
+            }
         if system == "linux":
             if os.environ.get("WAYLAND_DISPLAY"):
                 return {
