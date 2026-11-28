@@ -30,7 +30,7 @@ class DesktopControlService:
         if system not in {"windows", "darwin", "linux"}:
             return {"supported": False, "reason": f"Unsupported operating system: {system}"}
         if system == "linux":
-            if os.environ.get("WAYLAND_DISPLAY") and not os.environ.get("DISPLAY"):
+            if os.environ.get("WAYLAND_DISPLAY"):
                 return {
                     "supported": False,
                     "reason": "Wayland session detected. Native portal support is required; X11 automation is not available.",
@@ -107,14 +107,15 @@ class DesktopControlService:
                     raise ValueError(f"Monitor must be between 0 and {len(monitors) - 1}.")
                 shot = capture.grab(monitors[monitor_index])
                 image = Image.frombytes("RGB", shot.size, shot.rgb)
+                image.thumbnail((1600, 1600))
                 buffer = io.BytesIO()
-                image.save(buffer, format="PNG", optimize=True)
+                image.save(buffer, format="JPEG", quality=82, optimize=True)
                 encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
                 return {
                     "success": True,
                     "width": image.width,
                     "height": image.height,
-                    "image_data_url": f"data:image/png;base64,{encoded}",
+                    "image_data_url": f"data:image/jpeg;base64,{encoded}",
                     "message": "Screenshot captured and attached to the ATM vision context.",
                 }
 
