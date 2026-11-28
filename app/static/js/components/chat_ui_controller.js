@@ -44,6 +44,20 @@ function debouncedTreeReload() {
     }, 300);
 }
 
+function normalizeErrorText(value) {
+    if (value instanceof Error) return value.message || value.name || "Unknown error";
+    if (typeof value === "string") return value.trim() || "Unknown error";
+    if (value && typeof value === "object") {
+        for (const key of ["message", "detail", "error", "reason", "description"]) {
+            const nested = value[key];
+            if (typeof nested === "string" && nested.trim()) return nested.trim();
+            if (nested && typeof nested === "object") return normalizeErrorText(nested);
+        }
+        try { return JSON.stringify(value); } catch (_) { return "Unknown application error"; }
+    }
+    return String(value ?? "Unknown error");
+}
+
 function isDangerousCommand(cmd) {
     if (!cmd) return false;
     const c = cmd.toLowerCase().trim();
@@ -663,7 +677,7 @@ export const chatUIController = {
             onError: (err) => {
                 if (requestPendingId !== currentPendingMessageId) return;
                 // Wait for the terminal close/error outcome; transient transport errors are not final.
-                pendingStreamError = err?.message || "WebSocket transport error.";
+                pendingStreamError = normalizeErrorText(err?.message ?? err ?? "WebSocket transport error.");
             },
             onClose: (closeEvent) => {
                 if (requestPendingId !== currentPendingMessageId || generationFinalized || userAbortedGeneration) return;
@@ -945,7 +959,7 @@ export const chatUIController = {
             this.setGeneratingState(false);
         } else if (event.status === "error" || event.status === "failed") {
             currentPhaseLabel = "Request failed";
-            pendingStreamError = event.error || "Execution error";
+            pendingStreamError = normalizeErrorText(event.error || "Execution error");
             if (event.code === "feature_not_enabled" || event.error_code === "FEATURE_NOT_ENABLED") {
                 pendingFeatureUpgrade = {
                     feature: event.feature || "",
