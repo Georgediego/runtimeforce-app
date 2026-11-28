@@ -24,6 +24,18 @@ TOOL_FEATURES = {
     "git_diff": "git",
     "git_commit": "git",
     "git_log": "git",
+    "desktop_control_status": "desktop_control",
+    "desktop_screenshot": "desktop_control",
+    "desktop_click": "desktop_control",
+    "desktop_move": "desktop_control",
+    "desktop_type": "desktop_control",
+    "desktop_keypress": "desktop_control",
+    "desktop_scroll": "desktop_control",
+    "desktop_windows": "desktop_control",
+    "desktop_launch": "desktop_control",
+    "desktop_record_start": "desktop_control",
+    "desktop_record_stop": "desktop_control",
+    "desktop_record_status": "desktop_control",
 }
 
 
