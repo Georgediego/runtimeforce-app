@@ -115,7 +115,24 @@ class AgentLoopCoordinator:
             {"messages": messages, "tools": tools or []},
             ensure_ascii=False, separators=(",", ":"), default=str,
         )
-        return int(len(payload) / 3.5) + (len(messages) * 12) + (len(tools or []) * 24)
+        # Russian and other non-English text can tokenize much more densely
+        # than English. Use a conservative character ratio plus framing.
+        return int(len(payload) / 2.2) + (len(messages) * 16) + (len(tools or []) * 32)
+
+    @staticmethod
+    def _reported_request_limit(error_text: Any) -> tuple[int, int]:
+        """Extract provider-reported TPM/request limit and requested token count."""
+        match = re.search(
+            r"(?:limit|maximum)[^0-9]{0,32}(\d+).*?(?:requested|used)[^0-9]{0,32}(\d+)|"
+            r"(?:requested|used)[^0-9]{0,32}(\d+).*?(?:limit|maximum)[^0-9]{0,32}(\d+)",
+            str(error_text or ""), re.IGNORECASE | re.DOTALL,
+        )
+        if not match:
+            return 0, 0
+        values = [int(value) for value in match.groups() if value]
+        if len(values) < 2:
+            return 0, 0
+        return min(values), max(values)
 
     def _request_limit_for_model(self, model_id: str, provider: str) -> int:
         metadata = self._llm_router.registry.get_model(model_id) if self._llm_router else None
@@ -709,16 +726,14 @@ class AgentLoopCoordinator:
                         error_details = chunk.get("error", "Unknown")
                         error_code = chunk.get("error_code", "")
                         # Learn provider-reported request/TPM ceilings for subsequent turns.
-                        limit_match = re.search(
-                            r"(?:limit|maximum)[^0-9]{0,24}(\\d+).*?(?:requested|used)[^0-9]{0,24}(\\d+)|"
-                            r"(?:requested|used)[^0-9]{0,24}(\\d+).*?(?:limit|maximum)[^0-9]{0,24}(\\d+)",
-                            str(error_details), re.IGNORECASE | re.DOTALL,
-                        )
-                        if limit_match:
-                            values = [int(value) for value in limit_match.groups() if value]
-                            reported_limit = min(values) if values else 0
-                            if reported_limit >= 512:
-                                self._model_request_limits[model_id] = max(512, int(reported_limit * 0.85))
+                        reported_limit, reported_requested = self._reported_request_limit(error_details)
+                        if reported_limit >= 512:
+                            self._model_request_limits[model_id] = max(512, int(reported_limit * 0.85))
+                            logger.info(
+                                "[AgentCoordinator] Learned request ceiling model=%s limit=%s requested=%s safe_limit=%s",
+                                model_id, reported_limit, reported_requested,
+                                self._model_request_limits[model_id],
+                            )
 
                         error_retry_after = chunk.get("retry_after", 0) or 0
                         logger.warning(
