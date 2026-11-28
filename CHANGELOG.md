@@ -2,7 +2,7 @@
 
 ### Added
 - Integrate cross-platform local Desktop Control tools into ATM: screenshots, mouse, keyboard, scrolling, application launch, and FFmpeg screen recording.
-- Add explicit local-session consent controls, admin-managed `desktop_control` entitlement, and vision-capable model routing for GUI tasks.
+- Add explicit local-session consent controls, existing ATM plan entitlement, and vision-capable model routing for GUI tasks.
 - Support Windows, macOS, and Linux X11 through the local desktop automation backend; report Wayland as unavailable pending portal support.
 - Add multimodal screenshot handoff to ATM so the selected vision model can inspect the actual desktop.
 
