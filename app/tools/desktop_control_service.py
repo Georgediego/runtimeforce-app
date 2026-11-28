@@ -189,7 +189,16 @@ class DesktopControlService:
             command = [app, *[str(value)[:500] for value in app_args]]
             if platform.system() == "Darwin":
                 command = ["open", "-a", app, "--args", *[str(value)[:500] for value in app_args]]
-            subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            launch_options = {
+                "stdin": subprocess.DEVNULL,
+                "stdout": subprocess.DEVNULL,
+                "stderr": subprocess.DEVNULL,
+            }
+            if os.name == "nt":
+                launch_options["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            else:
+                launch_options["start_new_session"] = True
+            subprocess.Popen(command, **launch_options)
             return {"success": True, "launched": app}
 
         if name == "desktop_record_status":
@@ -223,7 +232,7 @@ class DesktopControlService:
             width, height = int(monitor["width"]), int(monitor["height"])
         fps = 12
         command = [
-            ffmpeg, "-y", "-f", "rawvideo", "-pixel_format", "bgra",
+            ffmpeg, "-n", "-f", "rawvideo", "-pixel_format", "bgra",
             "-video_size", f"{width}x{height}", "-framerate", str(fps), "-i", "-",
             "-an", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", output_path,
         ]
