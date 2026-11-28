@@ -79,3 +79,20 @@ def test_oversized_active_prompt_is_not_silently_truncated():
     assert estimate > limit
     assert removed == 0
     assert prepared[-1]["content"] == messages[-1]["content"]
+
+
+def test_groq_tpm_error_limit_is_parsed_for_future_preflight():
+    limit, requested = AgentLoopCoordinator._reported_request_limit(
+        'Request too large for model: Limit 8000, Requested 11649'
+    )
+    assert limit == 8000
+    assert requested == 11649
+
+
+def test_prompt_estimate_uses_conservative_non_english_budget():
+    messages = [{"role": "user", "content": "Создание видео демонстраций " * 100}]
+    estimate = AgentLoopCoordinator._estimate_request_tokens(messages, [])
+    serialized_length = len(__import__("json").dumps(
+        {"messages": messages, "tools": []}, ensure_ascii=False, separators=(",", ":")
+    ))
+    assert estimate >= int(serialized_length / 2.2)
