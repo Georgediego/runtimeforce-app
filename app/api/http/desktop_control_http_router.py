@@ -15,7 +15,7 @@ async def get_desktop_control_status(user_id: str = Depends(require_authenticate
 
 @router.post("/arm")
 async def arm_desktop_control(
-    user_id: str = Depends(require_plan_feature("desktop_control")),
+    user_id: str = Depends(require_plan_feature("atm")),
 ):
     result = desktop_control_service.arm(user_id)
     if not result.get("success"):
