@@ -545,6 +545,9 @@ class AgentLoopCoordinator:
             if metadata is None:
                 logger.warning("[AgentCoordinator] Rejecting unregistered model: %s", model_id)
                 continue
+            if desktop_task_requested and "vision" not in (metadata.capabilities or []):
+                logger.info("[AgentCoordinator] Excluding non-vision model for desktop task: %s", model_id)
+                continue
 
             provider_id = (metadata.provider or "").lower()
             tier = (metadata.tier or "").lower()
@@ -608,6 +611,8 @@ class AgentLoopCoordinator:
                 err_msg = route_error
             elif strategy_upper == "LOCAL":
                 err_msg = "No eligible local models are available. Configure a local provider and select at least one model in Settings → Providers."
+            elif desktop_task_requested:
+                err_msg = "Desktop Control requires a selected vision-capable model. Enable a vision model such as Gemini 2.5 Flash in Settings → Providers."
             else:
                 err_msg = "No eligible models are available for the selected strategy. Check Settings → Providers and your provider API keys."
             if self._conversation_repo:
