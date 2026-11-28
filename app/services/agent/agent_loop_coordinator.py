@@ -1023,17 +1023,18 @@ class AgentLoopCoordinator:
                     "result": json.dumps(public_result, ensure_ascii=False)
                 }
 
-                if image_data_url:
-                    tool_content = [
-                        {"type": "text", "text": json.dumps(public_result, ensure_ascii=False)},
-                        {"type": "image_url", "image_url": {"url": image_data_url}},
-                    ]
-                else:
-                    tool_content = json.dumps(result, ensure_ascii=False)
                 agent_messages.append({
                     "role": "tool", "tool_call_id": tool_id,
-                    "content": tool_content,
+                    "content": json.dumps(public_result, ensure_ascii=False),
                 })
+                if image_data_url:
+                    agent_messages.append({
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": "Inspect this current desktop screenshot and use it to choose the next safe action."},
+                            {"type": "image_url", "image_url": {"url": image_data_url}},
+                        ],
+                    })
 
         if self._conversation_repo and final_text.strip():
             self._conversation_repo.append_message(
