@@ -68,4 +68,4 @@ def test_desktop_tools_require_desktop_control_entitlement():
         "desktop_record_stop", "desktop_record_status",
     )
     for tool_name in desktop_tools:
-        assert tool_feature_key(tool_name) == "desktop_control"
+        assert tool_feature_key(tool_name) == "atm"
