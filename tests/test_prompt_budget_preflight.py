@@ -96,3 +96,9 @@ def test_prompt_estimate_uses_conservative_non_english_budget():
         {"messages": messages, "tools": []}, ensure_ascii=False, separators=(",", ":")
     ))
     assert estimate >= int(serialized_length / 2.2)
+
+
+def test_output_budget_reserves_capacity_within_provider_request_limit():
+    coordinator = _coordinator(max_input_tokens=7000)
+    assert coordinator._output_budget_for_request("groq/test-model", 6000, 7000) == 1000
+    assert coordinator._output_budget_for_request("groq/test-model", 6600, 7000) == 0
