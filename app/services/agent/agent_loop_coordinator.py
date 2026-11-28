@@ -616,6 +616,7 @@ class AgentLoopCoordinator:
         active_specialist_index = 0
         cooldown_providers = set()
         provider_failures = {}
+        attempted_providers = set()
         force_no_tools = False
         # Advertise the complete tool catalogue so the model can identify the
         # requested capability. Every invocation is still checked against the
@@ -691,6 +692,7 @@ class AgentLoopCoordinator:
                         "detail": f"Removed {removed_history} older chat messages; active task preserved",
                     }
 
+                attempted_providers.add(provider)
                 logger.info(
                     "[AgentCoordinator] MODEL TRY session=%s iteration=%s model=%s provider=%s strategy=%s",
                     session_id, iteration, model_id, provider, strategy_upper
@@ -812,14 +814,16 @@ class AgentLoopCoordinator:
                 active_specialist_index += 1
 
             if not iteration_success:
-                if provider_failures and all(
-                    str(model.get("provider", "unknown")).lower() in provider_failures
-                    for model in active_candidates
-                ):
+                if provider_failures and attempted_providers and attempted_providers.issubset(provider_failures):
                     provider_summary = "; ".join(
                         f"{provider}: {message}" for provider, message in sorted(provider_failures.items())
                     )
-                    err_msg = f"No enabled provider is currently available. {provider_summary}"
+                    err_msg = (
+                        "No selected provider is currently available. "
+                        f"{provider_summary} "
+                        "AUTO can fall back only to other enabled and selected models. "
+                        "Wait for the provider cooldown or enable another provider/model in Settings -> Providers."
+                    )
                 else:
                     err_msg = f"All candidate models failed: {error_details or 'No model returned a response.'}"
                 logger.error(
