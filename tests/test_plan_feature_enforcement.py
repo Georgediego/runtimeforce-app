@@ -60,7 +60,7 @@ def test_every_agent_tool_has_a_plan_feature_mapping():
         assert tool_feature_key(tool_name), f"Missing plan feature mapping for {tool_name}"
 
 
-def test_desktop_tools_require_desktop_control_entitlement():
+def test_desktop_tools_require_atm_entitlement():
     desktop_tools = (
         "desktop_control_status", "desktop_screenshot", "desktop_click",
         "desktop_move", "desktop_type", "desktop_keypress", "desktop_scroll",
