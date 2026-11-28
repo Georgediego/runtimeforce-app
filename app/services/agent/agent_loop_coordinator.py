@@ -280,9 +280,9 @@ class AgentLoopCoordinator:
             user_prompt,
             re.IGNORECASE,
         ))
-        desktop_task_requested = bool(re.search(
-            r"\b(desktop|screen|screenshot|mouse|keyboard|click|gui|graphical interface|open app|window|browser)\b|"
-            r"(экран|скриншот|мыш|клавиат|нажми|клик|графическ(ий|ого) интерфейс|окно приложен|рабочий стол)",
+        desktop_task_requested = strategy_upper in ("ATM", "CODING") and bool(re.search(
+            r"\b(desktop|screen|screenshot|mouse|keyboard|click|gui|graphical interface|open app|window|browser|application)\b|"
+            r"(экран|скриншот|мыш|клавиат|нажми|клик|графическ(ий|ого) интерфейс|окно приложен|приложен|рабочий стол|компьютер)",
             user_prompt,
             re.IGNORECASE,
         ))
@@ -653,7 +653,11 @@ class AgentLoopCoordinator:
         # Advertise the complete tool catalogue so the model can identify the
         # requested capability. Every invocation is still checked against the
         # server-verified plan feature immediately before dispatch below.
-        allowed_tools = list(AGENT_TOOLS_MANIFEST)
+        allowed_tools = [
+            tool for tool in AGENT_TOOLS_MANIFEST
+            if strategy_upper in ("ATM", "CODING")
+            or not str((tool.get("function") or {}).get("name") or "").startswith("desktop_")
+        ]
 
         for iteration in range(1, MAX_AGENT_ITERATIONS + 1):
             iter_limit_err = loop_detector.check_max_iterations(iteration)
