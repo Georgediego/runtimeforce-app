@@ -12,6 +12,7 @@ import os
 import platform
 import subprocess
 import threading
+import time
 from typing import Any, Dict, Optional
 
 logger = logging.getLogger("runtimeforce.desktop")
@@ -137,7 +138,21 @@ class DesktopControlService:
             value = str(args.get("text", ""))
             if len(value) > 10000:
                 raise ValueError("Text input is limited to 10,000 characters per action.")
-            pyautogui.write(value, interval=min(0.1, max(0, float(args.get("interval", 0.01)))))
+            try:
+                import pyperclip
+                previous_clipboard = pyperclip.paste()
+                try:
+                    pyperclip.copy(value)
+                    pyautogui.hotkey("command" if platform.system() == "Darwin" else "ctrl", "v")
+                    time.sleep(0.15)
+                finally:
+                    pyperclip.copy(previous_clipboard)
+            except Exception as exc:
+                if not value.isascii():
+                    raise RuntimeError(
+                        "Unicode text input needs a working system clipboard (install pyperclip and the OS clipboard helper)."
+                    ) from exc
+                pyautogui.write(value, interval=min(0.1, max(0, float(args.get("interval", 0.01)))))
             return {"success": True, "action": "type", "characters": len(value)}
 
         if name == "desktop_keypress":
