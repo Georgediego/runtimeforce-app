@@ -189,8 +189,9 @@ export const chatUIController = {
     async getEnabledModelsList() {
         const allowFree = localStorage.getItem("rf_filter_tier_free") !== "false";
         const allowPro = localStorage.getItem("rf_filter_tier_pro") !== "false";
-        const freeProviders = new Set(["gemini", "groq", "ollama", "lm_studio"]);
-        const localProviders = new Set(["ollama", "lm_studio"]);
+        const allowLocal = localStorage.getItem("rf_filter_tier_local") !== "false";
+        const freeProviders = new Set(["gemini", "groq"]);
+        const localProviders = new Set(["ollama", "lm_studio", "local", "bitnet"]);
         const enabled = [];
         let hasAnySavedConfig = false;
 
@@ -228,11 +229,11 @@ export const chatUIController = {
                     const metadata = modelMetadata.get(modelId);
                     const provider = metadata?.provider || String(providerId).toLowerCase();
                     const tier = metadata?.tier || "";
+                    const isLocal = tier === "local" || localProviders.has(provider);
                     const isFree = tier === "free"
                         || modelId.toLowerCase().endsWith(":free")
-                        || freeProviders.has(provider)
-                        || localProviders.has(provider);
-                    if (isFree ? !allowFree : !allowPro) return;
+                        || freeProviders.has(provider);
+                    if (isLocal ? !allowLocal : isFree ? !allowFree : !allowPro) return;
                     if (!enabled.includes(modelId)) enabled.push(modelId);
                 });
             });
