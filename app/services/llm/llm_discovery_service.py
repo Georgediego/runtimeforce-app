@@ -331,6 +331,8 @@ class LLMDiscoveryService:
             caps = ["chat_completion", "text", "code"]
             if "pro" in mid_lower or "2.5" in mid_lower:
                 caps.append("reasoning")
+            if any(marker in mid_lower for marker in ("gemini-1.5", "gemini-2.0", "gemini-2.5")):
+                caps.append("vision")
 
             meta = ModelMetadata(
                 id=model_id, provider=provider, name=mid,
