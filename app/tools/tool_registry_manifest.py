@@ -141,5 +141,121 @@ AGENT_TOOLS_MANIFEST = [
                 "required": [],
             },
         },
+    },,
+
+    {
+        "type": "function",
+        "function": {
+            "name": "desktop_control_status",
+            "description": "Check whether local Desktop Control is available and armed for the current user.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "desktop_screenshot",
+            "description": "Capture the local desktop. The screenshot is attached to the model's vision context. Requires Desktop Control to be armed.",
+            "parameters": {"type": "object", "properties": {
+                "monitor": {"type": "integer", "description": "Monitor index; 1 is the primary display."}
+            }, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "desktop_click",
+            "description": "Click a screen coordinate on the local desktop. Use a recent screenshot to determine coordinates.",
+            "parameters": {"type": "object", "properties": {
+                "x": {"type": "integer"}, "y": {"type": "integer"},
+                "clicks": {"type": "integer", "minimum": 1, "maximum": 3},
+                "button": {"type": "string", "enum": ["left", "right", "middle"]}
+            }, "required": ["x", "y"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "desktop_move",
+            "description": "Move the local mouse pointer to screen coordinates.",
+            "parameters": {"type": "object", "properties": {
+                "x": {"type": "integer"}, "y": {"type": "integer"},
+                "duration": {"type": "number"}
+            }, "required": ["x", "y"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "desktop_type",
+            "description": "Type text into the currently focused local application.",
+            "parameters": {"type": "object", "properties": {
+                "text": {"type": "string"}, "interval": {"type": "number"}
+            }, "required": ["text"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "desktop_keypress",
+            "description": "Press one key or a keyboard shortcut, for example ['ctrl', 'l'] or ['enter'].",
+            "parameters": {"type": "object", "properties": {
+                "keys": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 4}
+            }, "required": ["keys"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "desktop_scroll",
+            "description": "Scroll the local desktop. Positive amount scrolls up, negative down.",
+            "parameters": {"type": "object", "properties": {
+                "amount": {"type": "integer"}, "x": {"type": "integer"}, "y": {"type": "integer"}
+            }, "required": ["amount"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "desktop_windows",
+            "description": "List visible local application windows when supported by the operating system.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "desktop_launch",
+            "description": "Launch a local application by executable or application name. Never use this to execute shell commands.",
+            "parameters": {"type": "object", "properties": {
+                "application": {"type": "string"}, "args": {"type": "array", "items": {"type": "string"}}
+            }, "required": ["application"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "desktop_record_start",
+            "description": "Start recording the local primary display to an MP4 file. Requires FFmpeg.",
+            "parameters": {"type": "object", "properties": {
+                "output": {"type": "string"}
+            }, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "desktop_record_stop",
+            "description": "Stop the active local desktop recording.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "desktop_record_status",
+            "description": "Check whether local desktop recording is active.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
     },
 ]
