@@ -466,6 +466,7 @@
             <nav class="space-y-1">
                 <button class="settings-nav-btn active w-full text-left px-3 py-2 text-xs rounded text-[var(--ide-text-secondary)] hover:bg-[var(--ide-elevated)] cursor-pointer" data-tab="general">General</button>
                 <button class="settings-nav-btn w-full text-left px-3 py-2 text-xs rounded text-[var(--ide-text-secondary)] hover:bg-[var(--ide-elevated)] cursor-pointer" data-tab="providers">Providers & BYOK</button>
+                <button class="settings-nav-btn w-full text-left px-3 py-2 text-xs rounded text-[var(--ide-text-secondary)] hover:bg-[var(--ide-elevated)] cursor-pointer" data-tab="desktop-control">Desktop Control</button>
                 <button class="settings-nav-btn w-full text-left px-3 py-2 text-xs rounded text-[var(--ide-text-secondary)] hover:bg-[var(--ide-elevated)] cursor-pointer" data-tab="updates">Software Updates</button>
             </nav>
         </div>
@@ -519,6 +520,26 @@
                     <button id="autoselect-all-btn" type="button" class="flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-[var(--ide-accent)] text-black rounded-lg hover:brightness-110 cursor-pointer transition-all shadow-md">
                         ⚡ AUTOSELECT ALL
                     </button>
+                </div>
+            </div>
+
+            <!-- DESKTOP CONTROL TAB -->
+            <div id="stab-desktop-control" class="settings-tab hidden space-y-4">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="monitor-dot" class="w-4 h-4 text-[var(--ide-accent)]"></i>
+                    <h3 class="text-sm font-bold text-[var(--ide-text-primary)]">Desktop Control</h3>
+                </div>
+                <div class="rounded-xl border border-[var(--ide-border-subtle)] bg-[var(--ide-bg)] p-4 space-y-3">
+                    <div class="flex items-center justify-between gap-3">
+                        <span class="text-xs font-semibold text-[var(--ide-text-primary)]">Local desktop session</span>
+                        <span id="rf-desktop-control-status" class="text-[10px] text-[var(--ide-text-muted)]">Checking availability...</span>
+                    </div>
+                    <p id="rf-desktop-control-details" class="text-[11px] leading-relaxed text-[var(--ide-text-secondary)]">ATM can inspect the screen, operate applications, and verify actions after you explicitly enable desktop access.</p>
+                    <div class="flex items-center gap-2">
+                        <button id="rf-desktop-control-enable" type="button" class="px-3 py-2 text-xs font-bold rounded-lg bg-[var(--ide-accent)] text-black hover:brightness-110">Enable Desktop Control</button>
+                        <button id="rf-desktop-control-disable" type="button" class="hidden px-3 py-2 text-xs font-bold rounded-lg border border-[var(--ide-border-subtle)] text-[var(--ide-text-secondary)] hover:bg-[var(--ide-elevated)]">Disable</button>
+                    </div>
+                    <p class="text-[10px] text-[var(--ide-text-muted)]">Access stays on this computer and is disabled when the local IDE process restarts. macOS may request Accessibility and Screen Recording permissions. Linux currently requires an X11 session; Wayland portal support is not yet available.</p>
                 </div>
             </div>
 
