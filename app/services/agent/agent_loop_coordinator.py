@@ -150,6 +150,15 @@ class AgentLoopCoordinator:
         limits = [value for value in (context_limit, provider_limit) if value > 0]
         return min(limits) if limits else provider_limit
 
+    def _output_budget_for_request(self, model_id: str, request_tokens: int, request_limit: int) -> int:
+        """Reserve TPM/context capacity for a useful completion instead of spending it all on input."""
+        metadata = self._llm_router.registry.get_model(model_id) if self._llm_router else None
+        model_output = int(getattr(metadata, "max_output_tokens", 4096) or 4096)
+        remaining = request_limit - request_tokens
+        if remaining < 512:
+            return 0
+        return max(512, min(4096, model_output, remaining))
+
     def _prepare_messages_for_model(
         self, messages: List[Dict[str, Any]], model_id: str, provider: str,
         tools: Optional[List[Dict[str, Any]]],
@@ -652,10 +661,12 @@ class AgentLoopCoordinator:
                 request_messages, request_tokens, request_limit, removed_history = self._prepare_messages_for_model(
                     agent_messages, model_id, provider, effective_tools
                 )
-                if request_tokens > request_limit:
+                output_budget = self._output_budget_for_request(model_id, request_tokens, request_limit)
+                if request_tokens > request_limit or output_budget < 512:
                     error_details = (
-                        f"Prompt exceeds model request budget: estimated {request_tokens} tokens, "
-                        f"limit {request_limit}. Active task and system instructions were preserved."
+                        f"Prompt exceeds model request budget: estimated {request_tokens} input tokens, "
+                        f"limit {request_limit}; at least 512 output tokens must remain. "
+                        "Active task and system instructions were preserved."
                     )
                     error_code = "PROMPT_TOO_LARGE"
                     logger.info(
@@ -708,6 +719,7 @@ class AgentLoopCoordinator:
                     "user_id": user_id,
                     "tools": effective_tools,
                     "strategy": strategy,
+                    "max_tokens": output_budget,
                 }
                 async for chunk in self._orchestrator.stream_completion(**stream_kwargs):
                     status = chunk.get("status")
