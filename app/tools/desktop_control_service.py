@@ -247,6 +247,14 @@ class DesktopControlService:
             "-an", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", output_path,
         ]
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(0.25)
+        if process.poll() is not None:
+            return {
+                "success": False,
+                "recording": False,
+                "error": "FFmpeg could not start screen recording. Check display permissions, codec support, and whether the output file already exists.",
+                "exit_code": process.returncode,
+            }
         self._record_stop.clear()
         self._record_process = process
         self._record_path = output_path
@@ -294,7 +302,16 @@ class DesktopControlService:
         with self._lock:
             self._record_process = None
             self._record_thread = None
-        return {"success": True, "recording": False, "output": path, "exit_code": process.returncode}
+        from pathlib import Path
+        output_ready = bool(path and Path(path).is_file() and Path(path).stat().st_size > 0)
+        succeeded = process.returncode == 0 and output_ready
+        return {
+            "success": succeeded,
+            "recording": False,
+            "output": path,
+            "exit_code": process.returncode,
+            **({} if succeeded else {"error": "Screen recording did not produce a valid MP4 file."}),
+        }
 
 
 desktop_control_service = DesktopControlService()
