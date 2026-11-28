@@ -6,6 +6,7 @@ import { providersUIController } from "./providers_ui_controller.js";
 import { showToast } from "./toast_ui_controller.js";
 import { eventBus } from "../core/event_bus.js";
 import { updateNotificationService } from "../services/update_notification_service.js?v=updates-check-diagnostics-2";
+import { desktopControlApi } from "../core/api_http_client.js";
 
 export const settingsUIController = {
     init() {
@@ -19,6 +20,8 @@ export const settingsUIController = {
                 this.switchTab(btn.dataset.tab);
             });
         });
+        document.getElementById("rf-desktop-control-enable")?.addEventListener("click", () => this.setDesktopControl(true));
+        document.getElementById("rf-desktop-control-disable")?.addEventListener("click", () => this.setDesktopControl(false));
         document.getElementById("rf-update-settings-apply-btn")?.addEventListener("click", () => {
             updateNotificationService.applyNow();
         });
@@ -78,7 +81,62 @@ export const settingsUIController = {
             updateNotificationService.checkNow();
         }
         if (targetTab === "providers") providersUIController.loadProvidersList();
+        if (targetTab === "desktop-control") this.loadDesktopControlStatus();
         if (targetTab === "local-models") providersUIController.renderLocalModelsSection();
+    },
+
+    async loadDesktopControlStatus() {
+        const statusEl = document.getElementById("rf-desktop-control-status");
+        const detailsEl = document.getElementById("rf-desktop-control-details");
+        const enableBtn = document.getElementById("rf-desktop-control-enable");
+        const disableBtn = document.getElementById("rf-desktop-control-disable");
+        if (statusEl) statusEl.textContent = "Checking availability...";
+        try {
+            const result = await desktopControlApi.status();
+            const available = result.supported === true;
+            const armed = result.armed === true;
+            if (statusEl) {
+                statusEl.textContent = armed ? "ENABLED" : available ? "AVAILABLE · DISABLED" : "UNAVAILABLE";
+                statusEl.className = armed
+                    ? "text-[10px] font-bold text-[var(--ide-accent)]"
+                    : available ? "text-[10px] text-[var(--ide-text-secondary)]" : "text-[10px] text-red-400";
+            }
+            if (detailsEl) detailsEl.textContent = result.reason || (armed
+                ? "Desktop access is enabled for this local session. ATM can now inspect and operate desktop applications."
+                : "Desktop access is currently disabled. Enable it only when you want ATM to interact with your computer.");
+            if (enableBtn) {
+                enableBtn.classList.toggle("hidden", armed);
+                enableBtn.disabled = !available;
+                enableBtn.title = available ? "" : (result.reason || "Desktop Control is unavailable.");
+            }
+            if (disableBtn) disableBtn.classList.toggle("hidden", !armed);
+        } catch (error) {
+            if (statusEl) statusEl.textContent = "STATUS UNAVAILABLE";
+            if (detailsEl) detailsEl.textContent = error.message || "Unable to read Desktop Control status.";
+            if (enableBtn) enableBtn.disabled = true;
+            if (disableBtn) disableBtn.classList.add("hidden");
+        }
+    },
+
+    async setDesktopControl(enabled) {
+        const button = document.getElementById(enabled ? "rf-desktop-control-enable" : "rf-desktop-control-disable");
+        if (button) button.disabled = true;
+        try {
+            if (enabled) {
+                const approved = window.confirm("Allow RuntimeForce ATM to view and control your local mouse, keyboard, and screen for this session?");
+                if (!approved) return;
+                await desktopControlApi.arm();
+                showToast("Desktop Control enabled for this session.", "success");
+            } else {
+                await desktopControlApi.disarm();
+                showToast("Desktop Control disabled.", "info");
+            }
+        } catch (error) {
+            showToast(error.message || "Desktop Control request failed.", "error");
+        } finally {
+            if (button) button.disabled = false;
+            await this.loadDesktopControlStatus();
+        }
     },
 
     updateProfileInfo() {
