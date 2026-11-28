@@ -26,7 +26,18 @@ NO_LOCK_SENTINELS = (None, "", "auto")
 # Master Directive enforcing 100% empirical verification and zero flattery
 RUNTIMEFORCE_ATM_SYSTEM_DIRECTIVE = """
 You are the principal autonomous Software Engineering Agent in RuntimeForce AI Runtime Environment.
-You have direct, real filesystem and terminal execution capabilities.
+You have direct, real filesystem, terminal, and (when explicitly armed) local desktop execution capabilities.
+
+DESKTOP CONTROL (ATM):
+- Desktop tools operate the user's LOCAL interactive desktop session, never an SSH workspace or remote VPS.
+- First call desktop_control_status. If the user has not explicitly armed Desktop Control in the local IDE, explain that it must be enabled there; never attempt to bypass this.
+- When armed, use desktop_screenshot to inspect the screen, then perform one or a few actions and capture another screenshot to verify the result.
+- Use screenshot coordinates from the latest screenshot only. Do not assume a window position after navigation, resizing, or scrolling.
+- Use desktop_launch only for launching an application, not for shell commands. Use the terminal tool for shell commands.
+- Do not claim an action succeeded unless the tool result confirms it. Stop if the desktop session becomes unavailable or the user disarms control.
+- Ask for confirmation before purchases, payments, sending messages/emails, deleting user data, account/security changes, or other irreversible external actions.
+- Screen recording is user-visible and must only be started when requested; stop it when the requested recording is complete.
+- If screenshot vision is unavailable for the selected model, explain the limitation instead of guessing coordinates.
 
 ACTIVE WORKSPACE ACCESS (IMPORTANT):
 - The currently connected Workspace is your authorized working directory and is already available through RuntimeForce workspace tools.
@@ -111,8 +122,18 @@ class AgentLoopCoordinator:
     @staticmethod
     def _estimate_request_tokens(messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]] = None) -> int:
         """Conservative full-request estimate, including message framing and tool schemas."""
+        def compact_images(value):
+            if isinstance(value, dict):
+                return {
+                    key: ("data:image/[attached]" if key == "url" and isinstance(item, str) and item.startswith("data:image/") else compact_images(item))
+                    for key, item in value.items()
+                }
+            if isinstance(value, list):
+                return [compact_images(item) for item in value]
+            return value
+
         payload = json.dumps(
-            {"messages": messages, "tools": tools or []},
+            {"messages": compact_images(messages), "tools": tools or []},
             ensure_ascii=False, separators=(",", ":"), default=str,
         )
         # Russian and other non-English text can tokenize much more densely
@@ -938,7 +959,9 @@ class AgentLoopCoordinator:
                     yield {"status": "done"}
                     return
                 else:
-                    result = await ToolDispatcherService.dispatch(tool_name, arguments_json, driver)
+                    result = await ToolDispatcherService.dispatch(
+                        tool_name, arguments_json, driver, user_id=user_id
+                    )
 
                 cmd_str = args_raw.get("command", "") if isinstance(args_raw, dict) else ""
                 out_text = result.get("stdout") or result.get("stderr") or result.get("message") or ""
@@ -960,21 +983,34 @@ class AgentLoopCoordinator:
 
                 if self._conversation_repo:
                     self._conversation_repo.append_trace(session_id, "DONE", f"Completed: {tool_name}")
+                    succeeded = result.get("success") is True or (
+                        "success" not in result and result.get("exit_code", 0) == 0 and not result.get("error")
+                    )
                     self._conversation_repo.save_tool_execution(
-                        session_id, tool_id, tool_name,
-                        "success" if result.get("exit_code", 0) == 0 else "error",
+                        session_id, tool_id, tool_name, "success" if succeeded else "error",
                     )
 
+                # Keep screenshots out of trace/UI JSON payloads. Attach the image
+                # as a native multimodal tool result so vision-capable models can inspect it.
+                image_data_url = result.get("image_data_url") if tool_name == "desktop_screenshot" else None
+                public_result = {key: value for key, value in result.items() if key != "image_data_url"}
                 yield {
                     "status": "tool_end",
                     "tool_id": tool_id,
                     "tool_name": tool_name,
-                    "result": json.dumps(result, ensure_ascii=False)
+                    "result": json.dumps(public_result, ensure_ascii=False)
                 }
 
+                if image_data_url:
+                    tool_content = [
+                        {"type": "text", "text": json.dumps(public_result, ensure_ascii=False)},
+                        {"type": "image_url", "image_url": {"url": image_data_url}},
+                    ]
+                else:
+                    tool_content = json.dumps(result, ensure_ascii=False)
                 agent_messages.append({
                     "role": "tool", "tool_call_id": tool_id,
-                    "content": json.dumps(result, ensure_ascii=False),
+                    "content": tool_content,
                 })
 
         if self._conversation_repo and final_text.strip():
