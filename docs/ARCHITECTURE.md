@@ -53,7 +53,7 @@ Desktop Control is part of the local ATM tool registry and dispatcher. It operat
 - Supported actions include screenshots, mouse movement/clicks, keyboard input, scrolling, application launch, window enumeration where supported, and MP4 recording through FFmpeg.
 - Windows and macOS require their respective desktop accessibility/screen-capture permissions. Linux currently supports X11 sessions; Wayland is reported as unavailable until a portal-based backend is implemented.
 - Screen recording requires FFmpeg. GUI actions execute in the same interactive user session as the local IDE process.
-- Admin-managed plan entitlement `desktop_control` gates the tools and the local enable action.
+- The existing Admin-managed `atm` plan entitlement gates the tools and the local enable action.
 
 ## Project boundaries
 
