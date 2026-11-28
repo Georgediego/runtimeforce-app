@@ -141,7 +141,7 @@ AGENT_TOOLS_MANIFEST = [
                 "required": [],
             },
         },
-    },,
+    },
 
     {
         "type": "function",
