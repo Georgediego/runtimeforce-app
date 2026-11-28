@@ -258,3 +258,10 @@ export const approvalsApi = {
         body: JSON.stringify({ choice }),
     }),
 };
+
+
+export const desktopControlApi = {
+    status: () => request("/api/v1/desktop-control/status"),
+    arm: () => request("/api/v1/desktop-control/arm", { method: "POST" }),
+    disarm: () => request("/api/v1/desktop-control/disarm", { method: "POST" }),
+};
