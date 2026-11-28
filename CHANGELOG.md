@@ -1,3 +1,13 @@
+## [Unreleased]
+
+### Added
+- Add an independent Local filter to MODEL CONTROL and apply it consistently to model selectors and AUTO routing.
+
+### Fixed
+- Use a more conservative full-request token estimate for multilingual prompts and correctly learn provider-reported TPM limits.
+- Normalize structured WebSocket errors so generation diagnostics no longer display \`[object Object]\`.
+- Keep provider cooldowns recoverable and continue with other eligible providers when available.
+
 ## [1.1.28] - 2026-11-27
 
 ### Added
