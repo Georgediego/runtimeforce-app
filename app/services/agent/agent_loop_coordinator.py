@@ -280,6 +280,12 @@ class AgentLoopCoordinator:
             user_prompt,
             re.IGNORECASE,
         ))
+        desktop_task_requested = bool(re.search(
+            r"\b(desktop|screen|screenshot|mouse|keyboard|click|gui|graphical interface|open app|window|browser)\b|"
+            r"(экран|скриншот|мыш|клавиат|нажми|клик|графическ(ий|ого) интерфейс|окно приложен|рабочий стол)",
+            user_prompt,
+            re.IGNORECASE,
+        ))
 
         loop_detector = AgentLoopDetector(max_empty_responses=2, max_repeated_tools=3, max_iterations=25)
 
@@ -515,7 +521,7 @@ class AgentLoopCoordinator:
                     scores={},
                     user_prompt=user_prompt,
                     enabled_models=strict_enabled,
-                    required_capability="chat_completion"
+                    required_capability="vision" if desktop_task_requested else "chat_completion"
                 )
                 for mid in routed_model_ids:
                     prov = mid.split("/", 1)[0] if "/" in mid else "unknown"
@@ -659,6 +665,17 @@ class AgentLoopCoordinator:
                 specialist_model = active_candidates[active_specialist_index]
                 model_id = specialist_model["model_id"]
                 provider = specialist_model.get("provider", "unknown").lower()
+                model_metadata = (
+                    self._llm_router.registry.get_model(model_id)
+                    if self._llm_router and getattr(self._llm_router, "registry", None)
+                    else None
+                )
+                model_tools = effective_tools
+                if model_tools is not None and model_metadata and "vision" not in (model_metadata.capabilities or []):
+                    model_tools = [
+                        tool for tool in model_tools
+                        if not str((tool.get("function") or {}).get("name") or "").startswith("desktop_")
+                    ]
 
                 if not is_manual_override and provider in cooldown_providers:
                     active_specialist_index += 1
@@ -681,7 +698,7 @@ class AgentLoopCoordinator:
                     current_step_role = "Agent"
 
                 request_messages, request_tokens, request_limit, removed_history = self._prepare_messages_for_model(
-                    agent_messages, model_id, provider, effective_tools
+                    agent_messages, model_id, provider, model_tools
                 )
                 output_budget = self._output_budget_for_request(model_id, request_tokens, request_limit)
                 if request_tokens > request_limit or output_budget < 512:
@@ -740,7 +757,7 @@ class AgentLoopCoordinator:
                     "provider": provider,
                     "temperature": temperature,
                     "user_id": user_id,
-                    "tools": effective_tools,
+                    "tools": model_tools,
                     "strategy": strategy,
                     "max_tokens": output_budget,
                 }
