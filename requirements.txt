@@ -43,6 +43,7 @@ mdurl==0.1.2
 multidict==6.7.1
 openai==2.30.0
 packaging==26.2
+pyperclip==1.9.0
 PyAutoGUI==0.9.54
 mss==10.1.0
 paramiko==5.0.0
