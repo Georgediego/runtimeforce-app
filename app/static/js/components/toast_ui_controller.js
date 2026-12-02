@@ -252,8 +252,7 @@ export function showCommandApprovalModal(command, reason = "", options = {}) {
         const modal = document.getElementById("command-approval-modal");
         const cmdBox = document.getElementById("approval-cmd-box");
         const contextBox = document.getElementById("approval-context-box");
-        const decisionSelect = document.getElementById("approval-decision-select");
-        const allowBtn = document.getElementById("approval-allow-btn");
+        const choiceButtons = document.querySelectorAll("#approval-choice-buttons [data-approval-choice]");
         const denyBtn = document.getElementById("approval-deny-btn");
 
         if (cmdBox) cmdBox.textContent = command || "";
@@ -276,15 +275,16 @@ export function showCommandApprovalModal(command, reason = "", options = {}) {
                 contextBox.append(label, value);
             });
         }
-        if (decisionSelect) {
-            decisionSelect.value = "once";
-            const sessionOption = decisionSelect.querySelector('option[value="session"]');
-            const workspaceOption = decisionSelect.querySelector('option[value="workspace"]');
-            const projectOption = decisionSelect.querySelector('option[value="project"]');
-            if (sessionOption) sessionOption.disabled = !options.sessionAvailable;
-            if (workspaceOption) workspaceOption.disabled = !options.workspaceAvailable;
-            if (projectOption) projectOption.disabled = !options.projectAvailable;
-        }
+        choiceButtons.forEach((button) => {
+            const choice = button.dataset.approvalChoice;
+            const available = choice === "session" ? !!options.sessionAvailable
+                : ["workspace", "project", "project_all"].includes(choice) ? !!options.projectAvailable && (choice === "project_all" || choice !== "workspace" || !!options.workspaceAvailable)
+                : true;
+            button.disabled = !available;
+            button.classList.toggle("opacity-40", !available);
+            button.classList.toggle("cursor-not-allowed", !available);
+            button.onclick = available ? () => close(choice) : null;
+        });
         if (modal) {
             modal.classList.remove("hidden");
             modal.style.display = "flex";
@@ -303,7 +303,6 @@ export function showCommandApprovalModal(command, reason = "", options = {}) {
         };
         const cancelApproval = () => close("cancelled");
         window.addEventListener("rf:cancel-command-approval", cancelApproval, { once: true });
-        if (allowBtn) allowBtn.onclick = () => close(decisionSelect?.value || "once");
         if (denyBtn) denyBtn.onclick = () => close("deny");
     });
 }
