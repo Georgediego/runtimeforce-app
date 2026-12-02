@@ -49,6 +49,7 @@ class WaylandDesktopBackend:
         self.bus = None
         self.session_path: Optional[str] = None
         self.pipewire_fd: Optional[int] = None
+        self.record_pipewire_fd: Optional[int] = None
         self.stream_id: Optional[int] = None
         self.stream_target: Optional[str] = None
         self.width = 0
@@ -195,16 +196,17 @@ class WaylandDesktopBackend:
         if logical_size and len(logical_size) == 2:
             self.width, self.height = int(logical_size[0]), int(logical_size[1])
 
+        return {"success": True, "backend": "xdg-desktop-portal", "armed": True,
+                "message": "Wayland screen and input permissions granted by the system portal."}
+
+    async def _open_pipewire_fd(self):
         opened = await self._call(
             PORTAL_PATH, SC_IFACE, "OpenPipeWireRemote", "oa{sv}",
             [self.session_path, {}],
         )
         if not opened.unix_fds:
-            await self.close()
             raise RuntimeError("The desktop portal did not return a PipeWire file descriptor.")
-        self.pipewire_fd = os.dup(opened.unix_fds[int(opened.body[0])])
-        return {"success": True, "backend": "xdg-desktop-portal", "armed": True,
-                "message": "Wayland screen and input permissions granted by the system portal."}
+        return os.dup(opened.unix_fds[int(opened.body[0])])
 
     async def _notify(self, member, signature, body):
         if not self.bus or not self.session_path:
@@ -212,9 +214,9 @@ class WaylandDesktopBackend:
         await self._call(PORTAL_PATH, RD_IFACE, member, signature, [self.session_path, {}, *body])
 
     async def screenshot(self):
-        if self.pipewire_fd is None or not self.stream_target:
+        if not self.session_path or not self.stream_target:
             raise RuntimeError("Wayland screen capture is not active.")
-        fd = self.pipewire_fd
+        fd = await self._open_pipewire_fd()
         with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as output:
             path = output.name
         try:
@@ -246,6 +248,10 @@ class WaylandDesktopBackend:
         finally:
             try:
                 os.unlink(path)
+            except OSError:
+                pass
+            try:
+                os.close(fd)
             except OSError:
                 pass
 
@@ -333,7 +339,8 @@ class WaylandDesktopBackend:
             raise FileExistsError(f"Recording already exists: {path}")
         if subprocess.run(["gst-inspect-1.0", "x264enc"], capture_output=True).returncode != 0:
             raise RuntimeError("MP4 recording needs the GStreamer x264 encoder. Install gstreamer1.0-plugins-ugly.")
-        fd = self.pipewire_fd
+        fd = await self._open_pipewire_fd()
+        self.record_pipewire_fd = fd
         command = [
             "gst-launch-1.0", "-q", "pipewiresrc", f"fd={fd}",
             f"target-object={self.stream_target}", "!", "videoconvert", "!",
@@ -346,6 +353,8 @@ class WaylandDesktopBackend:
         if self.record_process.poll() is not None:
             error = self.record_process.stderr.read().decode("utf-8", "replace")[-1000:]
             self.record_process = None
+            os.close(fd)
+            self.record_pipewire_fd = None
             raise RuntimeError("GStreamer could not start recording: " + error)
         self.record_path = path
         return {"success": True, "recording": True, "output": path}
@@ -361,6 +370,12 @@ class WaylandDesktopBackend:
             process.terminate()
             await asyncio.to_thread(process.wait, 3)
         self.record_process = None
+        if self.record_pipewire_fd is not None:
+            try:
+                os.close(self.record_pipewire_fd)
+            except OSError:
+                pass
+            self.record_pipewire_fd = None
         valid = bool(self.record_path and os.path.isfile(self.record_path)
                      and os.path.getsize(self.record_path) > 0 and process.returncode == 0)
         return {"success": valid, "recording": False, "output": self.record_path,
@@ -379,7 +394,13 @@ class WaylandDesktopBackend:
                 os.close(self.pipewire_fd)
             except OSError:
                 pass
+        if self.record_pipewire_fd is not None:
+            try:
+                os.close(self.record_pipewire_fd)
+            except OSError:
+                pass
         self.pipewire_fd = None
+        self.record_pipewire_fd = None
         self.session_path = None
         self.stream_id = None
         self.stream_target = None
