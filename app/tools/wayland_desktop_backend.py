@@ -66,6 +66,12 @@ class WaylandDesktopBackend:
             missing.append("Python package dbus-next")
         if not shutil.which("gst-launch-1.0"):
             missing.append("GStreamer (gst-launch-1.0)")
+        try:
+            import PIL  # noqa: F401
+        except Exception:
+            missing.append("Pillow")
+        if not shutil.which("wl-copy") or not shutil.which("wl-paste"):
+            missing.append("wl-clipboard (wl-copy/wl-paste)")
         if not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
             missing.append("D-Bus user session")
         if not os.environ.get("WAYLAND_DISPLAY"):
@@ -88,6 +94,7 @@ class WaylandDesktopBackend:
         token = "rf_" + uuid.uuid4().hex
         sender = self.bus.unique_name.lstrip(":").replace(".", "_")
         expected_path = f"/org/freedesktop/portal/desktop/request/{sender}/{token}"
+        request_path = [expected_path]
         rule = (
             "type='signal',sender='org.freedesktop.portal.Desktop',"
             f"path='{expected_path}',interface='{REQUEST_IFACE}',member='Response'"
@@ -102,7 +109,7 @@ class WaylandDesktopBackend:
 
         def on_message(message):
             if (message.message_type == MessageType.SIGNAL
-                    and message.path == expected_path
+                    and message.path == request_path[0]
                     and message.interface == REQUEST_IFACE
                     and message.member == "Response"
                     and not future.done()):
@@ -115,9 +122,9 @@ class WaylandDesktopBackend:
             actual_path = str(reply.body[0])
             if actual_path != expected_path:
                 # Older portal versions may not implement predictable request paths.
-                # Re-subscribe to the actual path before waiting for its response.
                 old_rule = rule
                 new_rule = old_rule.replace(expected_path, actual_path)
+                request_path[0] = actual_path
                 await self.bus.call(Message(
                     destination="org.freedesktop.DBus", path="/org/freedesktop/DBus",
                     interface="org.freedesktop.DBus", member="RemoveMatch",
@@ -134,6 +141,14 @@ class WaylandDesktopBackend:
             return results
         finally:
             self.bus.remove_message_handler(on_message)
+            try:
+                await self.bus.call(Message(
+                    destination="org.freedesktop.DBus", path="/org/freedesktop/DBus",
+                    interface="org.freedesktop.DBus", member="RemoveMatch",
+                    signature="s", body=[rule.replace(expected_path, request_path[0])],
+                ))
+            except Exception:
+                pass
 
     async def start(self):
         missing = self.dependencies()
@@ -291,6 +306,8 @@ class WaylandDesktopBackend:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         if os.path.exists(path):
             raise FileExistsError(f"Recording already exists: {path}")
+        if subprocess.run(["gst-inspect-1.0", "x264enc"], capture_output=True).returncode != 0:
+            raise RuntimeError("MP4 recording needs the GStreamer x264 encoder. Install gstreamer1.0-plugins-ugly.")
         fd = self.pipewire_fd
         command = [
             "gst-launch-1.0", "-q", "pipewiresrc", f"fd={fd}",
