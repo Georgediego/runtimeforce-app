@@ -17,7 +17,7 @@ async def get_desktop_control_status(user_id: str = Depends(require_authenticate
 async def arm_desktop_control(
     user_id: str = Depends(require_plan_feature("atm")),
 ):
-    result = desktop_control_service.arm(user_id)
+    result = await desktop_control_service.arm(user_id)
     if not result.get("success"):
         raise HTTPException(status_code=409, detail=result.get("error", "Desktop Control is unavailable."))
     return result
@@ -25,7 +25,7 @@ async def arm_desktop_control(
 
 @router.post("/disarm")
 async def disarm_desktop_control(user_id: str = Depends(require_authenticated_user)):
-    result = desktop_control_service.disarm(user_id)
+    result = await desktop_control_service.disarm(user_id)
     if not result.get("success"):
         raise HTTPException(status_code=409, detail=result.get("error", "Unable to disarm Desktop Control."))
     return result
