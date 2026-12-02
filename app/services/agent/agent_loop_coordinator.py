@@ -286,7 +286,9 @@ class AgentLoopCoordinator:
             user_prompt,
             re.IGNORECASE,
         ))
-        desktop_task_requested = strategy_upper in ("ATM", "CODING") and bool(re.search(
+        # Desktop requests must be detected independently from the selected chat strategy.
+        # The UI can submit AUTO even when the user expects ATM-like desktop execution.
+        desktop_task_requested = bool(re.search(
             r"\b(desktop|screen|screenshot|mouse|keyboard|click|gui|graphical interface|open app|window|browser|application|video|record|recording|screencast|screen capture|screen recording|demo|demonstration|tutorial|walkthrough|clip)\b|"
             r"(экран|скриншот|мыш|клавиат|нажми|клик|графическ(ий|ого) интерфейс|окно приложен|приложен|рабочий стол|компьютер|видео|ролик|запис(ь|ать|и)|скринкаст|демонстрац|демо|инструкц|обучающ(ее|ий) видео|записать экран|запись экрана)",
             user_prompt,
@@ -702,6 +704,7 @@ class AgentLoopCoordinator:
         allowed_tools = [
             tool for tool in AGENT_TOOLS_MANIFEST
             if strategy_upper in ("ATM", "CODING")
+            or desktop_task_requested
             or not str((tool.get("function") or {}).get("name") or "").startswith("desktop_")
         ]
 
