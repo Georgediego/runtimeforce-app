@@ -73,3 +73,17 @@ def test_approval_cannot_be_decided_by_another_user():
             await service.decide("pending-2", "other@example.com", "once")
 
     asyncio.run(decide_as_other_user())
+
+
+
+def test_project_wide_grant_skips_future_command_prompts_until_restart():
+    service = CommandApprovalService(SQLiteDB())
+    service._project_grants.add(("user@example.com", "project-1"))
+
+    asyncio.run(service.require_approval(
+        "rm -rf build",
+        metadata={"user_id": "user@example.com", "project_id": "project-1", "target": "local"},
+    ))
+
+    asyncio.run(service.close_all())
+    assert ("user@example.com", "project-1") not in service._project_grants
