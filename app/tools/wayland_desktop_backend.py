@@ -26,7 +26,7 @@ KEYSYMS = {
     "down": 0xFF54, "pageup": 0xFF55, "pagedown": 0xFF56, "end": 0xFF57,
     "shift": 0xFFE1, "shiftleft": 0xFFE1, "ctrl": 0xFFE3, "control": 0xFFE3,
     "ctrlleft": 0xFFE3, "alt": 0xFFE9, "altleft": 0xFFE9,
-    "super": 0xFFEB, "meta": 0xFFE7, "capslock": 0xFFE5,
+    "super": 0xFFEB, "superleft": 0xFFEB, "win": 0xFFEB, "winleft": 0xFFEB, "cmd": 0xFFEB, "meta": 0xFFE7, "capslock": 0xFFE5,
     "f1": 0xFFBE, "f2": 0xFFBF, "f3": 0xFFC0, "f4": 0xFFC1,
     "f5": 0xFFC2, "f6": 0xFFC3, "f7": 0xFFC4, "f8": 0xFFC5,
     "f9": 0xFFC6, "f10": 0xFFC7, "f11": 0xFFC8, "f12": 0xFFC9,
@@ -347,8 +347,13 @@ class WaylandDesktopBackend:
             "x264enc", "tune=zerolatency", "speed-preset=ultrafast", "!",
             "h264parse", "!", "mp4mux", "!", "filesink", f"location={path}",
         ]
-        self.record_process = subprocess.Popen(command, pass_fds=(fd,), stdin=subprocess.DEVNULL,
-                                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        try:
+            self.record_process = subprocess.Popen(command, pass_fds=(fd,), stdin=subprocess.DEVNULL,
+                                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        except Exception:
+            os.close(fd)
+            self.record_pipewire_fd = None
+            raise
         await asyncio.sleep(0.5)
         if self.record_process.poll() is not None:
             error = self.record_process.stderr.read().decode("utf-8", "replace")[-1000:]
