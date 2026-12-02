@@ -5,7 +5,8 @@
 - Add Pillow to the local desktop dependencies and keep the Desktop Control enable action available to surface actionable diagnostics.
 - Integrate cross-platform local Desktop Control tools into ATM: screenshots, mouse, keyboard, scrolling, application launch, and FFmpeg screen recording.
 - Add explicit local-session consent controls, existing ATM plan entitlement, and vision-capable model routing for GUI tasks.
-- Support Windows, macOS, and Linux X11 through the local desktop automation backend; report Wayland as unavailable pending portal support.
+- Add a Linux Wayland backend using XDG Desktop Portal RemoteDesktop/ScreenCast and PipeWire, with compositor-mediated permission prompts and non-persistent sessions.
+- Retain the existing Windows, macOS, and Linux X11 desktop automation backend; use GStreamer for Wayland capture and recording.
 - Add multimodal screenshot handoff to ATM so the selected vision model can inspect the actual desktop.
 
 - Add an independent Local filter to MODEL CONTROL and apply it consistently to model selectors and AUTO routing.
