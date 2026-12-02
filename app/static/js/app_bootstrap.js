@@ -21,31 +21,6 @@ import { updateNotificationService } from "./services/update_notification_servic
 document.addEventListener("DOMContentLoaded", async () => {
     console.log("🚀 Initializing RuntimeForce IDE...");
 
-    // One-time migration from localStorage rf_selected_models_*
-    try {
-        const data = await keysApi.getSelectedModels();
-        const serverSelected = data.selected_models || {};
-        for (let i = 0; i < localStorage.length; i++) {
-            const key = localStorage.key(i);
-            if (key && key.startsWith("rf_selected_models_")) {
-                const providerId = key.replace("rf_selected_models_", "").toLowerCase();
-                const rawVal = localStorage.getItem(key);
-                if (rawVal) {
-                    const modelIds = JSON.parse(rawVal);
-                    if (Array.isArray(modelIds) && modelIds.length > 0) {
-                        if (!serverSelected[providerId] || serverSelected[providerId].length === 0) {
-                            await keysApi.saveSelectedModels(providerId, modelIds);
-                            console.log(`[Migration] Migrated selected models for provider '${providerId}' from localStorage to server.`);
-                        }
-                    }
-                }
-                localStorage.removeItem(key);
-            }
-        }
-    } catch (e) {
-        console.warn("[Migration] Failed to migrate localStorage selected models:", e);
-    }
-
     const controllers = [
         { name: "editorUIController", instance: editorUIController },
         { name: "workspaceUIController", instance: workspaceUIController },
@@ -69,6 +44,36 @@ document.addEventListener("DOMContentLoaded", async () => {
             console.error(`[Bootstrap] Failed to initialize ${name}:`, err);
         }
     });
+
+    // Run legacy model migration in the background; it must never block IDE startup.
+    void (async () => {
+        try {
+            const data = await keysApi.getSelectedModels();
+            const serverSelected = data.selected_models || {};
+            const legacyKeys = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && key.startsWith("rf_selected_models_")) legacyKeys.push(key);
+            }
+
+            for (const key of legacyKeys) {
+                const providerId = key.replace("rf_selected_models_", "").toLowerCase();
+                const rawVal = localStorage.getItem(key);
+                if (rawVal) {
+                    const modelIds = JSON.parse(rawVal);
+                    if (Array.isArray(modelIds) && modelIds.length > 0) {
+                        if (!serverSelected[providerId] || serverSelected[providerId].length === 0) {
+                            await keysApi.saveSelectedModels(providerId, modelIds);
+                            console.log(`[Migration] Migrated selected models for provider '${providerId}' from localStorage to server.`);
+                        }
+                    }
+                }
+                localStorage.removeItem(key);
+            }
+        } catch (e) {
+            console.warn("[Migration] Failed to migrate localStorage selected models:", e);
+        }
+    })();
 
     const explorerCol = document.getElementById("file-explorer-col");
     const rightSidebar = document.getElementById("right-sidebar-col");
