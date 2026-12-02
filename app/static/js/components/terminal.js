@@ -134,7 +134,8 @@ export const terminalUIController = {
                         if (choice === "deny") showToast("Command denied. It was not executed.", "warning");
                     } catch (error) {
                         console.error("Command approval decision failed:", error);
-                        const detail = error instanceof Error ? error.message : (typeof error === "string" ? error : JSON.stringify(error ?? "Unknown approval error"));\n                        showToast(`Failed to submit approval decision: ${detail || "Unknown approval error"}`, "error");
+                        const detail = error instanceof Error ? error.message : (typeof error === "string" ? error : JSON.stringify(error ?? "Unknown approval error"));
+                        showToast(`Failed to submit approval decision: ${detail || "Unknown approval error"}`, "error");
                     } finally {
                         activeApprovalDialogs.delete(item.pending_id);
                         approvalDialogOpen = false;
