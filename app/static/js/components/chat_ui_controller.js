@@ -706,7 +706,7 @@ export const chatUIController = {
             const modelLock = strategy === "manual" ? (document.getElementById("model-lock-select")?.value || null) : null;
             const explicitEnabled = await this.getEnabledModelsList();
             const atmModels = this.getATMModels();
-            wsClient.send(agentPayloadPrompt, {
+            const sent = wsClient.send(agentPayloadPrompt, {
                 strategy,
                 model_lock: modelLock,
                 enabled_models: explicitEnabled,
@@ -717,6 +717,7 @@ export const chatUIController = {
                 atm_critic_model: atmModels.critic,
                 existing_message_id: isEditing ? Number(existingMessageId) : null,
             });
+            if (!sent) throw new Error("WebSocket is not open. The message was not sent.");
         } catch (err) {
             if (requestPendingId !== currentPendingMessageId || generationFinalized) return;
             generationFinalized = true;
