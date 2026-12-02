@@ -2,7 +2,7 @@
  * Main Application Bootstrap Script.
  */
 import { eventBus } from "./core/event_bus.js";
-import { keysApi } from "./core/api_http_client.js";
+import { keysApi } from "./core/api_http_client.js?v=chat-timeout-1";
 import { authFrontendService } from "./services/auth_frontend_service.js";
 import { fileTreeUIController } from "./components/file_tree_ui_controller.js";
 import { editorUIController } from "./components/editor_ui_controller.js";
