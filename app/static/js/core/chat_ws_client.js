@@ -18,10 +18,11 @@ export class ChatWSClient {
             const url = `${proto}//${location.host}/ws/chat/${encodeURIComponent(this.sessionId)}`;
             let settled = false;
             let opened = false;
+            let connectTimer = null;
             const finish = (callback, value) => {
                 if (settled) return;
                 settled = true;
-                clearTimeout(connectTimer);
+                if (connectTimer) clearTimeout(connectTimer);
                 callback(value);
             };
 
@@ -33,7 +34,7 @@ export class ChatWSClient {
             }
 
             const socket = this.ws;
-            const connectTimer = setTimeout(() => {
+            connectTimer = setTimeout(() => {
                 const error = new Error("WebSocket connection timed out after " + Math.ceil(timeoutMs / 1000) + " seconds.");
                 this.onError(error);
                 finish(reject, error);
