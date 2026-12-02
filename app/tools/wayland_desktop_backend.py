@@ -278,18 +278,28 @@ class WaylandDesktopBackend:
         if len(value) > 10000:
             raise ValueError("Text input is limited to 10,000 characters per action.")
         try:
-            import pyperclip
-            previous = pyperclip.paste()
-            try:
-                pyperclip.copy(value)
-                await self.keypress(["ctrl", "v"])
-                await asyncio.sleep(0.15)
-            finally:
-                pyperclip.copy(previous)
+            previous = await asyncio.to_thread(
+                subprocess.run, ["wl-paste", "--no-newline"], capture_output=True,
+                text=True, timeout=3, check=True
+            )
+            await asyncio.to_thread(
+                subprocess.run, ["wl-copy"], input=value, text=True, timeout=3, check=True
+            )
+            await self.keypress(["ctrl", "v"])
+            await asyncio.sleep(0.15)
         except Exception as exc:
             raise RuntimeError(
-                "Wayland text input needs a working clipboard. Install wl-clipboard (wl-copy/wl-paste)."
+                "Wayland text input needs a working wl-clipboard session (wl-copy/wl-paste)."
             ) from exc
+        finally:
+            if "previous" in locals():
+                try:
+                    await asyncio.to_thread(
+                        subprocess.run, ["wl-copy"], input=previous.stdout, text=True,
+                        timeout=3, check=True
+                    )
+                except Exception:
+                    pass
         return {"success": True, "action": "type", "characters": len(value)}
 
     async def scroll(self, amount):
