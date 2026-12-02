@@ -53,6 +53,8 @@ class WaylandDesktopBackend:
         self.stream_target: Optional[str] = None
         self.width = 0
         self.height = 0
+        self._image_width = 0
+        self._image_height = 0
         self.record_process = None
         self.record_path: Optional[str] = None
         self._message_handler = None
@@ -92,6 +94,9 @@ class WaylandDesktopBackend:
         from dbus_next import Message, MessageType
         import uuid
         token = "rf_" + uuid.uuid4().hex
+        if body and isinstance(body[-1], dict):
+            from dbus_next import Variant
+            body[-1]["handle_token"] = Variant("s", token)
         sender = self.bus.unique_name.lstrip(":").replace(".", "_")
         expected_path = f"/org/freedesktop/portal/desktop/request/{sender}/{token}"
         request_path = [expected_path]
@@ -228,11 +233,14 @@ class WaylandDesktopBackend:
             import io
             with Image.open(path) as source:
                 image = source.convert("RGB")
+                original_width, original_height = image.size
+                if not self.width or not self.height:
+                    self.width, self.height = original_width, original_height
                 image.thumbnail((1600, 1600))
-                self.width, self.height = image.size
+                self._image_width, self._image_height = image.size
                 buffer = io.BytesIO()
                 image.save(buffer, format="JPEG", quality=82, optimize=True)
-            return {"success": True, "width": self.width, "height": self.height,
+            return {"success": True, "width": self._image_width, "height": self._image_height,
                     "image_data_url": "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode("ascii"),
                     "message": "Screenshot captured through the Wayland screen portal."}
         finally:
@@ -244,14 +252,21 @@ class WaylandDesktopBackend:
     async def click(self, x, y, clicks=1, button="left"):
         if button not in BUTTONS:
             raise ValueError("button must be left, right, or middle")
-        await self._notify("NotifyPointerMotionAbsolute", "udd", [int(self.stream_id), float(x), float(y)])
+        x, y = self._scale_coordinates(x, y)
+        await self._notify("NotifyPointerMotionAbsolute", "udd", [int(self.stream_id), x, y])
         for _ in range(max(1, min(3, int(clicks)))):
             await self._notify("NotifyPointerButton", "iu", [BUTTONS[button], 1])
             await self._notify("NotifyPointerButton", "iu", [BUTTONS[button], 0])
         return {"success": True, "action": "click", "x": int(x), "y": int(y), "button": button}
 
+    def _scale_coordinates(self, x, y):
+        scale_x = self.width / self._image_width if self.width and self._image_width else 1.0
+        scale_y = self.height / self._image_height if self.height and self._image_height else 1.0
+        return float(x) * scale_x, float(y) * scale_y
+
     async def move(self, x, y):
-        await self._notify("NotifyPointerMotionAbsolute", "udd", [int(self.stream_id), float(x), float(y)])
+        x, y = self._scale_coordinates(x, y)
+        await self._notify("NotifyPointerMotionAbsolute", "udd", [int(self.stream_id), x, y])
         return {"success": True, "action": "move", "x": int(x), "y": int(y)}
 
     async def keypress(self, keys):
