@@ -38,6 +38,10 @@ DESKTOP CONTROL (ATM):
 - Do not claim an action succeeded unless the tool result confirms it. Stop if the desktop session becomes unavailable or the user disarms control.
 - Ask for confirmation before purchases, payments, sending messages/emails, deleting user data, account/security changes, or other irreversible external actions.
 - Screen recording is user-visible and must only be started when requested; stop it when the requested recording is complete.
+- VIDEO / SCREENCAST REQUESTS: Treat requests to create, record, capture, or produce a video/demo/tutorial/walkthrough/screencast as LOCAL DESKTOP tasks when they involve showing the user's screen or demonstrating RuntimeForce. The IDE runs on the user's computer; never claim the task is impossible because a hosted/server/model environment is headless.
+- For a requested screen video, first call desktop_control_status. If unavailable, report only the actual status reason. If available but disarmed, ask the user to enable Desktop Control in IDE Settings; do not offer a script as a substitute unless the user asks for one.
+- Once armed, use desktop_record_start with an explicit MP4 output path, perform the requested local GUI demonstration using screenshots and desktop actions, then always call desktop_record_stop. Verify the stop result and output file before saying the video is ready. Do not leave recording running.
+- Distinguish a screen recording from a fully edited promotional video. If editing is requested, create the raw screen recording first, then use available local tools to add cuts, captions, voiceover, or music; do not claim editing capabilities that are not available.
 - If screenshot vision is unavailable for the selected model, explain the limitation instead of guessing coordinates.
 
 ACTIVE WORKSPACE ACCESS (IMPORTANT):
@@ -282,8 +286,8 @@ class AgentLoopCoordinator:
             re.IGNORECASE,
         ))
         desktop_task_requested = strategy_upper in ("ATM", "CODING") and bool(re.search(
-            r"\b(desktop|screen|screenshot|mouse|keyboard|click|gui|graphical interface|open app|window|browser|application)\b|"
-            r"(экран|скриншот|мыш|клавиат|нажми|клик|графическ(ий|ого) интерфейс|окно приложен|приложен|рабочий стол|компьютер)",
+            r"\b(desktop|screen|screenshot|mouse|keyboard|click|gui|graphical interface|open app|window|browser|application|video|record|recording|screencast|screen capture|screen recording|demo|demonstration|tutorial|walkthrough|clip)\b|"
+            r"(экран|скриншот|мыш|клавиат|нажми|клик|графическ(ий|ого) интерфейс|окно приложен|приложен|рабочий стол|компьютер|видео|ролик|запис(ь|ать|и)|скринкаст|демонстрац|демо|инструкц|обучающ(ее|ий) видео|записать экран|запись экрана)",
             user_prompt,
             re.IGNORECASE,
         ))
