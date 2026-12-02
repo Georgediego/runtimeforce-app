@@ -47,6 +47,7 @@ pyperclip==1.9.0
 PyAutoGUI==0.9.54
 mss==10.1.0
 paramiko==5.0.0
+Pillow==11.3.0
 passlib==1.7.4
 propcache==0.5.2
 pycparser==3.0
