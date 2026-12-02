@@ -539,7 +539,7 @@
                         <button id="rf-desktop-control-enable" type="button" class="px-3 py-2 text-xs font-bold rounded-lg bg-[var(--ide-accent)] text-black hover:brightness-110">Enable Desktop Control</button>
                         <button id="rf-desktop-control-disable" type="button" class="hidden px-3 py-2 text-xs font-bold rounded-lg border border-[var(--ide-border-subtle)] text-[var(--ide-text-secondary)] hover:bg-[var(--ide-elevated)]">Disable</button>
                     </div>
-                    <p class="text-[10px] text-[var(--ide-text-muted)]">Access stays on this computer and is disabled when the local IDE process restarts. macOS may request Accessibility and Screen Recording permissions. Linux currently requires an X11 session; Wayland portal support is not yet available.</p>
+                    <p class="text-[10px] text-[var(--ide-text-muted)]">Access stays on this computer and is disabled when the local IDE process restarts. On Wayland, approve the system screen and input permission dialog. Ubuntu requires the XDG Desktop Portal, PipeWire, GStreamer, and wl-clipboard packages. The local IDE must run as your signed-in desktop user. macOS may request Accessibility and Screen Recording permissions.</p>
                 </div>
             </div>
 
