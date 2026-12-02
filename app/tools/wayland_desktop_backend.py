@@ -88,7 +88,8 @@ class WaylandDesktopBackend:
             signature=signature, body=body or [], unix_fds=unix_fds or [],
         ))
         if reply.message_type == MessageType.ERROR:
-            raise RuntimeError(reply.body[0] if reply.body else f"Portal call failed: {member}")
+            detail = str(reply.body[0]) if reply.body else f"Portal call failed: {member}"
+            raise RuntimeError(f"{interface}.{member}: {detail}")
         return reply
 
     async def _portal_request(self, interface, method, signature, body):
@@ -200,6 +201,22 @@ class WaylandDesktopBackend:
                 "message": "Wayland screen and input permissions granted by the system portal."}
 
     async def _open_pipewire_fd(self):
+        try:
+            return await self._open_pipewire_fd_once()
+        except RuntimeError as exc:
+            # Some portal/compositor combinations invalidate a RemoteDesktop
+            # session between Start() and the first PipeWire connection. Recover
+            # once by creating a fresh combined session instead of leaving ATM
+            # with a permanently stale backend.
+            if "invalid session" not in str(exc).lower():
+                raise
+            await self.close()
+            await self.start()
+            return await self._open_pipewire_fd_once()
+
+    async def _open_pipewire_fd_once(self):
+        if not self.bus or not self.session_path:
+            raise RuntimeError("Wayland portal session is not active; re-arm Desktop Control.")
         opened = await self._call(
             PORTAL_PATH, SC_IFACE, "OpenPipeWireRemote", "oa{sv}",
             [self.session_path, {}],
