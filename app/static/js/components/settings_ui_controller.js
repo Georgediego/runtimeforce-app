@@ -106,7 +106,7 @@ export const settingsUIController = {
                 : "Desktop access is currently disabled. Enable it only when you want ATM to interact with your computer.");
             if (enableBtn) {
                 enableBtn.classList.toggle("hidden", armed);
-                enableBtn.disabled = !available;
+                enableBtn.disabled = false;
                 enableBtn.title = available ? "" : (result.reason || "Desktop Control is unavailable.");
             }
             if (disableBtn) disableBtn.classList.toggle("hidden", !armed);
