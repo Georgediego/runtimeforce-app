@@ -11,6 +11,7 @@ import importlib.util
 import logging
 import os
 import platform
+import shutil
 import subprocess
 import threading
 import time
@@ -26,29 +27,30 @@ class DesktopControlService:
         self._record_thread = None
         self._record_stop = threading.Event()
         self._record_path: Optional[str] = None
+        self._wayland_backend = None
 
     def _platform_status(self) -> Dict[str, Any]:
         system = platform.system().lower()
         if system not in {"windows", "darwin", "linux"}:
             return {"supported": False, "reason": f"Unsupported operating system: {system}"}
+        if system == "linux" and os.environ.get("WAYLAND_DISPLAY"):
+            from app.tools.wayland_desktop_backend import WaylandDesktopBackend
+            missing = WaylandDesktopBackend.dependencies()
+            if missing:
+                return {"supported": False, "reason": "Missing Wayland desktop dependencies: " + ", ".join(missing), "backend": "wayland-portal"}
+            if not shutil.which("gst-inspect-1.0") or subprocess.run(
+                ["gst-inspect-1.0", "pipewiresrc"], capture_output=True
+            ).returncode != 0:
+                return {"supported": False, "reason": "GStreamer PipeWire plugin is missing. Install gstreamer1.0-pipewire.", "backend": "wayland-portal"}
+            return {"supported": True, "backend": "XDG Desktop Portal + PipeWire"}
         missing_dependencies = [
             module for module in ("pyautogui", "mss", "PIL")
             if importlib.util.find_spec(module) is None
         ]
         if missing_dependencies:
-            return {
-                "supported": False,
-                "reason": "Missing desktop dependencies: " + ", ".join(missing_dependencies),
-            }
-        if system == "linux":
-            if os.environ.get("WAYLAND_DISPLAY"):
-                return {
-                    "supported": False,
-                    "reason": "Wayland session detected. Native portal support is required; X11 automation is not available.",
-                    "backend": "wayland-unavailable",
-                }
-            if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
-                return {"supported": False, "reason": "No graphical desktop session is attached to RuntimeForce."}
+            return {"supported": False, "reason": "Missing desktop dependencies: " + ", ".join(missing_dependencies)}
+        if system == "linux" and not os.environ.get("DISPLAY"):
+            return {"supported": False, "reason": "No graphical X11 or Wayland desktop session is attached to RuntimeForce."}
         return {"supported": True, "backend": "PyAutoGUI + MSS"}
 
     def status(self, user_id: Optional[str] = None) -> Dict[str, Any]:
@@ -59,30 +61,45 @@ class DesktopControlService:
                 **status,
                 "platform": platform.system(),
                 "armed": armed,
-                "recording": self._record_process is not None and self._record_process.poll() is None,
+                "recording": (self._wayland_backend.record_process is not None and self._wayland_backend.record_process.poll() is None) if self._wayland_backend else (self._record_process is not None and self._record_process.poll() is None),
             }
 
-    def arm(self, user_id: str) -> Dict[str, Any]:
+    async def arm(self, user_id: str) -> Dict[str, Any]:
         status = self._platform_status()
         if not status.get("supported"):
             return {"success": False, "error": status.get("reason", "Desktop control is unavailable.")}
-        try:
-            import pyautogui  # noqa: F401
-            import mss  # noqa: F401
-        except Exception as exc:
-            return {"success": False, "error": f"Desktop dependencies are unavailable: {exc}"}
         with self._lock:
             if self._armed_user and self._armed_user != str(user_id):
                 return {"success": False, "error": "Desktop control is already armed by another local user."}
+        if status.get("backend") == "XDG Desktop Portal + PipeWire":
+            from app.tools.wayland_desktop_backend import WaylandDesktopBackend
+            backend = WaylandDesktopBackend()
+            try:
+                await backend.start()
+            except Exception as exc:
+                await backend.close()
+                return {"success": False, "error": str(exc)}
+            self._wayland_backend = backend
+        else:
+            try:
+                import pyautogui  # noqa: F401
+                import mss  # noqa: F401
+            except Exception as exc:
+                return {"success": False, "error": f"Desktop dependencies are unavailable: {exc}"}
+        with self._lock:
             self._armed_user = str(user_id)
         return {"success": True, "message": "Desktop control armed for this local session.", **self.status(user_id)}
 
-    def disarm(self, user_id: str) -> Dict[str, Any]:
+    async def disarm(self, user_id: str) -> Dict[str, Any]:
         with self._lock:
             if self._armed_user not in (None, str(user_id)):
                 return {"success": False, "error": "Desktop control is owned by another user."}
             self._armed_user = None
-        self.stop_recording(user_id, allow_disarmed=True)
+        if self._wayland_backend:
+            await self._wayland_backend.close()
+            self._wayland_backend = None
+        else:
+            self.stop_recording(user_id, allow_disarmed=True)
         return {"success": True, "armed": False}
 
     def _require_armed(self, user_id: str) -> None:
@@ -104,7 +121,45 @@ class DesktopControlService:
         if name == "desktop_control_status":
             return self.status(user_id)
         self._require_armed(user_id)
+        if self._wayland_backend:
+            return await self._execute_wayland(name, args)
         return await asyncio.to_thread(self._execute_sync, name, args)
+
+    async def _execute_wayland(self, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+        backend = self._wayland_backend
+        if not backend:
+            raise RuntimeError("Wayland portal session is not active.")
+        if name == "desktop_screenshot":
+            return await backend.screenshot()
+        if name == "desktop_click":
+            return await backend.click(args["x"], args["y"], args.get("clicks", 1), args.get("button", "left"))
+        if name == "desktop_move":
+            return await backend.move(args["x"], args["y"])
+        if name == "desktop_type":
+            return await backend.type_text(str(args.get("text", "")))
+        if name == "desktop_keypress":
+            return await backend.keypress(args.get("keys", []))
+        if name == "desktop_scroll":
+            return await backend.scroll(args.get("amount", 0))
+        if name == "desktop_windows":
+            return {"success": False, "error": "Window enumeration is not exposed by the Wayland portal for privacy reasons."}
+        if name == "desktop_launch":
+            app = str(args.get("application", "")).strip()
+            app_args = args.get("args", [])
+            if not app or len(app) > 300 or not isinstance(app_args, list) or len(app_args) > 20:
+                raise ValueError("Provide an application and up to 20 argument strings.")
+            subprocess.Popen([app, *[str(value)[:500] for value in app_args]],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+            return {"success": True, "launched": app}
+        if name == "desktop_record_status":
+            running = backend.record_process is not None and backend.record_process.poll() is None
+            return {"success": True, "recording": running, "output": backend.record_path if running else None}
+        if name == "desktop_record_start":
+            return await backend.start_recording(str(args.get("output", "runtimeforce-desktop-recording.mp4")))
+        if name == "desktop_record_stop":
+            return await backend.stop_recording()
+        raise ValueError(f"Unknown desktop tool: {name}")
 
     def _execute_sync(self, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
         pyautogui = self._automation()
