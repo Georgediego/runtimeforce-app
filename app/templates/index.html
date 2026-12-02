@@ -917,7 +917,7 @@
                 <button type="button" data-approval-choice="always" class="px-3 py-2.5 rounded-lg text-xs text-left border border-[var(--ide-border-subtle)] hover:border-[var(--ide-accent)] hover:bg-[var(--ide-accent)]/10 transition-colors">Always allow this exact command</button>
                 <button type="button" data-approval-choice="project_all" class="px-3 py-2.5 rounded-lg text-xs text-left border border-amber-500/40 text-amber-300 hover:bg-amber-500/10 transition-colors" title="This allows all terminal commands in this project without further prompts.">Allow all commands in this project</button>
             </div>
-            <p class="text-[10px] text-[var(--ide-text-muted)] mt-2">Project-wide permission skips future command prompts in this project, including potentially destructive commands. You can revoke it in project security settings.</p>
+            <p class="text-[10px] text-[var(--ide-text-muted)] mt-2">Project-wide permission skips future command prompts in this project, including potentially destructive commands. This permission lasts until the local RuntimeForce process is restarted.</p>
         </div>
         <div class="flex items-center justify-end gap-3 pt-3 border-t border-[var(--ide-border-subtle)]">
             <button id="approval-deny-btn" class="px-4 py-2 rounded-lg text-xs font-bold text-red-400 bg-red-500/10 hover:bg-red-500/20 cursor-pointer transition-colors">Deny</button>
