@@ -17,6 +17,7 @@ from app.services.llm.llm_router_service import LLMRouterService
 from app.tools.tool_registry_manifest import AGENT_TOOLS_MANIFEST
 from app.tools.tool_dispatcher_service import ToolDispatcherService
 from app.core.security.entitlements import tool_feature_key
+from app.tools.desktop_control_service import desktop_control_service
 
 logger = logging.getLogger("runtimeforce.service.agent.coordinator")
 
@@ -367,6 +368,40 @@ class AgentLoopCoordinator:
                 )
             yield {"status": "message_saved", "message_id": saved_message_id}
 
+        desktop_preflight = None
+        if desktop_task_requested:
+            try:
+                # Check the actual local IDE process environment before model routing.
+                # This prevents a model from guessing based on a remote shell or DISPLAY.
+                desktop_preflight = desktop_control_service.status(user_id)
+            except Exception as exc:
+                desktop_preflight = {
+                    "supported": False,
+                    "armed": False,
+                    "reason": f"Local Desktop Control status check failed: {exc}",
+                }
+            logger.info(
+                "[AgentCoordinator] Desktop preflight: supported=%s backend=%s armed=%s reason=%s",
+                desktop_preflight.get("supported"),
+                desktop_preflight.get("backend"),
+                desktop_preflight.get("armed"),
+                desktop_preflight.get("reason"),
+            )
+            if not desktop_preflight.get("supported"):
+                reason = desktop_preflight.get("reason") or "Desktop Control reported unavailable without a reason."
+                yield {"status": "error", "error_code": "DESKTOP_CONTROL_UNAVAILABLE", "error": f"Desktop Control недоступен: {reason}"}
+                yield {"status": "done"}
+                return
+            if not desktop_preflight.get("armed"):
+                backend = desktop_preflight.get("backend") or "local desktop"
+                yield {
+                    "status": "error",
+                    "error_code": "DESKTOP_CONTROL_NOT_ARMED",
+                    "error": f"Desktop Control доступен ({backend}), но не активирован. Включи Desktop Control в Settings и повтори запрос.",
+                }
+                yield {"status": "done"}
+                return
+
         logger.info(
             f"[AgentCoordinator] Loop start session='{session_id}', "
             f"strategy='{strategy_upper}', plan='{plan}', project_id='{project_id}'"
@@ -641,6 +676,12 @@ class AgentLoopCoordinator:
             system_prompt_blocks.append(f"### KNOWLEDGE GRAPH & DECISION MEMORY:\n{memory_context_str}")
         if architect_guidance:
             system_prompt_blocks.append(f"### ATM ACTION PLAN:\n{architect_guidance}")
+        if desktop_preflight is not None:
+            system_prompt_blocks.append(
+                "### VERIFIED LOCAL DESKTOP PREFLIGHT (programmatic, not model inference):\n"
+                + json.dumps(desktop_preflight, ensure_ascii=False, sort_keys=True)
+                + "\nThe local IDE process has already verified this exact status. Do not claim otherwise."
+            )
 
         combined_system_prompt = "\n\n".join(system_prompt_blocks)
         agent_messages: List[Dict[str, Any]] = [
