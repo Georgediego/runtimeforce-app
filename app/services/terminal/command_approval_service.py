@@ -11,6 +11,7 @@ class CommandApprovalService:
         self.db = db
         self._pending: Dict[str, Dict[str, Any]] = {}
         self._session_grants = set()
+        self._project_grants = set()
         self._lock = asyncio.Lock()
         self._context = ContextVar("rf_command_approval_context", default={})
         conn = self.db.get_connection()
@@ -24,15 +25,6 @@ class CommandApprovalService:
                 scope_id TEXT NOT NULL DEFAULT '',
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE(user_id, command_hash, target, scope, scope_id)
-            )
-        """)
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS command_approval_project_grants (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id TEXT NOT NULL,
-                project_id TEXT NOT NULL,
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                UNIQUE(user_id, project_id)
             )
         """)
         conn.commit()
@@ -72,14 +64,8 @@ class CommandApprovalService:
         target = str(details.get("target") or "local")
         digest = self._hash(command)
 
-        if project_id:
-            conn = self.db.get_connection()
-            project_grant = conn.execute(
-                "SELECT 1 FROM command_approval_project_grants WHERE user_id=? AND project_id=? LIMIT 1",
-                (user_id, project_id),
-            ).fetchone()
-            if project_grant is not None:
-                return
+        if project_id and (user_id, project_id) in self._project_grants:
+            return
 
         if self._has_persistent_grant(user_id, digest, target, workspace_id, project_id):
             return
@@ -149,12 +135,7 @@ class CommandApprovalService:
             elif choice == "project_all":
                 if not item["project_id"]:
                     raise ValueError("Project scope is unavailable for this command.")
-                conn = self.db.get_connection()
-                conn.execute(
-                    "INSERT OR IGNORE INTO command_approval_project_grants (user_id, project_id) VALUES (?, ?)",
-                    (user_id, item["project_id"]),
-                )
-                conn.commit()
+                self._project_grants.add((user_id, item["project_id"]))
             elif choice in ("workspace", "project", "always"):
                 scope_id = item["workspace_id"] if choice == "workspace" else item["project_id"] if choice == "project" else ""
                 if choice != "always" and not scope_id:
@@ -185,3 +166,4 @@ class CommandApprovalService:
                     item["future"].set_result(False)
             self._pending.clear()
             self._session_grants.clear()
+            self._project_grants.clear()
