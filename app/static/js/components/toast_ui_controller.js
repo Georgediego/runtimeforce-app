@@ -275,17 +275,6 @@ export function showCommandApprovalModal(command, reason = "", options = {}) {
                 contextBox.append(label, value);
             });
         }
-        choiceButtons.forEach((button) => {
-            const choice = button.dataset.approvalChoice;
-            const available = choice === "session" ? !!options.sessionAvailable
-                : choice === "workspace" ? !!options.workspaceAvailable
-                : ["project", "project_all"].includes(choice) ? !!options.projectAvailable
-                : true;
-            button.disabled = !available;
-            button.classList.toggle("opacity-40", !available);
-            button.classList.toggle("cursor-not-allowed", !available);
-            button.onclick = available ? () => close(choice) : null;
-        });
         if (modal) {
             modal.classList.remove("hidden");
             modal.style.display = "flex";
@@ -303,6 +292,17 @@ export function showCommandApprovalModal(command, reason = "", options = {}) {
             resolve(choice);
         };
         const cancelApproval = () => close("cancelled");
+        choiceButtons.forEach((button) => {
+            const choice = button.dataset.approvalChoice;
+            const available = choice === "session" ? !!options.sessionAvailable
+                : choice === "workspace" ? !!options.workspaceAvailable
+                : ["project", "project_all"].includes(choice) ? !!options.projectAvailable
+                : true;
+            button.disabled = !available;
+            button.classList.toggle("opacity-40", !available);
+            button.classList.toggle("cursor-not-allowed", !available);
+            button.onclick = available ? () => close(choice) : null;
+        });
         window.addEventListener("rf:cancel-command-approval", cancelApproval, { once: true });
         if (denyBtn) denyBtn.onclick = () => close("deny");
     });
