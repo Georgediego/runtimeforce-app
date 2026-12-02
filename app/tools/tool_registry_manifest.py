@@ -236,7 +236,7 @@ AGENT_TOOLS_MANIFEST = [
         "type": "function",
         "function": {
             "name": "desktop_record_start",
-            "description": "Start recording the local primary display to an MP4 file. Requires FFmpeg.",
+            "description": "Start recording the local primary display to MP4. Uses GStreamer on Linux Wayland and FFmpeg on other supported desktop backends.",
             "parameters": {"type": "object", "properties": {
                 "output": {"type": "string"}
             }, "required": []},
