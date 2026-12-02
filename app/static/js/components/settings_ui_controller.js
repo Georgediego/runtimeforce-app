@@ -3,7 +3,7 @@
  */
 import { authFrontendService } from "../services/auth_frontend_service.js";
 import { providersUIController } from "./providers_ui_controller.js";
-import { showToast } from "./toast_ui_controller.js";
+import { showToast, showConfirm } from "./toast_ui_controller.js";
 import { eventBus } from "../core/event_bus.js";
 import { updateNotificationService } from "../services/update_notification_service.js?v=updates-check-diagnostics-2";
 import { desktopControlApi } from "../core/api_http_client.js";
@@ -123,7 +123,7 @@ export const settingsUIController = {
         if (button) button.disabled = true;
         try {
             if (enabled) {
-                const approved = window.confirm("Allow RuntimeForce ATM to view and control your local mouse, keyboard, and screen for this session?");
+                const approved = await showConfirm("Enable Desktop Control", "Allow RuntimeForce ATM to view your screen and control your mouse and keyboard for this session? You can disable access at any time.", "Enable Desktop Control", "Cancel");
                 if (!approved) return;
                 await desktopControlApi.arm();
                 showToast("Desktop Control enabled for this session.", "success");
