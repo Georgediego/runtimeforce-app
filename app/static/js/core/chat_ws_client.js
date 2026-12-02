@@ -11,17 +11,51 @@ export class ChatWSClient {
         this.abortRequested = false;
     }
 
-    connect() {
+    connect(timeoutMs = 15000) {
         return new Promise((resolve, reject) => {
             const token = localStorage.getItem("rf_jwt_token") || localStorage.getItem("access_token") || "";
             const proto = location.protocol === "https:" ? "wss:" : "ws:";
             const url = `${proto}//${location.host}/ws/chat/${encodeURIComponent(this.sessionId)}`;
-            this.ws = new WebSocket(url);
-            this.ws.onopen = () => {
-                this.ws.send(JSON.stringify({ action: "authenticate", token: token.replace(/^Bearer\s+/i, "") }));
-                resolve();
+            let settled = false;
+            let opened = false;
+            const finish = (callback, value) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(connectTimer);
+                callback(value);
             };
-            this.ws.onmessage = (event) => {
+
+            try {
+                this.ws = new WebSocket(url);
+            } catch (error) {
+                finish(reject, error);
+                return;
+            }
+
+            const socket = this.ws;
+            const connectTimer = setTimeout(() => {
+                const error = new Error("WebSocket connection timed out after " + Math.ceil(timeoutMs / 1000) + " seconds.");
+                this.onError(error);
+                finish(reject, error);
+                socket.close();
+            }, timeoutMs);
+
+            socket.onopen = () => {
+                opened = true;
+                try {
+                    socket.send(JSON.stringify({
+                        action: "authenticate",
+                        token: token.replace(/^Bearer\\s+/i, "")
+                    }));
+                    finish(resolve);
+                } catch (error) {
+                    this.onError(error);
+                    finish(reject, error);
+                    socket.close();
+                }
+            };
+
+            socket.onmessage = (event) => {
                 try {
                     const data = JSON.parse(event.data);
                     if (data.status === "memory_graph") {
@@ -36,18 +70,27 @@ export class ChatWSClient {
                     console.error("WS JSON parse error:", e);
                 }
             };
-            this.ws.onerror = (err) => {
-                this.onError(err);
-                reject(err);
+
+            socket.onerror = () => {
+                const error = new Error("WebSocket transport error. Check the local RuntimeForce connection.");
+                this.onError(error);
+                if (!opened) finish(reject, error);
             };
-            this.ws.onclose = (event) => this.onClose(event);
+
+            socket.onclose = (event) => {
+                if (!opened) {
+                    const reason = event.reason || "Connection closed before it was established.";
+                    finish(reject, new Error("WebSocket connection failed (code " + event.code + "): " + reason));
+                }
+                this.onClose(event);
+            };
         });
     }
 
     send(text, options = {}) {
         if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
-        this.ws.send(
-            JSON.stringify({
+        try {
+            this.ws.send(JSON.stringify({
                 action: "send",
                 text: text,
                 strategy: options.strategy || "auto",
@@ -60,9 +103,12 @@ export class ChatWSClient {
                 atm_critic_model: options.atm_critic_model || null,
                 atm_designer_model: options.atm_designer_model || null,
                 existing_message_id: options.existing_message_id || null,
-            })
-        );
-        return true;
+            }));
+            return true;
+        } catch (error) {
+            this.onError(error);
+            return false;
+        }
     }
 
     abort() {
