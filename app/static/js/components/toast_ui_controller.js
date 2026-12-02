@@ -278,7 +278,8 @@ export function showCommandApprovalModal(command, reason = "", options = {}) {
         choiceButtons.forEach((button) => {
             const choice = button.dataset.approvalChoice;
             const available = choice === "session" ? !!options.sessionAvailable
-                : ["workspace", "project", "project_all"].includes(choice) ? !!options.projectAvailable && (choice === "project_all" || choice !== "workspace" || !!options.workspaceAvailable)
+                : choice === "workspace" ? !!options.workspaceAvailable
+                : ["project", "project_all"].includes(choice) ? !!options.projectAvailable
                 : true;
             button.disabled = !available;
             button.classList.toggle("opacity-40", !available);
