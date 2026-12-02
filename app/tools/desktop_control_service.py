@@ -29,8 +29,31 @@ class DesktopControlService:
         self._record_path: Optional[str] = None
         self._wayland_backend = None
 
+    @staticmethod
+    def _prepare_wayland_environment() -> None:
+        if platform.system().lower() != "linux":
+            return
+        runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+        if not os.environ.get("XDG_RUNTIME_DIR") and os.path.isdir(runtime_dir):
+            os.environ["XDG_RUNTIME_DIR"] = runtime_dir
+        bus_path = os.path.join(runtime_dir, "bus")
+        if not os.environ.get("DBUS_SESSION_BUS_ADDRESS") and os.path.exists(bus_path):
+            os.environ["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={bus_path}"
+        if not os.environ.get("WAYLAND_DISPLAY"):
+            try:
+                sockets = sorted(
+                    entry for entry in os.listdir(runtime_dir)
+                    if entry.startswith("wayland-") and os.path.exists(os.path.join(runtime_dir, entry))
+                )
+                if sockets:
+                    os.environ["WAYLAND_DISPLAY"] = sockets[0]
+            except OSError:
+                pass
+
     def _platform_status(self) -> Dict[str, Any]:
         system = platform.system().lower()
+        if system == "linux":
+            self._prepare_wayland_environment()
         if system not in {"windows", "darwin", "linux"}:
             return {"supported": False, "reason": f"Unsupported operating system: {system}"}
         if system == "linux" and os.environ.get("WAYLAND_DISPLAY"):
