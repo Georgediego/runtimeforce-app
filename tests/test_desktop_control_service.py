@@ -55,3 +55,14 @@ def test_wayland_desktop_tools_are_dispatched_to_portal_backend(monkeypatch):
     result = asyncio.run(service.execute("desktop_screenshot", {}, "user-1"))
 
     assert result == {"success": True, "backend": "portal"}
+
+def test_wayland_pointer_coordinates_scale_from_vision_thumbnail():
+    from app.tools.wayland_desktop_backend import WaylandDesktopBackend
+
+    backend = WaylandDesktopBackend()
+    backend.width = 3840
+    backend.height = 2160
+    backend._image_width = 1600
+    backend._image_height = 900
+
+    assert backend._scale_coordinates(800, 450) == (1920.0, 1080.0)
