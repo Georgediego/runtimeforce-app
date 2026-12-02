@@ -3,7 +3,7 @@
 ### Added
 - Replace command approval scope dropdown with visible action buttons and add a project-wide, process-session command grant.
 - Add Pillow to the local desktop dependencies and keep the Desktop Control enable action available to surface actionable diagnostics.
-- Integrate cross-platform local Desktop Control tools into ATM: screenshots, mouse, keyboard, scrolling, application launch, and FFmpeg screen recording.
+- Integrate cross-platform local Desktop Control tools into ATM: screenshots, mouse, keyboard, scrolling, application launch, and platform-native MP4 screen recording.
 - Add explicit local-session consent controls, existing ATM plan entitlement, and vision-capable model routing for GUI tasks.
 - Add a Linux Wayland backend using XDG Desktop Portal RemoteDesktop/ScreenCast and PipeWire, with compositor-mediated permission prompts and non-persistent sessions.
 - Retain the existing Windows, macOS, and Linux X11 desktop automation backend; use GStreamer for Wayland capture and recording.
