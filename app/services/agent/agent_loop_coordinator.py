@@ -1054,7 +1054,7 @@ class AgentLoopCoordinator:
                     return
                 else:
                     tool_timeout = (
-                        75.0 if tool_name == "execute_command"
+                        90.0 if tool_name == "execute_command"
                         else 45.0 if tool_name in ("desktop_screenshot", "desktop_record_start", "desktop_record_stop")
                         else 30.0
                     )
