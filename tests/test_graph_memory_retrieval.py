@@ -1,6 +1,8 @@
 import sqlite3
 
 from app.repository.embeddings_db_repository import EmbeddingsDBRepository
+from app.services.memory.graph_memory_service import GraphMemoryService
+from app.services.memory.local_embedding_service import LocalEmbeddingService
 
 
 class FakeDB:
@@ -89,3 +91,21 @@ def test_get_text_for_nodes_respects_user_and_project_scope():
 
     assert set(text) == {"alpha-owner"}
     assert "persistent" in text["alpha-owner"]
+
+
+
+def test_scoped_graph_node_ids_do_not_collide_between_projects_or_users():
+    first = GraphMemoryService.scoped_node_id("user-a", "project-a", "file", "src/main.py")
+    other_project = GraphMemoryService.scoped_node_id("user-a", "project-b", "file", "src/main.py")
+    other_user = GraphMemoryService.scoped_node_id("user-b", "project-a", "file", "src/main.py")
+
+    assert len({first, other_project, other_user}) == 3
+
+
+def test_fallback_embeddings_are_deterministic():
+    service = LocalEmbeddingService.__new__(LocalEmbeddingService)
+
+    first = service._hash_vectorizer_fallback("RuntimeForce graph memory survives restart")
+    second = service._hash_vectorizer_fallback("RuntimeForce graph memory survives restart")
+
+    assert first == second
