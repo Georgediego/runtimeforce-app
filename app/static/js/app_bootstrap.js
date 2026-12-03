@@ -13,6 +13,7 @@ import { chatUIController } from "./components/chat_ui_controller.js?v=chat-time
 import { gitUIController } from "./components/git_ui_controller.js";
 import { orchestratorUIController } from "./components/orchestrator_ui.js";
 import { terminalUIController } from "./components/terminal.js";
+import { browserUIController } from "./components/browser_ui_controller.js";
 import { projectsUIController } from "./components/projects_ui_controller.js";
 import { traceUIController } from "./components/trace_ui_controller.js";
 import { setupWizardUIController } from "./components/setup_wizard_ui_controller.js";
@@ -29,6 +30,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         { name: "chatUIController", instance: chatUIController },
         { name: "orchestratorUIController", instance: orchestratorUIController },
         { name: "terminalUIController", instance: terminalUIController },
+        { name: "browserUIController", instance: browserUIController },
         { name: "gitUIController", instance: gitUIController },
         { name: "projectsUIController", instance: projectsUIController },
         { name: "traceUIController", instance: traceUIController },
