@@ -2,6 +2,7 @@
 Service for Managing Knowledge Graph Entities, Auto-Relations, and Working Memory.
 """
 import uuid
+import hashlib
 import logging
 from typing import Dict, Any, List, Optional
 from app.repository.graph_db_repository import GraphDBRepository
@@ -13,6 +14,15 @@ class GraphMemoryService:
     def __init__(self, graph_repo: GraphDBRepository, embeddings_repo: EmbeddingsDBRepository):
         self.graph_repo = graph_repo
         self.embeddings_repo = embeddings_repo
+
+    @staticmethod
+    def scoped_node_id(user_id: str, project_id: str, node_type: str, natural_key: str) -> str:
+        """Build deterministic graph IDs that cannot collide across users or projects."""
+        digest = hashlib.sha256(
+            f"{user_id}:{project_id}:{node_type}:{natural_key}".encode("utf-8")
+        ).hexdigest()[:24]
+        prefix = "".join(char.lower() if char.isalnum() else "-" for char in node_type).strip("-")
+        return f"{prefix or 'node'}-{digest}"
 
     def record_entity(
         self,

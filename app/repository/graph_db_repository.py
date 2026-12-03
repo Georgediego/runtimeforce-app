@@ -63,6 +63,15 @@ class GraphDBRepository(IGraphMemory):
         attr_str = json.dumps(attributes, ensure_ascii=False) if attributes else "{}"
         try:
             conn = self.db.get_connection()
+            existing = conn.execute(
+                "SELECT user_id, project_id FROM graph_nodes WHERE id=?",
+                (node_id,),
+            ).fetchone()
+            if existing and (
+                existing["user_id"] != user_id or existing["project_id"] != project_id
+            ):
+                logger.error("Rejected graph node ID collision across ownership scopes: %s", node_id)
+                return False
             conn.execute(
                 """
                 INSERT INTO graph_nodes (id, user_id, project_id, node_type, label, attributes_json, score_importance)

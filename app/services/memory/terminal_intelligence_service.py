@@ -18,7 +18,7 @@ class TerminalIntelligenceService:
         project_id: str,
         user_id: str
     ):
-        node_id = f"term-{tool_call_id[:12]}"
+        node_id = self.graph_memory.scoped_node_id(user_id, project_id, "terminal", tool_call_id)
         node_type = "Error" if exit_code != 0 else "TerminalCmd"
 
         self.graph_memory.record_entity(
