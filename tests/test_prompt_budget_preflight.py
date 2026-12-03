@@ -194,12 +194,20 @@ def test_desktop_task_does_not_receive_workspace_or_git_tool_schemas():
 def test_prompt_compaction_reserves_minimum_output_tokens():
     coordinator = _coordinator(max_input_tokens=24000)
     messages = [
-        {"role": "system", "content": "system rules " + ("x" * 450)},
-        {"role": "user", "content": "current task " + ("y" * 450)},
+        {
+            "role": "system",
+            "content": "Core rules.\\n\\n### KNOWLEDGE GRAPH & DECISION MEMORY:\\n"
+                       + ("memory " * 7400),
+        },
+        {"role": "user", "content": "current task"},
     ]
+    initial_estimate = coordinator._estimate_request_tokens(messages, [])
+    assert 24000 - 512 < initial_estimate <= 24000
     prepared, estimate, limit, removed = coordinator._prepare_messages_for_model(
         messages, "groq/test-model", "groq", []
     )
     assert limit == 24000
     assert estimate <= limit - 512
+    assert removed >= 1
+    assert "KNOWLEDGE GRAPH & DECISION MEMORY" not in prepared[0]["content"]
 
