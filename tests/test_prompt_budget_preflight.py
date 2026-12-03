@@ -102,3 +102,48 @@ def test_output_budget_reserves_capacity_within_provider_request_limit():
     coordinator = _coordinator(max_input_tokens=7000)
     assert coordinator._output_budget_for_request("groq/test-model", 6000, 7000) == 1000
     assert coordinator._output_budget_for_request("groq/test-model", 6600, 7000) == 0
+
+
+def test_tool_catalog_is_reduced_for_normal_coding_and_git_is_opt_in():
+    manifest = [
+        {"function": {"name": name}}
+        for name in (
+            "execute_command", "read_workspace_file", "write_workspace_file",
+            "scan_workspace", "search_grep", "apply_code_patch",
+            "git_status", "git_diff", "git_commit", "git_log",
+            "desktop_screenshot",
+        )
+    ]
+    selected = AgentLoopCoordinator._select_tools_for_request(
+        manifest, "Исправь ошибку в коде", "CODING", True, False
+    )
+    names = {item["function"]["name"] for item in selected}
+    assert "execute_command" in names
+    assert "apply_code_patch" in names
+    assert "git_status" not in names
+    assert "desktop_screenshot" not in names
+
+    git_selected = AgentLoopCoordinator._select_tools_for_request(
+        manifest, "Сделай git commit", "CODING", True, False
+    )
+    git_names = {item["function"]["name"] for item in git_selected}
+    assert {"git_status", "git_diff", "git_commit", "git_log"} <= git_names
+
+
+def test_prompt_preflight_drops_optional_memory_context_before_rejecting():
+    coordinator = _coordinator(max_input_tokens=700)
+    messages = [
+        {
+            "role": "system",
+            "content": "Core runtime rules.\\n\\n### KNOWLEDGE GRAPH & DECISION MEMORY:\\n"
+                       + ("old memory context " * 500),
+        },
+        {"role": "user", "content": "Current task"},
+    ]
+    prepared, estimate, limit, removed = coordinator._prepare_messages_for_model(
+        messages, "groq/test-model", "groq", []
+    )
+    assert estimate <= limit
+    assert removed >= 1
+    assert "KNOWLEDGE GRAPH & DECISION MEMORY" not in prepared[0]["content"]
+    assert prepared[-1]["content"] == "Current task"
