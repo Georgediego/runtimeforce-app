@@ -355,6 +355,17 @@ class AgentLoopCoordinator:
             str(message.get("content", "")) for message in messages[:-1]
             if message.get("role") == "user"
         ][-2:]
+        if self._conversation_repo:
+            try:
+                persisted_history = self._conversation_repo.get_session_messages(session_id)
+                persisted_user_prompts = [
+                    str(message.get("content", "")) for message in persisted_history
+                    if message.get("role") == "user"
+                ]
+                if persisted_user_prompts:
+                    recent_user_prompts = persisted_user_prompts[-2:]
+            except Exception as exc:
+                logger.debug("[AgentCoordinator] Follow-up intent history unavailable: %s", exc)
         is_short_followup = len(user_prompt.strip()) <= 180 and bool(re.search(
             r"^(попробуй еще раз|попробуй снова|еще раз|повтори|продолжай|давай дальше|try again|retry|go ahead|continue)\b",
             user_prompt.strip(), re.IGNORECASE,
