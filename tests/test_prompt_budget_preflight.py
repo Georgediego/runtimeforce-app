@@ -81,6 +81,25 @@ def test_oversized_active_prompt_is_not_silently_truncated():
     assert prepared[-1]["content"] == messages[-1]["content"]
 
 
+def test_preflight_compacts_oversized_current_tool_output_and_preserves_edges():
+    coordinator = _coordinator(max_input_tokens=1200)
+    long_result = "RESULT-START " + ("middle-data " * 3000) + " RESULT-END"
+    messages = [
+        {"role": "system", "content": "system rules"},
+        {"role": "user", "content": "current task"},
+        {"role": "tool", "tool_call_id": "current-tool", "content": long_result},
+    ]
+    prepared, estimate, limit, removed = coordinator._prepare_messages_for_model(
+        messages, "groq/test-model", "groq", []
+    )
+    compacted = prepared[-1]["content"]
+    assert estimate <= limit
+    assert removed >= 1
+    assert "RESULT-START" in compacted
+    assert "RESULT-END" in compacted
+    assert len(compacted) < 1300
+
+
 def test_groq_tpm_error_limit_is_parsed_for_future_preflight():
     limit, requested = AgentLoopCoordinator._reported_request_limit(
         'Request too large for model: Limit 8000, Requested 11649'
