@@ -63,7 +63,7 @@ class ToolDispatcherService(IToolExecutor):
             if tool_name == "write_workspace_file":
                 return await ToolFileExecutors.write_file(driver, args.get("filepath"), args.get("content", ""))
             if tool_name == "scan_workspace":
-                return await ToolFileExecutors.scan_workspace(driver, args.get("pattern", "**/*"))
+                return await ToolFileExecutors.scan_workspace(driver, args.get("pattern", "**/*"), args.get("path"))
             if tool_name == "search_grep":
                 return await ToolFileExecutors.search_grep(driver, args.get("query", ""), args.get("file_pattern", "**/*"))
             if tool_name == "apply_code_patch":
