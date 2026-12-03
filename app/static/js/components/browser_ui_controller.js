@@ -15,11 +15,12 @@ export const browserUIController = {
     busy: false,
     running: false,
 
-    async requestState() {
-        if (!this.running || this.busy) return;
+    async requestState(force = false) {
+        if ((!this.running && !force) || this.busy) return;
         this.busy = true;
         try {
             const state = await browserRequest("/api/v1/browser/state");
+            this.running = true;
             const image = document.getElementById("rf-browser-screen");
             const address = document.getElementById("rf-browser-address");
             const status = document.getElementById("rf-browser-status");
@@ -31,7 +32,10 @@ export const browserUIController = {
             if (address && state.url && document.activeElement !== address) address.value = state.url;
             if (status) status.textContent = state.title || "Connected";
         } catch (error) {
-            if (this.running && !/not running|not been launched/i.test(error.message)) {
+            if (/not running|not been launched/i.test(error.message)) {
+                this.running = false;
+                document.getElementById("rf-browser-status").textContent = "Browser stopped";
+            } else {
                 document.getElementById("rf-browser-status").textContent = "Connection lost";
             }
         } finally {
@@ -41,10 +45,10 @@ export const browserUIController = {
 
     startPolling() {
         clearInterval(this.timer);
-        void this.requestState();
+        void this.requestState(true);
         this.timer = setInterval(() => {
             if (document.getElementById("right-panel-browser")?.classList.contains("hidden")) return;
-            void this.requestState();
+            void this.requestState(true);
         }, 850);
     },
 
@@ -53,7 +57,7 @@ export const browserUIController = {
         if (status) status.textContent = "Launching Chromium…";
         try {
             const result = await browserRequest("/api/v1/browser/launch", {
-                method: "POST", body: JSON.stringify({ url: url || "about:blank" })
+                method: "POST", body: JSON.stringify({ url: url || "http://127.0.0.1:8000/" })
             });
             this.running = true;
             if (result.url) document.getElementById("rf-browser-address").value = result.url;
@@ -143,7 +147,7 @@ export const browserUIController = {
         }, { passive: false });
 
         document.querySelector('.right-tab-btn[data-panel="browser"]')?.addEventListener("click", () => {
-            if (this.running) this.startPolling();
+            this.startPolling();
         });
     }
 };
