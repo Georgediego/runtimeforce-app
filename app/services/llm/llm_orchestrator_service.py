@@ -308,27 +308,29 @@ class LLMOrchestratorService:
                 idle_timeout = STREAM_LOCAL_IDLE_TIMEOUT if is_local_model else STREAM_CLOUD_IDLE_TIMEOUT
                 while True:
                     next_chunk_task = asyncio.create_task(stream_iterator.__anext__())
-                    idle_started = time.monotonic()
-                    while True:
-                        remaining_idle = idle_timeout - (time.monotonic() - idle_started)
-                        if remaining_idle <= 0:
-                            next_chunk_task.cancel()
-                            await asyncio.gather(next_chunk_task, return_exceptions=True)
-                            raise asyncio.TimeoutError
-                        done, _ = await asyncio.wait(
-                            {next_chunk_task}, timeout=min(8.0, remaining_idle)
-                        )
-                        if done:
-                            break
-                        yield {
-                            "status": "heartbeat",
-                            "label": "Waiting for the model to produce the next token...",
-                            "role": "Agent",
-                        }
                     try:
+                        idle_started = time.monotonic()
+                        while True:
+                            remaining_idle = idle_timeout - (time.monotonic() - idle_started)
+                            if remaining_idle <= 0:
+                                raise asyncio.TimeoutError
+                            done, _ = await asyncio.wait(
+                                {next_chunk_task}, timeout=min(8.0, remaining_idle)
+                            )
+                            if done:
+                                break
+                            yield {
+                                "status": "heartbeat",
+                                "label": "Waiting for the model to produce the next token...",
+                                "role": "Agent",
+                            }
                         chunk = next_chunk_task.result()
                     except StopAsyncIteration:
                         break
+                    finally:
+                        if not next_chunk_task.done():
+                            next_chunk_task.cancel()
+                            await asyncio.gather(next_chunk_task, return_exceptions=True)
                     if not chunk or not hasattr(chunk, "choices") or not chunk.choices:
                         continue
                     choice = chunk.choices[0]
