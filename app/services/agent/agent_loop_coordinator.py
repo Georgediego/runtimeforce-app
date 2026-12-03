@@ -347,10 +347,21 @@ class AgentLoopCoordinator:
         strategy_upper = (strategy or "AUTO").upper()
         plan_features = features if isinstance(features, dict) else {}
         plan_feature_upgrades = feature_upgrades if isinstance(feature_upgrades, dict) else {}
+        recent_user_prompts = [
+            str(message.get("content", "")) for message in messages[:-1]
+            if message.get("role") == "user"
+        ][-2:]
+        is_short_followup = len(user_prompt.strip()) <= 180 and bool(re.search(
+            r"^(попробуй еще раз|попробуй снова|еще раз|повтори|продолжай|давай дальше|try again|retry|go ahead|continue)\b",
+            user_prompt.strip(), re.IGNORECASE,
+        ))
+        task_intent_prompt = user_prompt
+        if is_short_followup and recent_user_prompts:
+            task_intent_prompt = recent_user_prompts[-1] + "\n" + user_prompt
         workspace_task_requested = bool(re.search(
             r"\b(scan|inspect|read|open|search|find|edit|modify|write|run|execute|test|check|debug|build|deploy)\b|"
             r"(проскан|проверь|провер|прочитай|открой|найди|ищи|измени|исправ|создай|запусти|выполни|команд(у|ы|ой|ами)?|собери|протестир|отлад|рабоч(ем|ее) пространств|workspace)",
-            user_prompt,
+            task_intent_prompt,
             re.IGNORECASE,
         ))
         # Desktop requests must be detected independently from the selected chat strategy.
@@ -358,7 +369,7 @@ class AgentLoopCoordinator:
         desktop_task_requested = bool(re.search(
             r"\b(desktop|screen|screenshot|mouse|keyboard|click|gui|graphical interface|open app|window|browser|application|video|record|recording|screencast|screen capture|screen recording|demo|demonstration|tutorial|walkthrough|clip)\b|"
             r"(экран|скриншот|мыш|клавиат|нажми|клик|графическ(ий|ого) интерфейс|окно приложен|приложен|рабочий стол|компьютер|видео|ролик|запис(ь|ать|и)|скринкаст|демонстрац|демо|инструкц|обучающ(ее|ий) видео|записать экран|запись экрана)",
-            user_prompt,
+            task_intent_prompt,
             re.IGNORECASE,
         ))
 
@@ -769,7 +780,7 @@ class AgentLoopCoordinator:
         # only when the current task actually needs them. Git is never a
         # prerequisite for ordinary filesystem or terminal work.
         allowed_tools = self._select_tools_for_request(
-            AGENT_TOOLS_MANIFEST, user_prompt, strategy_upper,
+            AGENT_TOOLS_MANIFEST, task_intent_prompt, strategy_upper,
             workspace_task_requested, desktop_task_requested,
         )
 
