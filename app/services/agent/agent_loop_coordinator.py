@@ -144,6 +144,7 @@ class AgentLoopCoordinator:
         self._cooldown_models: Dict[str, float] = {}
 
         self._model_request_limits: Dict[str, int] = {}
+        self._memory_backfilled_sessions: set[str] = set()
 
     def _persist_chat_message_memory(
         self, message_id: int, session_id: str, user_id: str,
@@ -158,15 +159,23 @@ class AgentLoopCoordinator:
             ).hexdigest()[:24]
             session_node_id = f"session-{session_key}"
             message_node_id = f"chat-message-{int(message_id)}"
-            self._graph_memory.record_entity(
-                node_id=session_node_id,
-                user_id=user_id,
-                project_id=project_id,
-                node_type="Conversation",
-                label="Conversation memory",
-                attributes={"source": "chat_history", "session_id": session_id},
-                text_for_search=f"Conversation {session_id}",
-            )
+            graph_repo = self._graph_memory.graph_repo
+            conn = graph_repo.db.get_connection()
+            session_exists = conn.execute(
+                "SELECT 1 FROM graph_nodes WHERE id=? AND user_id=? AND project_id=?",
+                (session_node_id, user_id, project_id),
+            ).fetchone()
+            if not session_exists:
+                self._graph_memory.record_entity(
+                    node_id=session_node_id,
+                    user_id=user_id,
+                    project_id=project_id,
+                    node_type="Conversation",
+                    label="Conversation memory",
+                    attributes={"source": "chat_history", "session_id": session_id},
+                    text_for_search=f"Conversation {session_id}",
+                )
+
             self._graph_memory.record_entity(
                 node_id=message_node_id,
                 user_id=user_id,
@@ -176,14 +185,15 @@ class AgentLoopCoordinator:
                 attributes={
                     "source": "chat_history", "session_id": session_id,
                     "message_id": int(message_id), "role": role,
-                    "content": content[:5000],
+                    # Keep the complete message in encrypted SQLite; embeddings use a bounded excerpt.
+                    "content": content,
                 },
                 text_for_search=f"{role}: {content[:5000]}",
             )
             edge_key = hashlib.sha256(
                 f"{session_node_id}:{message_node_id}".encode("utf-8")
             ).hexdigest()[:24]
-            self._graph_memory.graph_repo.add_edge(
+            graph_repo.add_edge(
                 edge_id=f"edge-chat-{edge_key}",
                 source_id=session_node_id,
                 target_id=message_node_id,
@@ -458,6 +468,20 @@ class AgentLoopCoordinator:
                 persisted_history = self._conversation_repo.get_session_messages(session_id)
                 if persisted_history:
                     recent_history = persisted_history
+                # Backfill messages created before Graph Memory indexing was enabled.
+                # Run once per session per process; new turns are indexed incrementally below.
+                if session_id not in self._memory_backfilled_sessions:
+                    for historic_message in persisted_history:
+                        historic_id = historic_message.get("id")
+                        historic_role = str(historic_message.get("role") or "")
+                        historic_content = str(historic_message.get("content") or "")
+                        if historic_id and historic_role in ("user", "assistant") and historic_content:
+                            self._persist_chat_message_memory(
+                                message_id=int(historic_id), session_id=session_id,
+                                user_id=user_id, project_id=project_id,
+                                role=historic_role, content=historic_content,
+                            )
+                    self._memory_backfilled_sessions.add(session_id)
             except Exception as exc:
                 logger.debug("[AgentCoordinator] Follow-up intent history unavailable: %s", exc)
         is_short_followup = len(user_prompt.strip()) <= 180 and bool(re.search(
