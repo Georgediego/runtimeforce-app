@@ -25,9 +25,10 @@ class GraphTraversalService:
         user_id: str,
         depth: int = 2,
         relation_types: Optional[List[str]] = None,
-        depth_decay: float = 0.7
+        depth_decay: float = 0.7,
+        session_id: str = "",
     ) -> Dict[str, Any]:
-        if not start_node_ids:
+        if not start_node_ids or not session_id:
             return {"nodes": [], "edges": []}
 
         allowed_relations = set(relation_types) if relation_types else set(DEFAULT_RELATIONS)
@@ -62,8 +63,10 @@ class GraphTraversalService:
                 WHERE (edge.source_id = ? OR edge.target_id = ?)
                   AND source.project_id = ? AND source.user_id = ?
                   AND target.project_id = ? AND target.user_id = ?
+                  AND json_extract(source.attributes_json, '$.session_id') = ?
+                  AND json_extract(target.attributes_json, '$.session_id') = ?
                 """,
-                (current_id, current_id, project_id, user_id, project_id, user_id)
+                (current_id, current_id, project_id, user_id, project_id, user_id, session_id, session_id)
             )
             edges = [dict(r) for r in cur.fetchall()]
 
@@ -97,8 +100,9 @@ class GraphTraversalService:
                 LEFT JOIN node_embeddings AS embedding ON embedding.node_id = node.id
                 WHERE node.id IN ({placeholders})
                   AND node.project_id = ? AND node.user_id = ?
+                  AND json_extract(node.attributes_json, '$.session_id') = ?
                 """,
-                (*traversed_node_ids, project_id, user_id)
+                (*traversed_node_ids, project_id, user_id, session_id)
             )
             for r in cur.fetchall():
                 node_dict = dict(r)

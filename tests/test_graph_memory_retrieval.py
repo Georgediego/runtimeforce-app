@@ -42,7 +42,7 @@ def make_repository():
         """
         INSERT INTO graph_nodes
             (id, user_id, project_id, node_type, label, attributes_json)
-        VALUES (?, ?, ?, 'Note', ?, '{}')
+        VALUES (?, ?, ?, 'Note', ?, '{"session_id":"session-a"}')
         """,
         [
             ("alpha-owner", "user-a", "project-a", "Alpha project decision"),
@@ -61,7 +61,7 @@ def make_repository():
 def test_hybrid_search_is_scoped_to_user_and_project():
     repo = make_repository()
 
-    results = repo.hybrid_search("alpha decision", "project-a", user_id="user-a")
+    results = repo.hybrid_search("alpha decision", "project-a", user_id="user-a", session_id="session-a")
 
     assert results
     assert {item["node_id"] for item in results} == {"alpha-owner"}
@@ -74,6 +74,7 @@ def test_hybrid_search_falls_back_to_lexical_when_embedding_fails():
         "embedding-failure alpha decision",
         "project-a",
         user_id="user-a",
+        session_id="session-a",
     )
 
     assert results
@@ -87,6 +88,7 @@ def test_get_text_for_nodes_respects_user_and_project_scope():
         ["alpha-owner", "alpha-other-user", "alpha-other-project"],
         "project-a",
         "user-a",
+        session_id="session-a",
     )
 
     assert set(text) == {"alpha-owner"}
@@ -109,3 +111,27 @@ def test_fallback_embeddings_are_deterministic():
     second = service._hash_vectorizer_fallback("RuntimeForce graph memory survives restart")
 
     assert first == second
+
+
+def test_hybrid_search_fails_closed_without_session_id():
+    repo = make_repository()
+    assert repo.hybrid_search("alpha decision", "project-a", user_id="user-a") == []
+
+
+def test_hybrid_search_never_returns_another_chat_session():
+    repo = make_repository()
+    conn = repo.db.get_connection()
+    conn.execute(
+        """
+        INSERT INTO graph_nodes
+            (id, user_id, project_id, node_type, label, attributes_json)
+        VALUES ('alpha-other-session', 'user-a', 'project-a', 'Note',
+                'Alpha decision from another chat', '{"session_id":"session-b"}')
+        """
+    )
+    conn.commit()
+    repo.index_text("alpha-other-session", "Alpha decision from another chat")
+    results = repo.hybrid_search(
+        "alpha decision", "project-a", user_id="user-a", session_id="session-a"
+    )
+    assert "alpha-other-session" not in {item["node_id"] for item in results}

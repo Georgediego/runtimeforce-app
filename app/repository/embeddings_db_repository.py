@@ -104,8 +104,9 @@ class EmbeddingsDBRepository(IEmbeddingSearch):
     def hybrid_search(
         self, query: str, project_id: str, top_k: int = 10,
         user_id: str = "",
+        session_id: str = "",
     ) -> List[Dict[str, Any]]:
-        """Return user/project-scoped semantic and lexical memory candidates."""
+        """Return memory candidates from exactly one chat session."""
         terms = list(dict.fromkeys(
             token.lower() for token in re.findall(r"[\w-]{3,}", query or "")
         ))[:12]
@@ -121,6 +122,10 @@ class EmbeddingsDBRepository(IEmbeddingSearch):
         if user_id:
             scope_sql += " AND gn.user_id = ?"
             scope_params.append(user_id)
+        if not session_id:
+            return []
+        scope_sql += " AND json_extract(gn.attributes_json, '$.session_id') = ?"
+        scope_params.append(session_id)
 
         rows = conn.execute(
             f"""
@@ -163,11 +168,12 @@ class EmbeddingsDBRepository(IEmbeddingSearch):
         return ranked[:max(1, int(top_k))]
 
     def get_text_for_nodes(
-        self, node_ids: List[str], project_id: str, user_id: str
+        self, node_ids: List[str], project_id: str, user_id: str,
+        session_id: str = "",
     ) -> Dict[str, str]:
-        """Load indexed text only for nodes owned by this user and project."""
+        """Load indexed text only for nodes in the requested chat session."""
         ids = list(dict.fromkeys(str(value) for value in node_ids if value))
-        if not ids:
+        if not ids or not session_id:
             return {}
         placeholders = ",".join("?" for _ in ids)
         rows = self.db.get_connection().execute(
@@ -176,8 +182,9 @@ class EmbeddingsDBRepository(IEmbeddingSearch):
             FROM node_embeddings AS ne
             JOIN graph_nodes AS gn ON gn.id = ne.node_id
             WHERE gn.project_id = ? AND gn.user_id = ?
+              AND json_extract(gn.attributes_json, '$.session_id') = ?
               AND ne.node_id IN ({placeholders})
             """,
-            [project_id, user_id, *ids],
+            [project_id, user_id, session_id, *ids],
         ).fetchall()
         return {str(row["node_id"]): str(row["text_content"] or "") for row in rows}
