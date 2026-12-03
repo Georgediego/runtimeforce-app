@@ -260,7 +260,6 @@ AGENT_TOOLS_MANIFEST = [
             "parameters": {"type": "object", "properties": {}, "required": []},
         },
     },
-,
     {
         "type": "function",
         "function": {
