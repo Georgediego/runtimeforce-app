@@ -49,60 +49,83 @@ class EmbeddingsDBRepository(IEmbeddingSearch):
             logger.error(f"Failed to index text for node {node_id}: {e}")
             return False
 
-    def hybrid_search(self, query: str, project_id: str, top_k: int = 10) -> List[Dict[str, Any]]:
-        query_vec = self.embedding_engine.get_embedding(query)
+    def hybrid_search(
+        self, query: str, project_id: str, top_k: int = 10,
+        user_id: str = "",
+    ) -> List[Dict[str, Any]]:
+        """Return user/project-scoped semantic and lexical memory candidates."""
+        terms = list(dict.fromkeys(
+            token.lower() for token in __import__("re").findall(r"[\\w-]{3,}", query or "")
+        ))[:12]
+        try:
+            query_vec = self.embedding_engine.get_embedding(query) if query else []
+        except Exception as exc:
+            logger.warning("Memory query embedding failed; using lexical retrieval: %s", exc)
+            query_vec = []
+
         conn = self.db.get_connection()
-        cur = conn.cursor()
-        
-        keyword_term = f"%{query[:50]}%"
-        cur.execute(
-            """
-            SELECT ne.node_id, gn.label, gn.node_type, gn.attributes_json
-            FROM node_embeddings ne
-            JOIN graph_nodes gn ON gn.id = ne.node_id
-            WHERE gn.project_id = ? AND (gn.label LIKE ? OR ne.text_content LIKE ?)
-            LIMIT ?
-            """,
-            (project_id, keyword_term, keyword_term, top_k)
-        )
-        keyword_results = [dict(r) for r in cur.fetchall()]
+        scope_sql = "gn.project_id = ?"
+        scope_params: list = [project_id]
+        if user_id:
+            scope_sql += " AND gn.user_id = ?"
+            scope_params.append(user_id)
 
-        cur.execute(
-            """
-            SELECT ne.node_id, ne.vector_json, gn.label, gn.node_type 
-            FROM node_embeddings ne
-            JOIN graph_nodes gn ON gn.id = ne.node_id
-            WHERE gn.project_id = ?
+        rows = conn.execute(
+            f"""
+            SELECT gn.id AS node_id, gn.label, gn.node_type, gn.attributes_json,
+                   gn.score_importance, gn.usage_count, gn.last_used_at,
+                   ne.text_content, ne.vector_json
+            FROM graph_nodes AS gn
+            LEFT JOIN node_embeddings AS ne ON ne.node_id = gn.id
+            WHERE {scope_sql}
+            ORDER BY gn.score_importance DESC, gn.usage_count DESC, gn.last_used_at DESC
             """,
-            (project_id,)
-        )
-        
-        scored = []
-        for row in cur.fetchall():
-            vec_json = row["vector_json"]
-            if vec_json:
+            scope_params,
+        ).fetchall()
+
+        ranked = []
+        for row in rows:
+            item = dict(row)
+            searchable = " ".join((
+                str(item.get("label") or ""),
+                str(item.get("node_type") or ""),
+                str(item.get("text_content") or ""),
+                str(item.get("attributes_json") or ""),
+            )).lower()
+            lexical_hits = sum(1 for term in terms if term in searchable)
+            lexical_score = lexical_hits / max(1, len(terms))
+            vector_score = 0.0
+            vector_json = item.get("vector_json")
+            if query_vec and vector_json:
                 try:
-                    stored_vec = json.loads(vec_json)
+                    stored_vec = json.loads(vector_json)
                     if len(stored_vec) == len(query_vec):
-                        dot = sum(a * b for a, b in zip(query_vec, stored_vec))
-                        scored.append({
-                            "node_id": row["node_id"],
-                            "label": row["label"],
-                            "node_type": row["node_type"],
-                            "score": dot
-                        })
-                except Exception:
-                    pass
+                        vector_score = sum(float(a) * float(b) for a, b in zip(query_vec, stored_vec))
+                except (TypeError, ValueError):
+                    vector_score = 0.0
+            item["score"] = (0.65 * vector_score) + (0.35 * lexical_score)
+            item.pop("vector_json", None)
+            ranked.append(item)
 
-        scored.sort(key=lambda x: x["score"], reverse=True)
-        vector_results = scored[:top_k]
+        ranked.sort(key=lambda item: item.get("score", 0.0), reverse=True)
+        return ranked[:max(1, int(top_k))]
 
-        seen = set()
-        merged = []
-        for r in vector_results + keyword_results:
-            nid = r["node_id"]
-            if nid not in seen:
-                seen.add(nid)
-                merged.append(r)
-
-        return merged[:top_k]
+    def get_text_for_nodes(
+        self, node_ids: List[str], project_id: str, user_id: str
+    ) -> Dict[str, str]:
+        """Load indexed text only for nodes owned by this user and project."""
+        ids = list(dict.fromkeys(str(value) for value in node_ids if value))
+        if not ids:
+            return {}
+        placeholders = ",".join("?" for _ in ids)
+        rows = self.db.get_connection().execute(
+            f"""
+            SELECT ne.node_id, ne.text_content
+            FROM node_embeddings AS ne
+            JOIN graph_nodes AS gn ON gn.id = ne.node_id
+            WHERE gn.project_id = ? AND gn.user_id = ?
+              AND ne.node_id IN ({placeholders})
+            """,
+            [project_id, user_id, *ids],
+        ).fetchall()
+        return {str(row["node_id"]): str(row["text_content"] or "") for row in rows}

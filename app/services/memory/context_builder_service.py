@@ -3,6 +3,7 @@ Builds the project memory context and records a compact trace of real SQLite ope
 """
 import asyncio
 import hashlib
+import json
 import logging
 import time
 from typing import Dict, Any, List, Optional, Callable
@@ -162,7 +163,7 @@ class ContextBuilderService(IContextBuilder):
         await record("intent", "Intent analysis", f"{len(intent.get('keywords', []))} search terms extracted", stage_started)
 
         stage_started = await begin("hybrid_search", "Hybrid memory search", "Querying SQLite and vector index")
-        quick_nodes = self.embeddings_repo.hybrid_search(user_prompt, project_id, top_k=5)
+        quick_nodes = self.embeddings_repo.hybrid_search(user_prompt, project_id, top_k=20, user_id=user_id)
         quick_ids = [str(n.get("node_id") or n.get("id")) for n in quick_nodes if n.get("node_id") or n.get("id")]
         await record(
             "hybrid_search", "Hybrid memory search",
@@ -170,13 +171,15 @@ class ContextBuilderService(IContextBuilder):
             stage_started, candidate_count=len(quick_nodes), active_node_ids=quick_ids,
         )
 
-        stage_started = await begin("context_cache", "Context cache", "Checking reusable memory context")
-        cache_hit, candidate_nodes = self.context_cache.get_delta_context(user_prompt, session_id, quick_nodes)
+        stage_started = await begin("context_cache", "Context cache", "Bypassing volatile cache for authoritative graph retrieval")
+        # Memory correctness takes priority over a process-local cache: it can be stale
+        # after new messages, file indexing, edits, or an application restart.
+        cache_hit, candidate_nodes = False, quick_nodes
         cached_ids = [str(n.get("node_id") or n.get("id")) for n in candidate_nodes if n.get("node_id") or n.get("id")]
         await record(
-            "context_cache", "Context cache " + ("HIT" if cache_hit else "MISS"),
-            f"{len(candidate_nodes)} cached/delta nodes reused" if cache_hit else "Full graph traversal required",
-            stage_started, cache_hit=bool(cache_hit), candidate_count=len(candidate_nodes),
+            "context_cache", "Context cache BYPASSED",
+            f"{len(candidate_nodes)} live candidates loaded from SQLite",
+            stage_started, cache_hit=False, candidate_count=len(candidate_nodes),
             active_node_ids=cached_ids,
         )
 
@@ -234,7 +237,7 @@ class ContextBuilderService(IContextBuilder):
             )
 
         stage_started = await begin("decision_lookup", "Decision memory lookup", "Loading saved project decisions")
-        decisions = self.decision_repo.get_decisions(project_id, user_id, limit=5)
+        decisions = self.decision_repo.get_decisions(project_id, user_id, limit=20)
         await record(
             "decision_lookup", "Decision memory lookup",
             f"{len(decisions)} project decisions loaded",
@@ -251,8 +254,22 @@ class ContextBuilderService(IContextBuilder):
             dec_lines = [f"- [{d['topic']}]: {d['decision']} (Rationale: {d['rationale']})" for d in decisions]
             parts.append("### ARCHITECTURAL DECISION MEMORY:\n" + "\n".join(dec_lines))
         if selected_nodes:
-            top_nodes = selected_nodes[:12]
-            node_lines = [f"- [{n['node_type'].upper()}] {n['label']} (Rank: {n.get('final_score', 0):.2f})" for n in top_nodes]
+            top_nodes = selected_nodes[:20]
+            node_ids = [str(node.get("id") or node.get("node_id") or "") for node in top_nodes]
+            indexed_text = self.embeddings_repo.get_text_for_nodes(node_ids, project_id, user_id)
+            node_lines = []
+            for node in top_nodes:
+                node_id = str(node.get("id") or node.get("node_id") or "")
+                try:
+                    attributes = json.loads(node.get("attributes_json") or "{}")
+                except (TypeError, ValueError):
+                    attributes = {}
+                detail = indexed_text.get(node_id) or attributes.get("summary") or attributes.get("content") or ""
+                label = str(node.get("label") or "Untitled memory")
+                node_lines.append(
+                    f"- [{str(node.get('node_type') or 'MEMORY').upper()}] {label}\n"
+                    f"  Details: {str(detail).strip()[:900]}"
+                )
             parts.append("### RELEVANT KNOWLEDGE GRAPH NODES:\n" + "\n".join(node_lines))
 
         compiled_context = "\n".join(parts)
@@ -296,7 +313,7 @@ class ContextBuilderService(IContextBuilder):
                 active_edge_ids = [str(row["id"]) for row in rows]
             except Exception:
                 logger.exception("Failed to resolve active SQLite graph edges")
-        self.context_cache.update_cache(session_id, user_prompt, selected_nodes[:12])
+        # Volatile context cache intentionally not updated; SQLite remains authoritative.
         await record(
             "context_ready", "Memory context assembled",
             f"{len(active_node_ids)} nodes selected · {initial_tokens} estimated tokens",

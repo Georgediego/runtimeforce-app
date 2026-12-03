@@ -2,6 +2,7 @@
 Agent Loop Coordinator — Strict Factual Grounding, Anti-Hallucination & Autonomous Tool Execution.
 """
 import json
+import hashlib
 import time
 import asyncio
 import logging
@@ -143,6 +144,54 @@ class AgentLoopCoordinator:
         self._cooldown_models: Dict[str, float] = {}
 
         self._model_request_limits: Dict[str, int] = {}
+
+    def _persist_chat_message_memory(
+        self, message_id: int, session_id: str, user_id: str,
+        project_id: str, role: str, content: str,
+    ) -> None:
+        """Persist every completed chat turn as searchable, session-linked graph memory."""
+        if not self._graph_memory or not message_id or not content:
+            return
+        try:
+            session_key = hashlib.sha256(
+                f"{user_id}:{project_id}:{session_id}".encode("utf-8")
+            ).hexdigest()[:24]
+            session_node_id = f"session-{session_key}"
+            message_node_id = f"chat-message-{int(message_id)}"
+            self._graph_memory.record_entity(
+                node_id=session_node_id,
+                user_id=user_id,
+                project_id=project_id,
+                node_type="Conversation",
+                label="Conversation memory",
+                attributes={"source": "chat_history", "session_id": session_id},
+                text_for_search=f"Conversation {session_id}",
+            )
+            self._graph_memory.record_entity(
+                node_id=message_node_id,
+                user_id=user_id,
+                project_id=project_id,
+                node_type="ChatMessage",
+                label=f"{role}: {content.strip()[:160]}".strip(),
+                attributes={
+                    "source": "chat_history", "session_id": session_id,
+                    "message_id": int(message_id), "role": role,
+                    "content": content[:5000],
+                },
+                text_for_search=f"{role}: {content[:5000]}",
+            )
+            edge_key = hashlib.sha256(
+                f"{session_node_id}:{message_node_id}".encode("utf-8")
+            ).hexdigest()[:24]
+            self._graph_memory.graph_repo.add_edge(
+                edge_id=f"edge-chat-{edge_key}",
+                source_id=session_node_id,
+                target_id=message_node_id,
+                relation_type="CONTAINS",
+                weight=1.0,
+            )
+        except Exception:
+            logger.exception("Failed to persist chat message in Graph Memory: message_id=%s", message_id)
 
     @staticmethod
     def _estimate_request_tokens(messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]] = None) -> int:
@@ -402,19 +451,13 @@ class AgentLoopCoordinator:
         strategy_upper = (strategy or "AUTO").upper()
         plan_features = features if isinstance(features, dict) else {}
         plan_feature_upgrades = feature_upgrades if isinstance(feature_upgrades, dict) else {}
-        recent_user_prompts = [
-            str(message.get("content", "")) for message in messages[:-1]
-            if message.get("role") == "user"
-        ][-2:]
+        persisted_history = []
+        recent_history = [dict(message) for message in messages[:-1]]
         if self._conversation_repo:
             try:
                 persisted_history = self._conversation_repo.get_session_messages(session_id)
-                persisted_user_prompts = [
-                    str(message.get("content", "")) for message in persisted_history
-                    if message.get("role") == "user"
-                ]
-                if persisted_user_prompts:
-                    recent_user_prompts = persisted_user_prompts[-2:]
+                if persisted_history:
+                    recent_history = persisted_history
             except Exception as exc:
                 logger.debug("[AgentCoordinator] Follow-up intent history unavailable: %s", exc)
         is_short_followup = len(user_prompt.strip()) <= 180 and bool(re.search(
@@ -422,8 +465,21 @@ class AgentLoopCoordinator:
             user_prompt.strip(), re.IGNORECASE,
         ))
         task_intent_prompt = user_prompt
-        if is_short_followup and recent_user_prompts:
-            task_intent_prompt = recent_user_prompts[-1] + "\n" + user_prompt
+        if is_short_followup and recent_history:
+            previous_user = next(
+                (str(item.get("content") or "") for item in reversed(recent_history) if item.get("role") == "user"),
+                "",
+            )
+            previous_assistant = next(
+                (str(item.get("content") or "") for item in reversed(recent_history) if item.get("role") == "assistant"),
+                "",
+            )
+            if previous_user:
+                task_intent_prompt = (
+                    f"Previous user request:\n{previous_user[-2500:]}\n"
+                    f"Previous assistant response:\n{previous_assistant[-2500:]}\n"
+                    f"Current follow-up:\n{user_prompt}"
+                )
         workspace_task_requested = bool(re.search(
             r"\b(scan|inspect|read|open|search|find|edit|modify|write|run|execute|test|check|debug|build|deploy|browser|playwright|frontend|website|webpage|localhost|браузер|веб-прилож|сайт|интерфейс)\b|"
             r"(проскан|проверь|провер|прочитай|открой|найди|ищи|измени|исправ|создай|запусти|выполни|команд(у|ы|ой|ами)?|собери|протестир|отлад|рабоч(ем|ее) пространств|workspace)",
@@ -518,6 +574,11 @@ class AgentLoopCoordinator:
                     session_id=session_id, role="user", content=user_prompt,
                     user_id=user_id, project_id=project_id,
                 )
+            self._persist_chat_message_memory(
+                message_id=saved_message_id, session_id=session_id,
+                user_id=user_id, project_id=project_id,
+                role="user", content=user_prompt,
+            )
             yield {"status": "message_saved", "message_id": saved_message_id}
 
         desktop_preflight = None
@@ -590,7 +651,7 @@ class AgentLoopCoordinator:
 
                 context_task = asyncio.create_task(
                     self._context_builder.build_optimal_context(
-                        user_prompt=user_prompt, session_id=session_id,
+                        user_prompt=task_intent_prompt, session_id=session_id,
                         user_id=user_id, project_id=project_id, max_context_tokens=3000,
                         trace_callback=queue_memory_event,
                     )
@@ -1300,9 +1361,14 @@ class AgentLoopCoordinator:
                     })
 
         if self._conversation_repo and final_text.strip():
-            self._conversation_repo.append_message(
+            assistant_message_id = self._conversation_repo.append_message(
                 session_id=session_id, role="assistant", content=final_text,
                 user_id=user_id, project_id=project_id,
+            )
+            self._persist_chat_message_memory(
+                message_id=assistant_message_id, session_id=session_id,
+                user_id=user_id, project_id=project_id,
+                role="assistant", content=final_text,
             )
 
         yield {"status": "done"}

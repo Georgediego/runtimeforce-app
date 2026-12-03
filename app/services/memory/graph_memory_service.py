@@ -48,7 +48,7 @@ class GraphMemoryService:
         subgraph = self.graph_repo.query_subgraph(project_id, user_id, limit=20)
         ranked = self.graph_repo.rank_nodes(subgraph.get("nodes", []), query)
         
-        hybrid_results = self.embeddings_repo.hybrid_search(query, project_id, top_k=5) if query else []
+        hybrid_results = self.embeddings_repo.hybrid_search(query, project_id, top_k=12, user_id=user_id) if query else []
 
         return {
             "top_nodes": ranked[:10],
