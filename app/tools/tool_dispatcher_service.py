@@ -11,8 +11,15 @@ from app.tools.tool_shell_executors import ToolShellExecutors
 from app.tools.tool_patch_executor import ToolPatchExecutor
 from app.tools.tool_git_executors import ToolGitExecutors
 from app.tools.desktop_control_service import desktop_control_service
+from app.tools.browser_vision_service import browser_vision_service
 
 logger = logging.getLogger("runtimeforce.tools.dispatcher")
+
+BROWSER_TOOLS = {
+    "browser_launch", "browser_navigate", "browser_screenshot", "browser_inspect",
+    "browser_click", "browser_fill", "browser_type", "browser_press",
+    "browser_scroll", "browser_close",
+}
 
 DESKTOP_TOOLS = {
     "desktop_control_status", "desktop_screenshot", "desktop_click",
@@ -51,6 +58,8 @@ class ToolDispatcherService(IToolExecutor):
             return {"error": f"JSON decode error: {exc}"}
 
         try:
+            if tool_name in BROWSER_TOOLS:
+                return await browser_vision_service.execute(tool_name, args, user_id)
             if tool_name in DESKTOP_TOOLS:
                 return await desktop_control_service.execute(tool_name, args, user_id)
             if tool_name == "execute_command":
