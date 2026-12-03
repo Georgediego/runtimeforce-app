@@ -131,6 +131,59 @@ class BrowserVisionService:
                 logger.exception("Browser tool failed: %s", name)
                 return {"success": False, "error": f"{type(exc).__name__}: {str(exc)[:800]}"}
 
+
+    async def ui_state(self, user_id: str) -> dict:
+        """Return the current browser viewport for the embedded IDE browser."""
+        async with self._lock:
+            session = await self._session(user_id)
+            page = session["page"]
+            image = await page.screenshot(type="jpeg", quality=72, full_page=False)
+            if len(image) > MAX_SCREENSHOT_BYTES:
+                return {"success": False, "error": "Screenshot exceeds the 5 MB limit."}
+            return {
+                "success": True,
+                "url": page.url,
+                "title": await page.title(),
+                "viewport": await page.evaluate("() => ({width: innerWidth, height: innerHeight})"),
+                "image_data_url": "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii"),
+                "page_errors": session["page_errors"][-20:],
+            }
+
+    async def ui_action(self, user_id: str, action: str, args: dict) -> dict:
+        """Forward direct user input from the embedded browser viewport to Playwright."""
+        async with self._lock:
+            try:
+                session = await self._session(user_id)
+                page = session["page"]
+                if action == "click":
+                    viewport = await page.evaluate("() => ({width: innerWidth, height: innerHeight})")
+                    x = max(0, min(int(args.get("x", 0)), viewport["width"] - 1))
+                    y = max(0, min(int(args.get("y", 0)), viewport["height"] - 1))
+                    await page.mouse.click(x, y)
+                elif action == "type":
+                    value = str(args.get("text") or "")[:10000]
+                    await page.keyboard.type(value, delay=5)
+                elif action == "press":
+                    key = str(args.get("key") or "").strip()
+                    if not key or len(key) > 40:
+                        return {"success": False, "error": "A valid key is required."}
+                    await page.keyboard.press(key)
+                elif action == "scroll":
+                    delta = max(-2000, min(2000, int(args.get("delta", 0))))
+                    await page.mouse.wheel(0, delta)
+                elif action == "back":
+                    await page.go_back(wait_until="domcontentloaded", timeout=15000)
+                elif action == "forward":
+                    await page.go_forward(wait_until="domcontentloaded", timeout=15000)
+                elif action == "reload":
+                    await page.reload(wait_until="domcontentloaded", timeout=30000)
+                else:
+                    return {"success": False, "error": "Unsupported browser interaction."}
+                return {"success": True, "url": page.url, "title": await page.title()}
+            except Exception as exc:
+                logger.exception("Embedded browser interaction failed: %s", action)
+                return {"success": False, "error": f"{type(exc).__name__}: {str(exc)[:500]}"}
+
     async def _close_user(self, user_id: str) -> None:
         session = self._sessions.pop(user_id, None)
         if session:
