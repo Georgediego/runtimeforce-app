@@ -62,6 +62,8 @@ class LLMOrchestratorService:
                 "num_ctx": 8192
             }
         }
+        if any(marker in model_name.lower() for marker in ("deepseek-r1", "deepseek-v3.1", "qwen3", "gpt-oss")):
+            payload["think"] = True
         if tools:
             payload["tools"] = tools
 
@@ -78,6 +80,13 @@ class LLMOrchestratorService:
                     try:
                         chunk_json = json.loads(line)
                         msg_chunk = chunk_json.get("message", {})
+                        thinking = msg_chunk.get("thinking", "")
+                        if thinking:
+                            yield {
+                                "status": "reasoning",
+                                "reasoning": "Local model reasoning activity detected.",
+                                "role": "Agent",
+                            }
                         content = msg_chunk.get("content", "")
                         if content:
                             yield {"status": "streaming", "content": content}
@@ -277,6 +286,20 @@ class LLMOrchestratorService:
                     kwargs["api_base"] = api_base
                 if tools:
                     kwargs["tools"] = tools
+
+                model_metadata = self.llm_registry.get_model(model_id)
+                model_capabilities = set(getattr(model_metadata, "capabilities", []) or [])
+                model_lower = model_id.lower()
+                supports_reasoning = (
+                    "reasoning" in model_capabilities
+                    or any(marker in model_lower for marker in (
+                        "gemini-2.5", "gemini-3.", "deepseek-r1", "deepseek-reasoner",
+                        "o1", "o3", "o4", "grok-3", "qwen3", "gpt-oss",
+                    ))
+                )
+                if supports_reasoning and provider not in ("ollama", "bitnet"):
+                    # LiteLLM maps this to each supported upstream provider's native control.
+                    kwargs["reasoning_effort"] = "medium"
 
                 completion_coro = litellm.acompletion(**kwargs)
                 stream_obj = await asyncio.wait_for(completion_coro, timeout=active_timeout)
