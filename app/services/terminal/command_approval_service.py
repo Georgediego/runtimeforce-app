@@ -94,7 +94,7 @@ class CommandApprovalService:
                 raise PermissionError("This exact command is already awaiting approval.")
             self._pending[pending_id] = record
         try:
-            approved = await asyncio.wait_for(future, timeout=300)
+            approved = await asyncio.wait_for(future, timeout=60)
         except asyncio.TimeoutError:
             async with self._lock:
                 self._pending.pop(pending_id, None)
