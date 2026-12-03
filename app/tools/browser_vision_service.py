@@ -42,7 +42,10 @@ class BrowserVisionService:
                     context = await browser.new_context(viewport={"width": 1440, "height": 1000}, device_scale_factor=1)
                     page = await context.new_page()
                     page.set_default_timeout(10000)
-                    self._sessions[user_id] = {"browser": browser, "context": context, "page": page}
+                    page_errors = []
+                    page.on("pageerror", lambda error: page_errors.append(str(error)[:500]))
+                    page.on("console", lambda message: page_errors.append(message.text[:500]) if message.type == "error" else None)
+                    self._sessions[user_id] = {"browser": browser, "context": context, "page": page, "page_errors": page_errors}
                     url = str(args.get("url") or "").strip()
                     if url:
                         if not self._valid_url(url):
@@ -88,7 +91,7 @@ class BrowserVisionService:
                         links: [...document.querySelectorAll('a[href]')].slice(0, 60).map(e => ({text:e.innerText.trim(), href:e.href})),
                         inputs: [...document.querySelectorAll('input,textarea,select')].slice(0, 60).map(e => ({tag:e.tagName,type:e.type || '',name:e.name || '',placeholder:e.placeholder || '',ariaLabel:e.getAttribute('aria-label') || ''}))
                     })""")
-                    return {"success": True, **details}
+                    return {"success": True, **details, "page_errors": session["page_errors"][-30:]}
 
                 if name == "browser_click":
                     selector = str(args.get("selector") or "").strip()
