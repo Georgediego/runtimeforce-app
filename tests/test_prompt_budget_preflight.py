@@ -135,7 +135,7 @@ def test_prompt_preflight_drops_optional_memory_context_before_rejecting():
     messages = [
         {
             "role": "system",
-            "content": "Core runtime rules.\\n\\n### KNOWLEDGE GRAPH & DECISION MEMORY:\\n"
+            "content": "Core runtime rules.\n\n### KNOWLEDGE GRAPH & DECISION MEMORY:\n"
                        + ("old memory context " * 500),
         },
         {"role": "user", "content": "Current task"},
