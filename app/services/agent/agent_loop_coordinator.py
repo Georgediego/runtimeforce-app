@@ -53,6 +53,7 @@ ACTIVE WORKSPACE ACCESS (IMPORTANT):
 - Treat the user's task as an instruction to act, not as a request for suggestions. Execute every safe, authorized step; ask only before destructive or elevated actions requiring approval.
 - Do not promise tool execution in prose: emit an actual tool call, inspect its result, and continue until the requested task is complete.
 - Use workspace-relative paths and the provided tools. The workspace driver enforces the configured root and access boundaries.
+- Git is OPTIONAL. Never call Git tools as a prerequisite for reading, editing, scanning, or running a project. Use Git only when the user requests Git operations or the task explicitly requires them; a non-Git folder is a normal workspace.
 - Local workspaces are read from the connected local directory; SSH workspaces use the connected SSH/SFTP-backed tools.
 - Do not claim access to files outside the connected Workspace. If a requested path is outside it, explain the boundary.
 
@@ -185,6 +186,33 @@ class AgentLoopCoordinator:
         if remaining < 512:
             return 0
         return max(512, min(4096, model_output, remaining))
+
+    @staticmethod
+    def _select_tools_for_request(
+        manifest: List[Dict[str, Any]], prompt: str, strategy: str,
+        workspace_task: bool, desktop_task: bool,
+    ) -> List[Dict[str, Any]]:
+        """Advertise only tools relevant to this turn to keep provider request budgets usable."""
+        if not (workspace_task or desktop_task or strategy.upper() in ("ATM", "CODING")):
+            return []
+
+        names = {
+            "execute_command", "read_workspace_file", "write_workspace_file",
+            "scan_workspace", "search_grep", "apply_code_patch",
+        }
+        if re.search(r"\\b(git|github|commit|branch|merge|pull request|diff|repository|репозитор|коммит|ветк|слияни)\\b", prompt, re.I):
+            names.update({"git_status", "git_diff", "git_commit", "git_log"})
+        if desktop_task:
+            names.update({
+                "desktop_control_status", "desktop_screenshot", "desktop_click",
+                "desktop_move", "desktop_type", "desktop_keypress", "desktop_scroll",
+                "desktop_windows", "desktop_launch", "desktop_record_start",
+                "desktop_record_stop", "desktop_record_status",
+            })
+        return [
+            tool for tool in manifest
+            if str((tool.get("function") or {}).get("name") or "") in names
+        ]
 
     def _prepare_messages_for_model(
         self, messages: List[Dict[str, Any]], model_id: str, provider: str,
@@ -715,15 +743,13 @@ class AgentLoopCoordinator:
         provider_failures = {}
         attempted_providers = set()
         force_no_tools = False
-        # Advertise the complete tool catalogue so the model can identify the
-        # requested capability. Every invocation is still checked against the
-        # server-verified plan feature immediately before dispatch below.
-        allowed_tools = [
-            tool for tool in AGENT_TOOLS_MANIFEST
-            if strategy_upper in ("ATM", "CODING")
-            or desktop_task_requested
-            or not str((tool.get("function") or {}).get("name") or "").startswith("desktop_")
-        ]
+        # Keep the model request small: Git and Desktop tools are advertised
+        # only when the current task actually needs them. Git is never a
+        # prerequisite for ordinary filesystem or terminal work.
+        allowed_tools = self._select_tools_for_request(
+            AGENT_TOOLS_MANIFEST, user_prompt, strategy_upper,
+            workspace_task_requested, desktop_task_requested,
+        )
 
         for iteration in range(1, MAX_AGENT_ITERATIONS + 1):
             iter_limit_err = loop_detector.check_max_iterations(iteration)
