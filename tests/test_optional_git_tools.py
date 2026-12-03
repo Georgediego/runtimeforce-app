@@ -54,7 +54,7 @@ def test_workspace_scan_can_target_project_folder_without_changing_system_access
 
         async def execute_command(self, command, cwd=None, **kwargs):
             self.commands.append((command, cwd))
-            return {"exit_code": 0, "stdout": "./manage.py\\n./app/main.py\\n"}
+            return {"exit_code": 0, "stdout": "./manage.py\n./app/main.py\n"}
 
     driver = _ScanDriver()
     result = asyncio.run(ToolFileExecutors.scan_workspace(
