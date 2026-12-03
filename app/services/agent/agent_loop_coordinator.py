@@ -430,6 +430,12 @@ class AgentLoopCoordinator:
             task_intent_prompt,
             re.IGNORECASE,
         ))
+        browser_vision_task_requested = bool(re.search(
+            r"\b(browser|playwright|frontend|website|webpage|localhost)\b|"
+            r"(браузер|веб-прилож|сайт|страниц|интерфейс)",
+            task_intent_prompt,
+            re.IGNORECASE,
+        ))
         # Desktop requests must be detected independently from the selected chat strategy.
         # The UI can submit AUTO even when the user expects ATM-like desktop execution.
         desktop_task_requested = bool(re.search(
@@ -437,7 +443,7 @@ class AgentLoopCoordinator:
             r"(экран|скриншот|мыш|клавиат|нажми|клик|графическ(ий|ого) интерфейс|окно приложен|приложен|рабочий стол|компьютер|видео|ролик|запис(ь|ать|и)|скринкаст|демонстрац|демо|инструкц|обучающ(ее|ий) видео|записать экран|запись экрана)",
             task_intent_prompt,
             re.IGNORECASE,
-        ))
+        )) and not browser_vision_task_requested
 
         loop_detector = AgentLoopDetector(max_empty_responses=2, max_repeated_tools=3, max_iterations=25)
 
