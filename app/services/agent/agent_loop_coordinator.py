@@ -954,11 +954,13 @@ class AgentLoopCoordinator:
 
             tool_loop_err = loop_detector.check_tool_loop(tool_calls)
             if tool_loop_err:
+                agent_messages.append({"role": "assistant", "content": iteration_text})
                 agent_messages.append({
                     "role": "system",
-                    "content": "SYSTEM DIRECTIVE: Repeated tool calls detected. Stop repeating tools and synthesize final output now.",
+                    "content": "Repeated identical tool calls were detected. Do not call tools again. Explain the observed result or limitation and provide the best supported final response.",
                 })
                 force_no_tools = True
+                continue
 
             formatted_tool_calls = []
             for c in tool_calls:
@@ -1034,9 +1036,50 @@ class AgentLoopCoordinator:
                     yield {"status": "done"}
                     return
                 else:
-                    result = await ToolDispatcherService.dispatch(
-                        tool_name, arguments_json, driver, user_id=user_id
+                    tool_timeout = (
+                        75.0 if tool_name == "execute_command"
+                        else 45.0 if tool_name in ("desktop_screenshot", "desktop_record_start", "desktop_record_stop")
+                        else 30.0
                     )
+                    tool_task = asyncio.create_task(
+                        ToolDispatcherService.dispatch(
+                            tool_name, arguments_json, driver, user_id=user_id
+                        )
+                    )
+                    tool_started_at = asyncio.get_running_loop().time()
+                    result = None
+                    while result is None:
+                        elapsed = asyncio.get_running_loop().time() - tool_started_at
+                        remaining = tool_timeout - elapsed
+                        if remaining <= 0:
+                            tool_task.cancel()
+                            result = {
+                                "success": False,
+                                "error_code": "TOOL_TIMEOUT",
+                                "error": f"Tool '{tool_name}' timed out after {int(tool_timeout)} seconds.",
+                            }
+                            break
+                        done, _ = await asyncio.wait({tool_task}, timeout=min(8.0, remaining))
+                        if done:
+                            try:
+                                result = tool_task.result()
+                            except asyncio.CancelledError:
+                                result = {
+                                    "success": False,
+                                    "error_code": "TOOL_CANCELLED",
+                                    "error": f"Tool '{tool_name}' was cancelled.",
+                                }
+                            except Exception as exc:
+                                result = {"success": False, "error": str(exc)}
+                            break
+                        elapsed = int(asyncio.get_running_loop().time() - tool_started_at)
+                        yield {
+                            "status": "tool_progress",
+                            "tool_id": tool_id,
+                            "tool_name": tool_name,
+                            "elapsed_seconds": elapsed,
+                            "label": f"Tool {tool_name} is still running ({elapsed}s)...",
+                        }
 
                 cmd_str = args_raw.get("command", "") if isinstance(args_raw, dict) else ""
                 out_text = result.get("stdout") or result.get("stderr") or result.get("message") or ""
@@ -1056,11 +1099,16 @@ class AgentLoopCoordinator:
                     if result.get("stderr"):
                         self._conversation_repo.append_terminal(session_id, "stderr", result["stderr"])
 
+                succeeded = result.get("success") is True or (
+                    "success" not in result and result.get("exit_code", 0) == 0 and not result.get("error")
+                )
                 if self._conversation_repo:
-                    self._conversation_repo.append_trace(session_id, "DONE", f"Completed: {tool_name}")
-                    succeeded = result.get("success") is True or (
-                        "success" not in result and result.get("exit_code", 0) == 0 and not result.get("error")
+                    trace_status = "DONE" if succeeded else "ERROR"
+                    trace_message = (
+                        f"Completed: {tool_name}" if succeeded
+                        else f"Failed: {tool_name} — {result.get('error') or result.get('stderr') or 'tool returned an error'}"
                     )
+                    self._conversation_repo.append_trace(session_id, trace_status, trace_message)
                     self._conversation_repo.save_tool_execution(
                         session_id, tool_id, tool_name, "success" if succeeded else "error",
                     )
