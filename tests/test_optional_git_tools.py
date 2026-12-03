@@ -44,3 +44,25 @@ def test_git_commit_never_runs_git_add_outside_repository():
     assert result["initialized"] is False
     assert len(driver.commands) == 1
     assert driver.commands[0] == "git rev-parse --is-inside-work-tree"
+
+
+def test_workspace_scan_can_target_project_folder_without_changing_system_access():
+    from app.tools.tool_file_executors import ToolFileExecutors
+
+    class _ScanDriver(_NonGitDriver):
+        root = "/"
+
+        async def execute_command(self, command, cwd=None, **kwargs):
+            self.commands.append((command, cwd))
+            return {"exit_code": 0, "stdout": "./manage.py\\n./app/main.py\\n"}
+
+    driver = _ScanDriver()
+    result = asyncio.run(ToolFileExecutors.scan_workspace(
+        driver, path="/home/tester/project"
+    ))
+
+    assert result["files"] == ["manage.py", "app/main.py"]
+    assert result["path"] == "/home/tester/project"
+    assert driver.commands[0][1] == "/home/tester/project"
+    assert "-path './proc'" in driver.commands[0][0]
+    assert "-path './sys'" in driver.commands[0][0]
