@@ -53,6 +53,7 @@ ACTIVE WORKSPACE ACCESS (IMPORTANT):
 - Treat the user's task as an instruction to act, not as a request for suggestions. Execute every safe, authorized step; ask only before destructive or elevated actions requiring approval.
 - Do not promise tool execution in prose: emit an actual tool call, inspect its result, and continue until the requested task is complete.
 - Use workspace-relative paths and the provided tools. The workspace driver enforces the configured root and access boundaries.
+- If the connected local workspace root is system-wide (for example "/"), pass the selected project directory as the "path" argument to scan_workspace. Do not indiscriminately enumerate the entire operating system.
 - Git is OPTIONAL. Never call Git tools as a prerequisite for reading, editing, scanning, or running a project. Use Git only when the user requests Git operations or the task explicitly requires them; a non-Git folder is a normal workspace.
 - Local workspaces are read from the connected local directory; SSH workspaces use the connected SSH/SFTP-backed tools.
 - Do not claim access to files outside the connected Workspace. If a requested path is outside it, explain the boundary.
@@ -246,7 +247,7 @@ class AgentLoopCoordinator:
         # Old tool output is often much larger than the task itself. Preserve the
         # newest two messages and compact only older tool results when over budget.
         if estimate > limit:
-            for index, message in enumerate(prepared[1:-2], start=1):
+            for index, message in enumerate(prepared[1:latest_user_index], start=1):
                 if message.get("role") != "tool":
                     continue
                 content = message.get("content")
@@ -861,7 +862,7 @@ class AgentLoopCoordinator:
                     yield {
                         "status": "phase", "label": f"Adapting context for {model_id}",
                         "role": "Router",
-                        "detail": f"Removed {removed_history} older chat messages; active task preserved",
+                        "detail": f"Compacted {removed_history} obsolete history/context items; active task preserved",
                     }
 
                 attempted_providers.add(provider)
