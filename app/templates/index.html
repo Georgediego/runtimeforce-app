@@ -253,6 +253,7 @@
                         <button class="right-tab-btn" data-panel="chat" role="tab" aria-selected="true">Chat</button>
                         <button class="right-tab-btn" data-panel="editor" role="tab" aria-selected="false">Editor</button>
                         <button class="right-tab-btn" data-panel="terminal" role="tab" aria-selected="false">Terminal</button>
+                        <button class="right-tab-btn" data-panel="browser" role="tab" aria-selected="false"><i data-lucide="globe" class="w-3.5 h-3.5"></i> Browser</button>
                     </nav>
                 </div>
                 <button id="toggle-right-sidebar-btn" class="text-[var(--ide-text-muted)] hover:text-[var(--ide-text-primary)] p-1 rounded-md cursor-pointer" aria-label="Toggle right sidebar"><i data-lucide="panel-right-close" class="w-4 h-4"></i></button>
@@ -304,6 +305,35 @@
                 <div id="terminal-input-row" class="shrink-0 flex items-center gap-2 px-4 py-2.5 bg-[var(--ide-elevated)] border-t border-[var(--ide-border-subtle)]">
                     <span class="text-[var(--ide-accent)] font-mono text-xs font-bold">user@localhost:~$</span>
                     <input id="terminal-cmd-input" type="text" class="flex-1 bg-transparent outline-none font-mono text-xs" placeholder="Type command...">
+                </div>
+            </div>
+
+            <!-- BROWSER PANEL -->
+            <div id="right-panel-browser" class="right-panel-content hidden flex-1 min-w-0 flex flex-col overflow-hidden bg-[var(--ide-bg)]">
+                <div class="rf-browser-toolbar">
+                    <button id="rf-browser-back" type="button" title="Back"><i data-lucide="arrow-left"></i></button>
+                    <button id="rf-browser-forward" type="button" title="Forward"><i data-lucide="arrow-right"></i></button>
+                    <button id="rf-browser-reload" type="button" title="Reload"><i data-lucide="refresh-cw"></i></button>
+                    <form id="rf-browser-address-form" class="rf-browser-address">
+                        <i data-lucide="lock" aria-hidden="true"></i>
+                        <input id="rf-browser-address" type="text" value="http://127.0.0.1:8000/" placeholder="Enter localhost URL or website" autocomplete="url" spellcheck="false">
+                    </form>
+                    <button id="rf-browser-go" class="rf-browser-go" type="submit" form="rf-browser-address-form">Go</button>
+                    <span id="rf-browser-status" class="rf-browser-status">Browser stopped</span>
+                </div>
+                <div id="rf-browser-viewport" class="rf-browser-viewport" tabindex="0" aria-label="Embedded browser viewport">
+                    <div id="rf-browser-empty" class="rf-browser-empty">
+                        <i data-lucide="globe"></i>
+                        <strong>Browser Preview</strong>
+                        <span>Open a local app or website. The AI agent and you will share this browser session.</span>
+                        <button id="rf-browser-start" type="button">Launch Browser</button>
+                    </div>
+                    <img id="rf-browser-screen" class="hidden" alt="Live browser viewport" draggable="false">
+                </div>
+                <div class="rf-browser-footer">
+                    <span><i class="rf-browser-live-dot"></i> Shared Playwright session</span>
+                    <span>Click the page to interact · Type to enter text · Scroll to navigate</span>
+                    <button id="rf-browser-close" type="button">Close session</button>
                 </div>
             </div>
 
@@ -1016,6 +1046,7 @@
 <script type="module" src="/static/js/components/trace_ui_controller.js?v={{ app_version }}-bug-reports-agent-graph"></script>
 <script type="module" src="/static/js/components/setup_wizard_ui_controller.js?v={{ app_version }}-bug-reports"></script>
 <script type="module" src="/static/js/components/system_monitor.js?v={{ app_version }}-bug-reports"></script>
+<script type="module" src="/static/js/components/browser_ui_controller.js?v={{ app_version }}-browser-preview-1"></script>
 <script type="module" src="/static/js/app_bootstrap.js?v={{ app_version }}-chat-timeout-2"></script>
 
 
