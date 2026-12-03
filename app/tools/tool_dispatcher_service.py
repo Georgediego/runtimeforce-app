@@ -65,7 +65,7 @@ class ToolDispatcherService(IToolExecutor):
             if tool_name == "scan_workspace":
                 return await ToolFileExecutors.scan_workspace(driver, args.get("pattern", "**/*"), args.get("path"))
             if tool_name == "search_grep":
-                return await ToolFileExecutors.search_grep(driver, args.get("query", ""), args.get("file_pattern", "**/*"))
+                return await ToolFileExecutors.search_grep(driver, args.get("query", ""), args.get("file_pattern", "**/*"), args.get("path"))
             if tool_name == "apply_code_patch":
                 return await ToolPatchExecutor.apply_code_patch(driver, args.get("filepath"), args.get("patch_content", ""))
             if tool_name == "git_status":
