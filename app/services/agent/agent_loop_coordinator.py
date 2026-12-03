@@ -425,7 +425,7 @@ class AgentLoopCoordinator:
         if is_short_followup and recent_user_prompts:
             task_intent_prompt = recent_user_prompts[-1] + "\n" + user_prompt
         workspace_task_requested = bool(re.search(
-            r"\b(scan|inspect|read|open|search|find|edit|modify|write|run|execute|test|check|debug|build|deploy|browser|playwright|frontend|website|webpage|localhost)\b|"
+            r"\b(scan|inspect|read|open|search|find|edit|modify|write|run|execute|test|check|debug|build|deploy|browser|playwright|frontend|website|webpage|localhost|браузер|веб-прилож|сайт|интерфейс)\b|"
             r"(проскан|проверь|провер|прочитай|открой|найди|ищи|измени|исправ|создай|запусти|выполни|команд(у|ы|ой|ами)?|собери|протестир|отлад|рабоч(ем|ее) пространств|workspace)",
             task_intent_prompt,
             re.IGNORECASE,
