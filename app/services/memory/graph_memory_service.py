@@ -1,7 +1,6 @@
 """
 Service for Managing Knowledge Graph Entities, Auto-Relations, and Working Memory.
 """
-import uuid
 import hashlib
 import logging
 from typing import Dict, Any, List, Optional
@@ -46,7 +45,10 @@ class GraphMemoryService:
         relation_type: str,
         weight: float = 1.0
     ) -> bool:
-        edge_id = f"edge-{uuid.uuid4().hex[:8]}"
+        edge_key = hashlib.sha256(
+            f"{source_id}:{target_id}:{relation_type}".encode("utf-8")
+        ).hexdigest()[:24]
+        edge_id = f"edge-{edge_key}"
         return self.graph_repo.add_edge(edge_id, source_id, target_id, relation_type, weight)
 
     def get_working_memory_context(
