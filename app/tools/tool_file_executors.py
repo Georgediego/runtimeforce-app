@@ -97,10 +97,10 @@ class ToolFileExecutors:
         return {"files": files, "count": len(files), "pattern": pattern, "path": path or getattr(driver, "root", ".")}
 
     @staticmethod
-    async def search_grep(driver: IWorkspaceDriver, query: str, file_pattern: str = "**/*") -> Dict[str, Any]:
+    async def search_grep(driver: IWorkspaceDriver, query: str, file_pattern: str = "**/*", path: Optional[str] = None) -> Dict[str, Any]:
         safe_query = query.replace("'", "'\\''")
         cmd = f"grep -rn --exclude-dir='.git' --exclude-dir='.venv' --exclude-dir='node_modules' '{safe_query}' . 2>/dev/null | head -100"
-        res = await driver.execute_command(cmd)
+        res = await driver.execute_command(cmd, cwd=path)
         stdout = res.get("stdout", "")
         matches = []
         for line in stdout.splitlines():
@@ -113,4 +113,4 @@ class ToolFileExecutors:
                     "line": parts[1],
                     "content": parts[2].strip()[:200],
                 })
-        return {"matches": matches[:100], "count": len(matches), "query": query}
+        return {"matches": matches[:100], "count": len(matches), "query": query, "path": path or getattr(driver, "root", ".")}
