@@ -78,7 +78,7 @@ class ToolFileExecutors:
             return {"error": str(e), "path": filepath}
 
     @staticmethod
-    async def scan_workspace(driver: IWorkspaceDriver, pattern: str = "**/*") -> Dict[str, Any]:
+    async def scan_workspace(driver: IWorkspaceDriver, pattern: str = "**/*", path: Optional[str] = None) -> Dict[str, Any]:
         # A local workspace may intentionally be rooted at "/" to grant the
         # agent system-wide access. Keep that access, but never crawl virtual
         # kernel filesystems or transient mount points during a project scan.
@@ -91,10 +91,10 @@ class ToolFileExecutors:
             "-o -path './lost+found' \\) -prune -o "
             "-type f -not -path '*/.*' -not -path './swapfile' -print | head -300"
         )
-        res = await driver.execute_command(cmd)
+        res = await driver.execute_command(cmd, cwd=path)
         stdout = res.get("stdout", "")
         files = [f.lstrip("./") for f in stdout.splitlines() if f.strip()]
-        return {"files": files, "count": len(files), "pattern": pattern}
+        return {"files": files, "count": len(files), "pattern": pattern, "path": path or getattr(driver, "root", ".")}
 
     @staticmethod
     async def search_grep(driver: IWorkspaceDriver, query: str, file_pattern: str = "**/*") -> Dict[str, Any]:
