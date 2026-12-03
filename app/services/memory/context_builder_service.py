@@ -77,12 +77,11 @@ class ContextBuilderService(IContextBuilder):
         logger.info(f"Pipeline start: Building context for session={session_id}, project={project_id}")
         budget = self.calculate_token_budget(max_token_budget)
 
-        # Persist a compact, real project/session footprint so every active project
-        # develops a graph even before file/decision indexers have populated it.
-        # Stable IDs keep storage bounded to one project and one rolling node per session.
+        # Persist only the current chat session footprint. No project-wide bridge is
+        # created, so graph traversal cannot jump into another chat session.
         persist_started = await begin(
             "graph_persist", "Persisting project memory graph",
-            "Updating the project node and current conversation node",
+            "Updating the current conversation and query nodes",
         )
         graph_persisted = False
         session_node_id = ""
@@ -132,9 +131,9 @@ class ContextBuilderService(IContextBuilder):
             logger.exception("Failed to persist project/session graph footprint")
         await record(
             "graph_persist", "Persisting project memory graph",
-            "Project and conversation nodes saved" if graph_persisted else "Graph persistence failed; see local service log",
+            "Session conversation nodes saved" if graph_persisted else "Graph persistence failed; see local service log",
             persist_started,
-            active_node_ids=[value for value in (project_node_id, session_node_id, query_node_id) if value] if graph_persisted else [],
+            active_node_ids=[value for value in (session_node_id, query_node_id) if value] if graph_persisted else [],
             node_count=2 if graph_persisted else 0,
             edge_count=1 if graph_persisted else 0,
         )
@@ -234,13 +233,13 @@ class ContextBuilderService(IContextBuilder):
                 active_edge_ids=[str(edge.get("id")) for edge in traversed_edges if edge.get("id")],
             )
 
-        stage_started = await begin("decision_lookup", "Decision memory lookup", "Loading saved project decisions")
+        stage_started = await begin("decision_lookup", "Decision memory lookup", "Excluding legacy project-wide decisions from this session")
         # Legacy decisions are project-wide and have no chat-session ownership.
         # Exclude them rather than leak another chat's decisions into this session.
         decisions = []
         await record(
             "decision_lookup", "Decision memory lookup",
-            f"{len(decisions)} project decisions loaded",
+            "No cross-session decisions loaded",
             stage_started, decision_count=len(decisions),
         )
 
