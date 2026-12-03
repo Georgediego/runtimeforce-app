@@ -259,6 +259,28 @@ class AgentLoopCoordinator:
                 estimate = self._estimate_request_tokens(prepared, tools)
                 if estimate <= limit:
                     break
+
+        # If the active request is still oversized, remove optional retrieved
+        # context before rejecting it. Never cut the core runtime directive,
+        # current user task, or newest tool results.
+        if estimate > limit and prepared and prepared[0].get("role") == "system":
+            system_content = prepared[0].get("content", "")
+            optional_sections = (
+                "### KNOWLEDGE GRAPH & DECISION MEMORY:",
+                "### PROJECT CONTEXT:",
+                "### ATM ACTION PLAN:",
+            )
+            for marker in optional_sections:
+                if estimate <= limit or marker not in system_content:
+                    continue
+                sections = re.split(r"(?=\\n### )", system_content)
+                system_content = "".join(
+                    section for section in sections if not section.lstrip().startswith(marker)
+                )
+                prepared[0]["content"] = system_content
+                removed += 1
+                estimate = self._estimate_request_tokens(prepared, tools)
+
         return prepared, estimate, limit, removed
 
     def _resolve_strict_whitelist(self, enabled_models: Optional[List[str]], user_id: str) -> Optional[List[str]]:
