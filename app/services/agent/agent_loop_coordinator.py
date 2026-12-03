@@ -225,7 +225,7 @@ class AgentLoopCoordinator:
                 if not isinstance(content, str) or len(content) <= 1200:
                     continue
                 message["content"] = (
-                    content[:600] + "\\n[Earlier tool output compacted to fit model context.]\\n" + content[-600:]
+                    content[:600] + "\n[Earlier tool output compacted to fit model context.]\n" + content[-600:]
                 )
                 removed += 1
                 estimate = self._estimate_request_tokens(prepared, tools)
