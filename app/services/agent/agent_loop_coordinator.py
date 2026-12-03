@@ -529,6 +529,34 @@ class AgentLoopCoordinator:
                                 user_id=user_id, project_id=project_id,
                                 role=historic_role, content=historic_content,
                             )
+                    # Restore terminal output and tool execution records from existing chat history too.
+                    try:
+                        for entry in self._conversation_repo.get_session_terminal(session_id):
+                            entry_id = entry.get("id")
+                            entry_type = str(entry.get("entry_type") or "terminal")
+                            entry_content = str(entry.get("content") or "")
+                            if entry_id and entry_content:
+                                self._persist_tool_result_memory(
+                                    session_id=session_id, user_id=user_id, project_id=project_id,
+                                    tool_id=f"terminal-history-{entry_id}",
+                                    tool_name=f"terminal_{entry_type}", arguments="",
+                                    result={"content": entry_content, "timestamp": entry.get("timestamp")},
+                                )
+                    except Exception as terminal_exc:
+                        logger.debug("Terminal memory backfill skipped for %s: %s", session_id, terminal_exc)
+                    try:
+                        for entry in self._conversation_repo.get_session_tools(session_id):
+                            entry_id = entry.get("id")
+                            if entry_id:
+                                self._persist_tool_result_memory(
+                                    session_id=session_id, user_id=user_id, project_id=project_id,
+                                    tool_id=f"tool-history-{entry_id}",
+                                    tool_name=str(entry.get("tool_name") or "tool"),
+                                    arguments="",
+                                    result={"status": entry.get("status"), "timestamp": entry.get("timestamp")},
+                                )
+                    except Exception as tool_exc:
+                        logger.debug("Tool memory backfill skipped for %s: %s", session_id, tool_exc)
                     self._memory_backfilled_sessions.add(session_id)
             except Exception as exc:
                 logger.debug("[AgentCoordinator] Follow-up intent history unavailable: %s", exc)
