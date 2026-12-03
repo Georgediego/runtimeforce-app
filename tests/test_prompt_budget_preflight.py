@@ -196,7 +196,7 @@ def test_prompt_compaction_reserves_minimum_output_tokens():
     messages = [
         {
             "role": "system",
-            "content": "Core rules.\\n\\n### KNOWLEDGE GRAPH & DECISION MEMORY:\\n"
+            "content": "Core rules.\n\n### KNOWLEDGE GRAPH & DECISION MEMORY:\n"
                        + ("memory " * 7400),
         },
         {"role": "user", "content": "current task"},
