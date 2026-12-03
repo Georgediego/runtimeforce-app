@@ -222,7 +222,7 @@ class AgentLoopCoordinator:
         self, messages: List[Dict[str, Any]], model_id: str, provider: str,
         tools: Optional[List[Dict[str, Any]]],
     ) -> tuple[List[Dict[str, Any]], int, int, int]:
-        """Prune only obsolete chat history; never truncate the active task or tool results."""
+        """Prune obsolete history and context while preserving the active task and current-iteration tool results."""
         prepared = [dict(message) for message in messages]
         limit = self._request_limit_for_model(model_id, provider)
         estimate = self._estimate_request_tokens(prepared, tools)
@@ -247,8 +247,8 @@ class AgentLoopCoordinator:
             removed += 1
             estimate = self._estimate_request_tokens(prepared, tools)
 
-        # Old tool output is often much larger than the task itself. Preserve the
-        # newest two messages and compact only older tool results when over budget.
+        # Old tool output is often much larger than the task itself. Compact only
+        # tool results that precede the current user task; preserve current results.
         if estimate > limit:
             for index, message in enumerate(prepared[1:latest_user_index], start=1):
                 if message.get("role") != "tool":
