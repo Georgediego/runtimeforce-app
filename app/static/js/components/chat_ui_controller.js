@@ -920,12 +920,21 @@ export const chatUIController = {
 
             if (assistantDiv) this.renderAssistantBubble(assistantDiv, fullResponseText, fullReasoningText);
             this.setOrchestratorProgress(60);
+        } else if (event.status === "tool_progress") {
+            currentPhaseLabel = event.label || `Running tool: ${event.tool_name}...`;
+            if (assistantDiv) this.renderAssistantBubble(assistantDiv, fullResponseText, fullReasoningText);
+            this.updateActiveToolStatus(event.tool_id, event.tool_name, "running");
         } else if (event.status === "tool_end") {
-            this.appendTrace("DONE", `Completed: ${event.tool_name}`);
-            this.updateActiveToolStatus(event.tool_id, event.tool_name, "success");
-
             try {
                 const result = JSON.parse(event.result || "{}");
+                const toolFailed = Boolean(result.error || result.success === false);
+                if (toolFailed) {
+                    this.appendTrace("ERROR", `Failed: ${event.tool_name} — ${result.error || "Tool returned an error"}`);
+                    this.updateActiveToolStatus(event.tool_id, event.tool_name, "error");
+                } else {
+                    this.appendTrace("DONE", `Completed: ${event.tool_name}`);
+                    this.updateActiveToolStatus(event.tool_id, event.tool_name, "success");
+                }
                 if (event.tool_name === "execute_command") {
                     if (result.stdout) terminalUIController.appendOutput(result.stdout, "text-slate-200", true);
                     if (result.stderr) terminalUIController.appendOutput(result.stderr, "text-red-400", true);
