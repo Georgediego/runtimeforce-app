@@ -207,22 +207,27 @@ class AgentLoopCoordinator:
         if not (workspace_task or desktop_task or strategy.upper() in ("ATM", "CODING")):
             return []
 
-        names = {
-            "execute_command", "read_workspace_file", "write_workspace_file",
-            "scan_workspace", "search_grep", "apply_code_patch",
-        }
-        if re.search(r"\b(git|github|commit|branch|merge|pull request|diff|repository|репозитор|коммит|ветк|слияни)\b", prompt, re.I):
-            names.update({"git_status", "git_diff", "git_commit", "git_log"})
         if desktop_task:
-            names.update({"desktop_control_status", "desktop_screenshot"})
+            # Desktop execution must not inherit the much larger coding/workspace
+            # catalog just because the task also contains words like "create".
+            names = {"desktop_control_status", "desktop_screenshot", "desktop_windows"}
+            if re.search(r"\b(open|launch|window|browser|application|запусти|открой|окно|браузер|приложен)\b", prompt, re.I):
+                names.add("desktop_launch")
             if re.search(r"\b(click|mouse|move|scroll|нажми|клик|мыш)\b", prompt, re.I):
                 names.update({"desktop_click", "desktop_move", "desktop_scroll"})
             if re.search(r"\b(type|keypress|keyboard|text|введи|напечатай|клавиат)\b", prompt, re.I):
                 names.update({"desktop_type", "desktop_keypress"})
-            if re.search(r"\b(open|launch|window|browser|application|запусти|открой|окно|браузер|приложен)\b", prompt, re.I):
-                names.update({"desktop_windows", "desktop_launch"})
-            if re.search(r"\b(record|recording|screencast|screen recording|video|запис|скринкаст|видео)\b", prompt, re.I):
+            if re.search(r"\b(record|recording|screencast|screen recording|video|запис|скринкаст|видео|ролик|демонстрац)\b", prompt, re.I):
                 names.update({"desktop_record_start", "desktop_record_stop", "desktop_record_status"})
+            if re.search(r"\b(command|terminal|shell|команд|терминал|проверить файл)\b", prompt, re.I):
+                names.add("execute_command")
+        else:
+            names = {
+                "execute_command", "read_workspace_file", "write_workspace_file",
+                "scan_workspace", "search_grep", "apply_code_patch",
+            }
+            if re.search(r"\b(git|github|commit|branch|merge|pull request|diff|repository|репозитор|коммит|ветк|слияни)\b", prompt, re.I):
+                names.update({"git_status", "git_diff", "git_commit", "git_log"})
         return [
             tool for tool in manifest
             if str((tool.get("function") or {}).get("name") or "") in names
@@ -236,15 +241,17 @@ class AgentLoopCoordinator:
         prepared = [dict(message) for message in messages]
         limit = self._request_limit_for_model(model_id, provider)
         estimate = self._estimate_request_tokens(prepared, tools)
+        # Reserve at least 512 tokens for the model's completion.
+        input_budget = max(0, limit - 512)
         removed = 0
-        if estimate <= limit:
+        if estimate <= input_budget:
             return prepared, estimate, limit, removed
 
         latest_user_index = next(
             (index for index in range(len(prepared) - 1, -1, -1)
              if prepared[index].get("role") == "user"), -1,
         )
-        while estimate > limit:
+        while estimate > input_budget:
             removable = next(
                 (index for index in range(1, max(1, latest_user_index))
                  if prepared[index].get("role") in ("user", "assistant")),
@@ -259,7 +266,7 @@ class AgentLoopCoordinator:
 
         # Old tool output is often much larger than the task itself. Compact only
         # tool results that precede the current user task; preserve current results.
-        if estimate > limit:
+        if estimate > input_budget:
             for index, message in enumerate(prepared[1:latest_user_index], start=1):
                 if message.get("role") != "tool":
                     continue
@@ -271,21 +278,22 @@ class AgentLoopCoordinator:
                 )
                 removed += 1
                 estimate = self._estimate_request_tokens(prepared, tools)
-                if estimate <= limit:
+                if estimate <= input_budget:
                     break
 
         # If the active request is still oversized, remove optional retrieved
         # context before rejecting it. Never cut the core runtime directive,
         # current user task, or newest tool results.
-        if estimate > limit and prepared and prepared[0].get("role") == "system":
+        if estimate > input_budget and prepared and prepared[0].get("role") == "system":
             system_content = prepared[0].get("content", "")
             optional_sections = (
                 "### KNOWLEDGE GRAPH & DECISION MEMORY:",
                 "### PROJECT CONTEXT:",
                 "### ATM ACTION PLAN:",
+                "### PROJECT LOCATION (limited context):",
             )
             for marker in optional_sections:
-                if estimate <= limit or marker not in system_content:
+                if estimate <= input_budget or marker not in system_content:
                     continue
                 sections = re.split(r"(?=\n### )", system_content)
                 system_content = "".join(
@@ -298,9 +306,9 @@ class AgentLoopCoordinator:
         # Tool output can be large even when it belongs to the active iteration.
         # Compact every oversized tool result as a final recovery step, retaining
         # both the beginning (usually the summary) and end (often final status).
-        if estimate > limit:
+        if estimate > input_budget:
             for message in prepared:
-                if estimate <= limit:
+                if estimate <= input_budget:
                     break
                 if message.get("role") != "tool":
                     continue
