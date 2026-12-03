@@ -36,6 +36,16 @@ TOOL_FEATURES = {
     "desktop_record_start": "atm",
     "desktop_record_stop": "atm",
     "desktop_record_status": "atm",
+    "browser_launch": "atm",
+    "browser_navigate": "atm",
+    "browser_screenshot": "atm",
+    "browser_inspect": "atm",
+    "browser_click": "atm",
+    "browser_fill": "atm",
+    "browser_type": "atm",
+    "browser_press": "atm",
+    "browser_scroll": "atm",
+    "browser_close": "atm",
 }
 
 
