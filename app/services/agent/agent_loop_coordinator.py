@@ -203,6 +203,54 @@ class AgentLoopCoordinator:
         except Exception:
             logger.exception("Failed to persist chat message in Graph Memory: message_id=%s", message_id)
 
+    def _persist_tool_result_memory(
+        self, session_id: str, user_id: str, project_id: str,
+        tool_id: str, tool_name: str, arguments: str, result: Dict[str, Any],
+    ) -> None:
+        """Persist tool outcomes so later turns can retrieve verified actions and errors."""
+        if not self._graph_memory:
+            return
+        try:
+            session_key = hashlib.sha256(
+                f"{user_id}:{project_id}:{session_id}".encode("utf-8")
+            ).hexdigest()[:24]
+            session_node_id = f"session-{session_key}"
+            node_id = self._graph_memory.scoped_node_id(
+                user_id, project_id, "tool-result", f"{session_id}:{tool_id}"
+            )
+            result_text = json.dumps(result, ensure_ascii=False, default=str)
+            self._graph_memory.record_entity(
+                node_id=node_id,
+                user_id=user_id,
+                project_id=project_id,
+                node_type="ToolResult" if not result.get("error") else "ToolError",
+                label=f"{tool_name}: {result.get('message') or result.get('error') or 'completed'}"[:180],
+                attributes={
+                    "source": "agent_tool_execution", "session_id": session_id,
+                    "tool_id": tool_id, "tool_name": tool_name,
+                    "arguments": arguments, "result": result_text,
+                },
+                text_for_search=f"{tool_name}\n{arguments}\n{result_text[:5000]}",
+            )
+            # The session node is normally created with the first user message.
+            session_exists = self._graph_memory.graph_repo.db.get_connection().execute(
+                "SELECT 1 FROM graph_nodes WHERE id=? AND user_id=? AND project_id=?",
+                (session_node_id, user_id, project_id),
+            ).fetchone()
+            if not session_exists:
+                self._graph_memory.record_entity(
+                    node_id=session_node_id,
+                    user_id=user_id,
+                    project_id=project_id,
+                    node_type="Conversation",
+                    label="Conversation memory",
+                    attributes={"source": "chat_history", "session_id": session_id},
+                    text_for_search=f"Conversation {session_id}",
+                )
+            self._graph_memory.link_entities(session_node_id, node_id, "CONTAINS")
+        except Exception:
+            logger.exception("Failed to persist tool result in Graph Memory: tool=%s", tool_name)
+
     @staticmethod
     def _estimate_request_tokens(messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]] = None) -> int:
         """Conservative full-request estimate, including message framing and tool schemas."""
@@ -1364,6 +1412,11 @@ class AgentLoopCoordinator:
                 # as a native multimodal tool result so vision-capable models can inspect it.
                 image_data_url = result.get("image_data_url") if tool_name in ("desktop_screenshot", "browser_screenshot") else None
                 public_result = {key: value for key, value in result.items() if key != "image_data_url"}
+                self._persist_tool_result_memory(
+                    session_id=session_id, user_id=user_id, project_id=project_id,
+                    tool_id=str(tool_id), tool_name=tool_name,
+                    arguments=arguments_json, result=public_result,
+                )
                 yield {
                     "status": "tool_end",
                     "tool_id": tool_id,
