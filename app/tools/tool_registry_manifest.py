@@ -260,4 +260,102 @@ AGENT_TOOLS_MANIFEST = [
             "parameters": {"type": "object", "properties": {}, "required": []},
         },
     },
+,
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_launch",
+            "description": "Launch an isolated headless Chromium browser session. Optionally open a URL.",
+            "parameters": {"type": "object", "properties": {
+                    "url": {"type": "string"},
+                }, "required": []}
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_navigate",
+            "description": "Navigate the current browser page to an HTTP or HTTPS URL.",
+            "parameters": {"type": "object", "properties": {
+                    "url": {"type": "string"},
+                }, "required": ["url"]}
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_screenshot",
+            "description": "Capture the current browser viewport. The image is attached to the model's vision context.",
+            "parameters": {"type": "object", "properties": {}, "required": []}
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_inspect",
+            "description": "Inspect page title, text, headings, buttons, links, inputs and viewport dimensions.",
+            "parameters": {"type": "object", "properties": {}, "required": []}
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_click",
+            "description": "Click the first element matching a CSS selector.",
+            "parameters": {"type": "object", "properties": {
+                    "selector": {"type": "string"},
+                }, "required": ["selector"]}
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_fill",
+            "description": "Fill an input or textarea selected by CSS selector.",
+            "parameters": {"type": "object", "properties": {
+                    "selector": {"type": "string"},
+                    "value": {"type": "string"},
+                }, "required": ["selector","value"]}
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_type",
+            "description": "Type text into the first element matching a CSS selector.",
+            "parameters": {"type": "object", "properties": {
+                    "selector": {"type": "string"},
+                    "text": {"type": "string"},
+                }, "required": ["selector","text"]}
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_press",
+            "description": "Press a keyboard key on the selected element.",
+            "parameters": {"type": "object", "properties": {
+                    "selector": {"type": "string"},
+                    "key": {"type": "string"},
+                }, "required": ["selector","key"]}
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_scroll",
+            "description": "Scroll the page vertically. Amount is clamped to +/-3000 pixels.",
+            "parameters": {"type": "object", "properties": {
+                    "amount": {"type": "integer"},
+                }, "required": []}
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_close",
+            "description": "Close the current user's isolated browser session.",
+            "parameters": {"type": "object", "properties": {}, "required": []}
+        }
+    }
 ]
