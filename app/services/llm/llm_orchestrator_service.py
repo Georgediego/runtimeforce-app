@@ -17,9 +17,11 @@ from app.services.llm.bitnet_provider import BitNetProvider
 
 logger = logging.getLogger("runtimeforce.service.llm.orchestrator")
 
-STREAM_CLOUD_TIMEOUT = 30.0
-STREAM_LOCAL_TIMEOUT = 900.0
-MAX_EMPTY_ATTEMPTS = 2
+STREAM_CLOUD_TIMEOUT = 45.0
+STREAM_LOCAL_TIMEOUT = 180.0
+STREAM_CLOUD_IDLE_TIMEOUT = 45.0
+STREAM_LOCAL_IDLE_TIMEOUT = 180.0
+MAX_EMPTY_ATTEMPTS = 1
 
 def _is_midstream_error(error_str: str) -> bool:
     if not error_str:
@@ -279,7 +281,13 @@ class LLMOrchestratorService:
                 completion_coro = litellm.acompletion(**kwargs)
                 stream_obj = await asyncio.wait_for(completion_coro, timeout=active_timeout)
 
-                async for chunk in stream_obj:
+                stream_iterator = stream_obj.__aiter__()
+                idle_timeout = STREAM_LOCAL_IDLE_TIMEOUT if is_local_model else STREAM_CLOUD_IDLE_TIMEOUT
+                while True:
+                    try:
+                        chunk = await asyncio.wait_for(stream_iterator.__anext__(), timeout=idle_timeout)
+                    except StopAsyncIteration:
+                        break
                     if not chunk or not hasattr(chunk, "choices") or not chunk.choices:
                         continue
                     choice = chunk.choices[0]
@@ -288,7 +296,12 @@ class LLMOrchestratorService:
                         reasoning_content = getattr(choice.delta, "reasoning_content", None) or getattr(choice.delta, "thinking", None)
                         if reasoning_content and not reasoning_status_sent:
                             reasoning_status_sent = True
-                            yield {"status": "phase", "label": "Model is processing the request...", "role": "Agent"}
+                            # Emit activity only; never expose private chain-of-thought content.
+                            yield {
+                                "status": "reasoning",
+                                "reasoning": "Model reasoning activity detected.",
+                                "role": "Agent",
+                            }
 
                     if hasattr(choice, "delta") and choice.delta:
                         tc_list = getattr(choice.delta, "tool_calls", None)
