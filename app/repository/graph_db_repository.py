@@ -223,6 +223,12 @@ class GraphDBRepository(IGraphMemory):
         query = "SELECT * FROM graph_nodes WHERE 1=1"
         params: list = []
 
+        # Apply ownership filters in SQL; never scan other users' graph rows.
+        for scope_key in ("project_id", "user_id"):
+            if scope_key in properties:
+                query += f" AND {scope_key} = ?"
+                params.append(properties[scope_key])
+
         if label:
             query += " AND node_type = ?"
             params.append(label)
@@ -240,14 +246,8 @@ class GraphDBRepository(IGraphMemory):
 
             match = True
             for key, value in properties.items():
-                if key == "project_id":
-                    if node.get("project_id") != value:
-                        match = False
-                        break
-                elif key == "user_id":
-                    if node.get("user_id") != value:
-                        match = False
-                        break
+                if key in ("project_id", "user_id"):
+                    continue
                 else:
                     if attrs.get(key) != value:
                         match = False

@@ -226,7 +226,15 @@ class ContextBuilderService(IContextBuilder):
             traversed_edges = subgraph.get("edges", [])
             traversal_node_count = len(traversed_nodes)
             traversal_edge_count = len(traversed_edges)
-            selected_nodes = MemoryRankingService.rank_nodes(traversed_nodes, user_prompt)
+            try:
+                # Use the same 384-dimensional local engine that indexed graph nodes.
+                query_vector = self.embeddings_repo.embedding_engine.get_embedding(user_prompt)
+            except Exception as exc:
+                logger.warning("Memory ranking embedding unavailable; using lexical relevance: %s", exc)
+                query_vector = []
+            selected_nodes = MemoryRankingService.rank_nodes(
+                traversed_nodes, user_prompt, query_vector=query_vector
+            )
             await record(
                 "graph_traversal", "SQLite graph traversal (BFS)",
                 f"{len(start_node_ids)} seeds · {traversal_node_count} nodes · {traversal_edge_count} edges",
