@@ -26,17 +26,21 @@ class DecisionPayload(BaseModel):
 @router.get("/subgraph/{project_id}")
 async def get_subgraph(
     project_id: str,
+    session_id: Optional[str] = Query(default=None),
     user_id: str = Depends(require_authenticated_user),
     graph_service: GraphMemoryService = Depends(get_graph_memory_service)
 ):
-    subgraph = graph_service.get_working_memory_context(project_id, user_id)
-    return {"project_id": project_id, "subgraph": subgraph}
+    if not session_id:
+        return {"project_id": project_id, "session_id": None, "subgraph": {"top_nodes": [], "hybrid_search": [], "edges": []}}
+    subgraph = graph_service.get_working_memory_context(project_id, user_id, session_id=session_id)
+    return {"project_id": project_id, "session_id": session_id, "subgraph": subgraph}
 
 
 @router.get("/graph-status/{project_id}")
 async def get_graph_status(
     project_id: str,
     active_node_ids: Optional[List[str]] = Query(default=None),
+    session_id: Optional[str] = Query(default=None),
     user_id: str = Depends(require_authenticated_user),
     graph_service: GraphMemoryService = Depends(get_graph_memory_service)
 ):
@@ -44,14 +48,20 @@ async def get_graph_status(
     conn = graph_service.graph_repo.db.get_connection()
     requested_ids = list(dict.fromkeys(str(value) for value in (active_node_ids or []) if value))[:30]
 
-    # Return the complete project graph, not the small ranked subgraph used for prompt context.
+    # The visualization follows the same strict chat-session boundary as model context.
+    if not session_id:
+        return {
+            "project_id": project_id, "session_id": None, "nodes": [], "edges": [],
+            "total_nodes": 0, "total_edges": 0, "truncated": False, "active_node_ids": [],
+        }
     raw_nodes = conn.execute(
         """
         SELECT * FROM graph_nodes
         WHERE project_id=? AND user_id=?
+          AND json_extract(attributes_json, '$.session_id') = ?
         ORDER BY usage_count DESC, last_used_at DESC, created_at DESC
         """,
-        (project_id, user_id),
+        (project_id, user_id, session_id),
     ).fetchall()
     raw_nodes = [dict(row) for row in raw_nodes]
     nodes = [
@@ -77,9 +87,11 @@ async def get_graph_status(
             JOIN graph_nodes AS target ON target.id=edge.target_id
             WHERE source.project_id=? AND source.user_id=?
               AND target.project_id=? AND target.user_id=?
+              AND json_extract(source.attributes_json, '$.session_id') = ?
+              AND json_extract(target.attributes_json, '$.session_id') = ?
             ORDER BY edge.weight DESC, edge.created_at DESC
             """,
-            (project_id, user_id, project_id, user_id),
+            (project_id, user_id, project_id, user_id, session_id, session_id),
         ).fetchall()
         edges = [
             {
@@ -93,8 +105,8 @@ async def get_graph_status(
         ]
 
     total_nodes = conn.execute(
-        "SELECT COUNT(*) FROM graph_nodes WHERE project_id=? AND user_id=?",
-        (project_id, user_id),
+        "SELECT COUNT(*) FROM graph_nodes WHERE project_id=? AND user_id=? AND json_extract(attributes_json, '$.session_id') = ?",
+        (project_id, user_id, session_id),
     ).fetchone()[0]
     total_edges = conn.execute(
         """
@@ -104,12 +116,15 @@ async def get_graph_status(
         JOIN graph_nodes AS target ON target.id=edge.target_id
         WHERE source.project_id=? AND source.user_id=?
           AND target.project_id=? AND target.user_id=?
+          AND json_extract(source.attributes_json, '$.session_id') = ?
+          AND json_extract(target.attributes_json, '$.session_id') = ?
         """,
-        (project_id, user_id, project_id, user_id),
+        (project_id, user_id, project_id, user_id, session_id, session_id),
     ).fetchone()[0]
 
     return {
         "project_id": project_id,
+        "session_id": session_id,
         "nodes": nodes,
         "edges": edges,
         "total_nodes": int(total_nodes),

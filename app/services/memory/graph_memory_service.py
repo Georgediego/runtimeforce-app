@@ -55,15 +55,37 @@ class GraphMemoryService:
         self,
         project_id: str,
         user_id: str,
+        session_id: str,
         query: str = ""
     ) -> Dict[str, Any]:
-        subgraph = self.graph_repo.query_subgraph(project_id, user_id, limit=20)
-        ranked = self.graph_repo.rank_nodes(subgraph.get("nodes", []), query)
-        
-        hybrid_results = self.embeddings_repo.hybrid_search(query, project_id, top_k=12, user_id=user_id) if query else []
+        if not session_id:
+            return {"top_nodes": [], "hybrid_search": [], "edges": []}
 
+        hybrid_results = self.embeddings_repo.hybrid_search(
+            query, project_id, top_k=12, user_id=user_id, session_id=session_id
+        ) if query else []
+        node_ids = [str(item.get("node_id")) for item in hybrid_results if item.get("node_id")]
+        edges = []
+        if node_ids:
+            placeholders = ",".join("?" for _ in node_ids)
+            rows = self.graph_repo.db.get_connection().execute(
+                f"""
+                SELECT edge.id, edge.source_id, edge.target_id, edge.relation_type, edge.weight
+                FROM graph_edges AS edge
+                JOIN graph_nodes AS source ON source.id=edge.source_id
+                JOIN graph_nodes AS target ON target.id=edge.target_id
+                WHERE source.project_id=? AND source.user_id=?
+                  AND target.project_id=? AND target.user_id=?
+                  AND json_extract(source.attributes_json, '$.session_id')=?
+                  AND json_extract(target.attributes_json, '$.session_id')=?
+                  AND edge.source_id IN ({placeholders})
+                  AND edge.target_id IN ({placeholders})
+                """,
+                [project_id, user_id, project_id, user_id, session_id, session_id, *node_ids, *node_ids],
+            ).fetchall()
+            edges = [dict(row) for row in rows]
         return {
-            "top_nodes": ranked[:10],
+            "top_nodes": hybrid_results[:10],
             "hybrid_search": hybrid_results,
-            "edges": subgraph.get("edges", [])
+            "edges": edges,
         }
