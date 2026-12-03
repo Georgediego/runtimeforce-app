@@ -101,7 +101,7 @@ Respond in structured JSON format when creating plans."""
             "1. Tool `read_workspace_file` / `search_grep`: Inspect target files and locate requirements.\n"
             "2. Tool `write_workspace_file`: Write or update implementation code directly to disk.\n"
             "3. Tool `execute_command`: Run tests or environment validation commands to verify correctness.\n"
-            "4. Tool `git_status` / `git_commit`: Verify changed files and finalize task."
+            "4. Git is optional: use Git tools only when the workspace is a Git repository and the user requests Git operations. Never require Git to finish a coding task."
         )
 
         if self._event_bus:
