@@ -65,12 +65,13 @@ AGENT_TOOLS_MANIFEST = [
         "type": "function",
         "function": {
             "name": "search_grep",
-            "description": "Search text pattern across workspace files.",
+            "description": "Search text under the workspace or a specific allowed directory. Set path to the project folder when workspace root is system-wide.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "query": {"type": "string"},
                     "file_pattern": {"type": "string"},
+                    "path": {"type": "string", "description": "Optional directory path to search, relative to or within the connected workspace root."},
                 },
                 "required": ["query"],
             },
