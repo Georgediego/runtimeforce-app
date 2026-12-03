@@ -2,6 +2,7 @@
 Local Embedding Service with HuggingFace Hub Warning Suppression.
 """
 import os
+import hashlib
 import math
 import re
 import logging
@@ -84,7 +85,7 @@ class LocalEmbeddingService(IEmbeddingEngine):
 
         ngrams = words + [f"{words[i]}_{words[i+1]}" for i in range(len(words)-1)]
         for ng in ngrams:
-            idx = abs(hash(ng)) % VECTOR_DIM
+            idx = int.from_bytes(hashlib.blake2b(ng.encode('utf-8'), digest_size=8).digest(), 'big') % VECTOR_DIM
             vector[idx] += 1.0
 
         return self._normalize_vector(vector)

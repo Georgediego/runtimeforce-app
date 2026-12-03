@@ -3,6 +3,7 @@ Production-grade Local Embedding Engine using Fast N-Gram Hashing Vectorizer & C
 Provides zero-external-dependency, zero-latency vector generation for SQLite.
 """
 import math
+import hashlib
 import re
 from typing import List, Dict, Any
 
@@ -11,7 +12,7 @@ VECTOR_DIM = 128
 class EmbeddingEngineService:
     @staticmethod
     def _hash_ngram(ngram: str) -> int:
-        return abs(hash(ngram)) % VECTOR_DIM
+        return int.from_bytes(hashlib.blake2b(ngram.encode('utf-8'), digest_size=8).digest(), 'big') % VECTOR_DIM
 
     @classmethod
     def generate_embedding(cls, text: str) -> List[float]:

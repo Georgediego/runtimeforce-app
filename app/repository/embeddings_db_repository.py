@@ -15,6 +15,10 @@ CREATE TABLE IF NOT EXISTS node_embeddings (
     vector_json TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS memory_embedding_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 class EmbeddingsDBRepository(IEmbeddingSearch):
@@ -27,6 +31,46 @@ class EmbeddingsDBRepository(IEmbeddingSearch):
         conn = self.db.get_connection()
         conn.executescript(SCHEMA)
         conn.commit()
+        self._ensure_stable_vectors()
+
+    def _ensure_stable_vectors(self) -> None:
+        """Rebuild legacy vectors once because Python hash() changes between processes."""
+        conn = self.db.get_connection()
+        row = conn.execute(
+            "SELECT value FROM memory_embedding_meta WHERE key='vector_algorithm'"
+        ).fetchone()
+        if row and row["value"] == "stable-blake2b-v2":
+            return
+
+        rows = conn.execute(
+            "SELECT node_id, text_content FROM node_embeddings"
+        ).fetchall()
+        rebuilt = 0
+        for item in rows:
+            try:
+                vector = self.embedding_engine.get_embedding(str(item["text_content"] or "")[:5000])
+                conn.execute(
+                    "UPDATE node_embeddings SET vector_json=? WHERE node_id=?",
+                    (json.dumps(vector), item["node_id"]),
+                )
+                rebuilt += 1
+            except Exception as exc:
+                conn.execute(
+                    "UPDATE node_embeddings SET vector_json=NULL WHERE node_id=?",
+                    (item["node_id"],),
+                )
+                logger.warning("Could not rebuild memory vector for %s: %s", item["node_id"], exc)
+
+        conn.execute(
+            """
+            INSERT INTO memory_embedding_meta (key, value)
+            VALUES ('vector_algorithm', 'stable-blake2b-v2')
+            ON CONFLICT(key) DO UPDATE SET value=excluded.value
+            """
+        )
+        conn.commit()
+        if rows:
+            logger.info("Rebuilt %s legacy Graph Memory vectors using stable embeddings", rebuilt)
 
     def index_text(self, node_id: str, text_content: str) -> bool:
         # Lexical memory must survive even when an embedding model is unavailable.
