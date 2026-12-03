@@ -205,13 +205,13 @@ class AgentLoopCoordinator:
             names.update({"git_status", "git_diff", "git_commit", "git_log"})
         if desktop_task:
             names.update({"desktop_control_status", "desktop_screenshot"})
-            if re.search(r"\b(click|mouse|move|scroll|нажми|клик|мыш)\\b", prompt, re.I):
+            if re.search(r"\b(click|mouse|move|scroll|нажми|клик|мыш)\b", prompt, re.I):
                 names.update({"desktop_click", "desktop_move", "desktop_scroll"})
-            if re.search(r"\b(type|keypress|keyboard|text|введи|напечатай|клавиат)\\b", prompt, re.I):
+            if re.search(r"\b(type|keypress|keyboard|text|введи|напечатай|клавиат)\b", prompt, re.I):
                 names.update({"desktop_type", "desktop_keypress"})
-            if re.search(r"\b(open|launch|window|browser|application|запусти|открой|окно|браузер|приложен)\\b", prompt, re.I):
+            if re.search(r"\b(open|launch|window|browser|application|запусти|открой|окно|браузер|приложен)\b", prompt, re.I):
                 names.update({"desktop_windows", "desktop_launch"})
-            if re.search(r"\b(record|recording|screencast|screen recording|video|запис|скринкаст|видео)\\b", prompt, re.I):
+            if re.search(r"\b(record|recording|screencast|screen recording|video|запис|скринкаст|видео)\b", prompt, re.I):
                 names.update({"desktop_record_start", "desktop_record_stop", "desktop_record_status"})
         return [
             tool for tool in manifest
