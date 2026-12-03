@@ -553,7 +553,7 @@ class AgentLoopCoordinator:
             self._conversation_repo.append_trace(session_id, "PHASE", "Retrieving context...")
 
         memory_context_str = ""
-        if self._context_builder:
+        if self._context_builder and not desktop_task_requested:
             try:
                 # Memory retrieval precedes model routing: independent of provider and orchestrator mode.
                 yield {
