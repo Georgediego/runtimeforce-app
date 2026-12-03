@@ -200,7 +200,7 @@ class AgentLoopCoordinator:
             "execute_command", "read_workspace_file", "write_workspace_file",
             "scan_workspace", "search_grep", "apply_code_patch",
         }
-        if re.search(r"\\b(git|github|commit|branch|merge|pull request|diff|repository|репозитор|коммит|ветк|слияни)\\b", prompt, re.I):
+        if re.search(r"\b(git|github|commit|branch|merge|pull request|diff|repository|репозитор|коммит|ветк|слияни)\b", prompt, re.I):
             names.update({"git_status", "git_diff", "git_commit", "git_log"})
         if desktop_task:
             names.update({
