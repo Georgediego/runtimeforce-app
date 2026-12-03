@@ -214,6 +214,23 @@ class AgentLoopCoordinator:
             latest_user_index -= 1
             removed += 1
             estimate = self._estimate_request_tokens(prepared, tools)
+
+        # Old tool output is often much larger than the task itself. Preserve the
+        # newest two messages and compact only older tool results when over budget.
+        if estimate > limit:
+            for index, message in enumerate(prepared[1:-2], start=1):
+                if message.get("role") != "tool":
+                    continue
+                content = message.get("content")
+                if not isinstance(content, str) or len(content) <= 1200:
+                    continue
+                message["content"] = (
+                    content[:600] + "\\n[Earlier tool output compacted to fit model context.]\\n" + content[-600:]
+                )
+                removed += 1
+                estimate = self._estimate_request_tokens(prepared, tools)
+                if estimate <= limit:
+                    break
         return prepared, estimate, limit, removed
 
     def _resolve_strict_whitelist(self, enabled_models: Optional[List[str]], user_id: str) -> Optional[List[str]]:
@@ -441,7 +458,7 @@ class AgentLoopCoordinator:
                 context_task = asyncio.create_task(
                     self._context_builder.build_optimal_context(
                         user_prompt=user_prompt, session_id=session_id,
-                        user_id=user_id, project_id=project_id, max_context_tokens=8000,
+                        user_id=user_id, project_id=project_id, max_context_tokens=3000,
                         trace_callback=queue_memory_event,
                     )
                 )
@@ -1053,6 +1070,7 @@ class AgentLoopCoordinator:
                         remaining = tool_timeout - elapsed
                         if remaining <= 0:
                             tool_task.cancel()
+                            await asyncio.gather(tool_task, return_exceptions=True)
                             result = {
                                 "success": False,
                                 "error_code": "TOOL_TIMEOUT",
