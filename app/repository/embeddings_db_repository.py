@@ -29,25 +29,32 @@ class EmbeddingsDBRepository(IEmbeddingSearch):
         conn.commit()
 
     def index_text(self, node_id: str, text_content: str) -> bool:
+        # Lexical memory must survive even when an embedding model is unavailable.
+        stored_text = str(text_content or "")[:5000]
+        if not stored_text:
+            return False
+        vector_json = None
         try:
-            vec = self.embedding_engine.get_embedding(text_content)
-            vec_str = json.dumps(vec)
+            vector_json = json.dumps(self.embedding_engine.get_embedding(stored_text))
+        except Exception as exc:
+            logger.warning("Embedding unavailable for memory node %s; storing lexical text: %s", node_id, exc)
 
+        try:
             conn = self.db.get_connection()
             conn.execute(
                 """
                 INSERT INTO node_embeddings (node_id, text_content, vector_json)
                 VALUES (?, ?, ?)
-                ON CONFLICT(node_id) DO UPDATE SET 
+                ON CONFLICT(node_id) DO UPDATE SET
                     text_content=excluded.text_content,
                     vector_json=excluded.vector_json
                 """,
-                (node_id, text_content[:5000], vec_str)
+                (node_id, stored_text, vector_json)
             )
             conn.commit()
             return True
-        except Exception as e:
-            logger.error(f"Failed to index text for node {node_id}: {e}")
+        except Exception as exc:
+            logger.error("Failed to persist memory text for node %s: %s", node_id, exc)
             return False
 
     def hybrid_search(

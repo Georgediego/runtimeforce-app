@@ -4,6 +4,9 @@ Score = w_rel * Relevance + w_fresh * e^(-decay * dt) + w_imp * Importance + w_u
 """
 import math
 import time
+import json
+import re
+from datetime import datetime
 from typing import List, Dict, Any
 from app.services.memory.embedding_engine_service import EmbeddingEngineService
 
@@ -30,15 +33,35 @@ class MemoryRankingService:
             node_vec = node.get("vector", [])
             cos_sim = EmbeddingEngineService.cosine_similarity(query_vector, node_vec) if query_vector and node_vec else 0.0
             
-            label_text = str(node.get("label", "")).lower()
-            query_words = set(query_text.lower().split()) if query_text else set()
-            keyword_matches = sum(1 for w in query_words if w in label_text)
-            bm25_approx = min(1.0, keyword_matches * 0.3)
-            
+            try:
+                attributes = json.loads(node.get("attributes_json") or "{}")
+            except (TypeError, ValueError):
+                attributes = {}
+            searchable_text = " ".join((
+                str(node.get("label") or ""),
+                str(node.get("node_type") or ""),
+                str(node.get("text_content") or ""),
+                str(attributes.get("summary") or ""),
+                str(attributes.get("content") or ""),
+                str(attributes.get("decision") or ""),
+                str(attributes.get("rationale") or ""),
+            )).lower()
+            query_words = set(re.findall(r"[\w-]{3,}", query_text.lower())) if query_text else set()
+            keyword_matches = sum(1 for word in query_words if word in searchable_text)
+            bm25_approx = min(1.0, keyword_matches / max(1, len(query_words)))
+
             relevance = (0.6 * cos_sim) + (0.4 * bm25_approx)
 
-            # 2. Freshness Score Exponential Decay: e^(-dt / tau)
-            last_used = float(node.get("last_used_timestamp", now))
+            # 2. Freshness Score Exponential Decay: parse SQLite's last_used_at.
+            last_used_value = node.get("last_used_at") or node.get("last_used_timestamp")
+            last_used = now
+            if isinstance(last_used_value, (int, float)):
+                last_used = float(last_used_value)
+            elif last_used_value:
+                try:
+                    last_used = datetime.fromisoformat(str(last_used_value).replace("Z", "+00:00")).timestamp()
+                except (TypeError, ValueError, OverflowError):
+                    pass
             dt = max(0.0, now - last_used)
             freshness = math.exp(-dt / HALF_LIFE_SECONDS)
 
