@@ -1,8 +1,8 @@
 /**
  * Chat UI Controller with Interactive Section 15.5 Dangerous Command Approval & Terminal Stream.
  */
-import { ChatWSClient } from "../core/chat_ws_client.js?v=chat-timeout-1";
-import { sessionsApi, keysApi, projectsApi, modelsApi } from "../core/api_http_client.js?v=chat-timeout-1";
+import { ChatWSClient } from "../core/chat_ws_client.js?v=chat-timeout-2";
+import { sessionsApi, keysApi, projectsApi, modelsApi } from "../core/api_http_client.js?v=chat-timeout-2";
 import { showToast, showConfirm, showPrompt, showMultiLinePrompt, showCommandApprovalModal } from "./toast_ui_controller.js";
 import { terminalUIController } from "./terminal.js";
 import { eventBus } from "../core/event_bus.js";
