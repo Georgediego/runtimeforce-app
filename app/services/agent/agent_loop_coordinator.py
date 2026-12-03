@@ -285,6 +285,26 @@ class AgentLoopCoordinator:
                 removed += 1
                 estimate = self._estimate_request_tokens(prepared, tools)
 
+        # Tool output can be large even when it belongs to the active iteration.
+        # Compact every oversized tool result as a final recovery step, retaining
+        # both the beginning (usually the summary) and end (often final status).
+        if estimate > limit:
+            for message in prepared:
+                if estimate <= limit:
+                    break
+                if message.get("role") != "tool":
+                    continue
+                content = message.get("content")
+                if not isinstance(content, str) or len(content) <= 1200:
+                    continue
+                message["content"] = (
+                    content[:900]
+                    + "\\n[Tool output compacted to fit model request budget.]\\n"
+                    + content[-300:]
+                )
+                removed += 1
+                estimate = self._estimate_request_tokens(prepared, tools)
+
         return prepared, estimate, limit, removed
 
     def _resolve_strict_whitelist(self, enabled_models: Optional[List[str]], user_id: str) -> Optional[List[str]]:
