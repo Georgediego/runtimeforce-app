@@ -166,3 +166,40 @@ def test_prompt_preflight_drops_optional_memory_context_before_rejecting():
     assert removed >= 1
     assert "KNOWLEDGE GRAPH & DECISION MEMORY" not in prepared[0]["content"]
     assert prepared[-1]["content"] == "Current task"
+
+def test_desktop_task_does_not_receive_workspace_or_git_tool_schemas():
+    manifest = [
+        {"function": {"name": name}}
+        for name in (
+            "execute_command", "read_workspace_file", "write_workspace_file",
+            "scan_workspace", "search_grep", "apply_code_patch",
+            "git_status", "git_diff", "git_commit", "git_log",
+            "desktop_control_status", "desktop_screenshot", "desktop_windows",
+            "desktop_launch", "desktop_record_start", "desktop_record_stop",
+            "desktop_record_status",
+        )
+    ]
+    selected = AgentLoopCoordinator._select_tools_for_request(
+        manifest, "Создай видео демонстрацию: открой RuntimeForce IDE и запиши экран",
+        "AUTO", True, True,
+    )
+    names = {item["function"]["name"] for item in selected}
+    assert names == {
+        "desktop_control_status", "desktop_screenshot", "desktop_windows",
+        "desktop_launch", "desktop_record_start", "desktop_record_stop",
+        "desktop_record_status",
+    }
+
+
+def test_prompt_compaction_reserves_minimum_output_tokens():
+    coordinator = _coordinator(max_input_tokens=24000)
+    messages = [
+        {"role": "system", "content": "system rules " + ("x" * 450)},
+        {"role": "user", "content": "current task " + ("y" * 450)},
+    ]
+    prepared, estimate, limit, removed = coordinator._prepare_messages_for_model(
+        messages, "groq/test-model", "groq", []
+    )
+    assert limit == 24000
+    assert estimate <= limit - 512
+
