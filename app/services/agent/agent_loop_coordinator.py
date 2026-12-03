@@ -273,7 +273,7 @@ class AgentLoopCoordinator:
             for marker in optional_sections:
                 if estimate <= limit or marker not in system_content:
                     continue
-                sections = re.split(r"(?=\\n### )", system_content)
+                sections = re.split(r"(?=\n### )", system_content)
                 system_content = "".join(
                     section for section in sections if not section.lstrip().startswith(marker)
                 )
