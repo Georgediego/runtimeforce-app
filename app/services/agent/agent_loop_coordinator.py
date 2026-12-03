@@ -25,6 +25,16 @@ MAX_AGENT_ITERATIONS = 25
 NO_LOCK_SENTINELS = (None, "", "auto")
 
 # Master Directive enforcing 100% empirical verification and zero flattery
+DESKTOP_TASK_SYSTEM_DIRECTIVE = """
+You are RuntimeForce's local desktop execution agent.
+Use only the user's LOCAL interactive Ubuntu desktop through Desktop Control tools.
+For desktop tasks: call desktop_control_status first; if unavailable report its actual reason; if disarmed ask the user to arm it.
+For screen capture: inspect with desktop_screenshot before GUI actions; use fresh screenshot coordinates; verify each important action.
+For requested recordings: call desktop_record_start with an explicit MP4 path, perform the requested demonstration, always call desktop_record_stop, then verify the output file. Never claim success without tool confirmation.
+Use desktop_launch only to launch applications. Use execute_command for shell commands. Do not perform unrelated project inspection or load unrelated history.
+Do not claim an action succeeded unless its tool result confirms it. Stop if Desktop Control becomes unavailable or disarmed.
+""".strip()
+
 RUNTIMEFORCE_ATM_SYSTEM_DIRECTIVE = """
 You are the principal autonomous Software Engineering Agent in RuntimeForce AI Runtime Environment.
 You have direct, real filesystem, terminal, and (when explicitly armed) local desktop execution capabilities.
@@ -780,17 +790,30 @@ class AgentLoopCoordinator:
         if self._conversation_repo:
             db_messages = self._conversation_repo.get_session_messages(session_id)
         history_source = db_messages if db_messages else list(messages)
-        trimmed_history = history_source[-6:]
+        # Desktop tasks are self-contained actions. Do not replay unrelated chat,
+        # tool output, project rules, memory, or Architect plans into the vision model.
+        trimmed_history = (
+            [next((m for m in reversed(history_source) if m.get("role") == "user"), {"role": "user", "content": user_prompt})]
+            if desktop_task_requested else history_source[-6:]
+        )
 
-        system_prompt_blocks = [RUNTIMEFORCE_ATM_SYSTEM_DIRECTIVE.strip()]
-        if proj_context:
-            system_prompt_blocks.append(f"### PROJECT CONTEXT:\n{proj_context}")
-        if proj_rules:
-            system_prompt_blocks.append(f"### RULES OF ENGAGEMENT:\n{proj_rules}")
-        if memory_context_str:
-            system_prompt_blocks.append(f"### KNOWLEDGE GRAPH & DECISION MEMORY:\n{memory_context_str}")
-        if architect_guidance:
-            system_prompt_blocks.append(f"### ATM ACTION PLAN:\n{architect_guidance}")
+        if desktop_task_requested:
+            system_prompt_blocks = [DESKTOP_TASK_SYSTEM_DIRECTIVE]
+            # Keep only a small project locator when it helps save the requested artifact.
+            if proj_context:
+                project_locator = str(proj_context).strip()[:2000]
+                if project_locator:
+                    system_prompt_blocks.append(f"### PROJECT LOCATION (limited context):\\n{project_locator}")
+        else:
+            system_prompt_blocks = [RUNTIMEFORCE_ATM_SYSTEM_DIRECTIVE.strip()]
+            if proj_context:
+                system_prompt_blocks.append(f"### PROJECT CONTEXT:\\n{proj_context}")
+            if proj_rules:
+                system_prompt_blocks.append(f"### RULES OF ENGAGEMENT:\\n{proj_rules}")
+            if memory_context_str:
+                system_prompt_blocks.append(f"### KNOWLEDGE GRAPH & DECISION MEMORY:\\n{memory_context_str}")
+            if architect_guidance:
+                system_prompt_blocks.append(f"### ATM ACTION PLAN:\\n{architect_guidance}")
         if desktop_preflight is not None:
             system_prompt_blocks.append(
                 "### VERIFIED LOCAL DESKTOP PREFLIGHT (programmatic, not model inference):\n"
