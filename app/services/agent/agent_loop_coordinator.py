@@ -425,7 +425,7 @@ class AgentLoopCoordinator:
         if is_short_followup and recent_user_prompts:
             task_intent_prompt = recent_user_prompts[-1] + "\n" + user_prompt
         workspace_task_requested = bool(re.search(
-            r"\b(scan|inspect|read|open|search|find|edit|modify|write|run|execute|test|check|debug|build|deploy)\b|"
+            r"\b(scan|inspect|read|open|search|find|edit|modify|write|run|execute|test|check|debug|build|deploy|browser|playwright|frontend|website|webpage|localhost)\b|"
             r"(проскан|проверь|провер|прочитай|открой|найди|ищи|измени|исправ|создай|запусти|выполни|команд(у|ы|ой|ами)?|собери|протестир|отлад|рабоч(ем|ее) пространств|workspace)",
             task_intent_prompt,
             re.IGNORECASE,
@@ -433,7 +433,7 @@ class AgentLoopCoordinator:
         # Desktop requests must be detected independently from the selected chat strategy.
         # The UI can submit AUTO even when the user expects ATM-like desktop execution.
         desktop_task_requested = bool(re.search(
-            r"\b(desktop|screen|screenshot|mouse|keyboard|click|gui|graphical interface|open app|window|browser|application|video|record|recording|screencast|screen capture|screen recording|demo|demonstration|tutorial|walkthrough|clip)\b|"
+            r"\b(desktop|screen|screenshot|mouse|keyboard|click|gui|graphical interface|open app|window|application|video|record|recording|screencast|screen capture|screen recording|demo|demonstration|tutorial|walkthrough|clip)\b|"
             r"(экран|скриншот|мыш|клавиат|нажми|клик|графическ(ий|ого) интерфейс|окно приложен|приложен|рабочий стол|компьютер|видео|ролик|запис(ь|ать|и)|скринкаст|демонстрац|демо|инструкц|обучающ(ее|ий) видео|записать экран|запись экрана)",
             task_intent_prompt,
             re.IGNORECASE,
