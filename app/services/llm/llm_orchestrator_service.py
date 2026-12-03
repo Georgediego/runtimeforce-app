@@ -293,7 +293,12 @@ class LLMOrchestratorService:
                     kwargs["tools"] = tools
 
                 model_metadata = self.llm_registry.get_model(model_id)
-                model_capabilities = set(getattr(model_metadata, "capabilities", []) or [])
+                raw_capabilities = getattr(model_metadata, "capabilities", [])
+                model_capabilities = (
+                    set(raw_capabilities)
+                    if isinstance(raw_capabilities, (list, tuple, set))
+                    else set()
+                )
                 model_lower = model_id.lower()
                 supports_reasoning = (
                     "reasoning" in model_capabilities
