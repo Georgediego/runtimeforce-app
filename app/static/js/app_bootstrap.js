@@ -2,14 +2,14 @@
  * Main Application Bootstrap Script.
  */
 import { eventBus } from "./core/event_bus.js";
-import { keysApi } from "./core/api_http_client.js?v=chat-timeout-1";
+import { keysApi } from "./core/api_http_client.js?v=chat-timeout-2";
 import { authFrontendService } from "./services/auth_frontend_service.js";
 import { fileTreeUIController } from "./components/file_tree_ui_controller.js";
 import { editorUIController } from "./components/editor_ui_controller.js";
 import { workspaceUIController } from "./components/workspace_ui_controller.js";
 import { providersUIController } from "./components/providers_ui_controller.js";
 import { settingsUIController } from "./components/settings_ui_controller.js?v=updates-check-diagnostics-2";
-import { chatUIController } from "./components/chat_ui_controller.js";
+import { chatUIController } from "./components/chat_ui_controller.js?v=chat-timeout-2";
 import { gitUIController } from "./components/git_ui_controller.js";
 import { orchestratorUIController } from "./components/orchestrator_ui.js";
 import { terminalUIController } from "./components/terminal.js";
