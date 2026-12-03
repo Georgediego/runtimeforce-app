@@ -920,6 +920,9 @@ export const chatUIController = {
 
             if (assistantDiv) this.renderAssistantBubble(assistantDiv, fullResponseText, fullReasoningText);
             this.setOrchestratorProgress(60);
+        } else if (event.status === "heartbeat") {
+            currentPhaseLabel = event.label || "Waiting for model response...";
+            if (assistantDiv) this.renderAssistantBubble(assistantDiv, fullResponseText, fullReasoningText);
         } else if (event.status === "tool_progress") {
             currentPhaseLabel = event.label || `Running tool: ${event.tool_name}...`;
             if (assistantDiv) this.renderAssistantBubble(assistantDiv, fullResponseText, fullReasoningText);
