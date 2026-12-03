@@ -125,10 +125,11 @@ class LLMOrchestratorService:
     ) -> AsyncGenerator[Dict[str, Any], None]:
         provider = (provider or "unknown").lower()
 
-        # Sanitize Gemini model identifiers
+        # Only rewrite known synthetic tool aliases. Gemini preview and 3.x IDs
+        # are valid model identifiers and must retain their actual capabilities.
         model_lower = model_id.lower()
-        if "gemini" in model_lower and ("3." in model_lower or "customtools" in model_lower or "preview" in model_lower):
-            logger.info(f"[Orchestrator] Normalizing non-standard Gemini model '{model_id}' -> 'gemini/gemini-2.0-flash'")
+        if "gemini" in model_lower and "customtools" in model_lower:
+            logger.info(f"[Orchestrator] Normalizing synthetic Gemini alias '{model_id}' -> 'gemini/gemini-2.0-flash'")
             model_id = "gemini/gemini-2.0-flash"
             provider = "gemini"
 
@@ -279,7 +280,11 @@ class LLMOrchestratorService:
                     "stream": True,
                     "timeout": active_timeout,
                     "max_tokens": effective_max_tokens,
+                    "num_retries": 0,
                 }
+                if "gemini-3." in model_id.lower():
+                    # Gemini 3 recommends using its native temperature default for reasoning.
+                    kwargs.pop("temperature", None)
                 if api_key:
                     kwargs["api_key"] = api_key
                 if api_base:
