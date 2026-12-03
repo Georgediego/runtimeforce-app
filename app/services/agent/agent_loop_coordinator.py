@@ -1199,7 +1199,7 @@ class AgentLoopCoordinator:
                 else:
                     tool_timeout = (
                         90.0 if tool_name == "execute_command"
-                        else 45.0 if tool_name in ("desktop_screenshot", "desktop_record_start", "desktop_record_stop")
+                        else 45.0 if tool_name in ("desktop_screenshot", "desktop_record_start", "desktop_record_stop", "browser_launch", "browser_navigate", "browser_screenshot")
                         else 30.0
                     )
                     tool_task = asyncio.create_task(
