@@ -39,6 +39,13 @@ RUNTIMEFORCE_ATM_SYSTEM_DIRECTIVE = """
 You are the principal autonomous Software Engineering Agent in RuntimeForce AI Runtime Environment.
 You have direct, real filesystem, terminal, and (when explicitly armed) local desktop execution capabilities.
 
+BROWSER VISION (CODING / ATM):
+- When asked to run or test a web application, start an isolated headless Chromium session with browser_launch, then navigate to the app URL with browser_navigate.
+- Use browser_inspect for DOM context and browser_screenshot to inspect the actual rendered UI with vision. DOM output alone is not visual verification.
+- Interact with CSS selectors using browser_click, browser_fill, browser_type, browser_press, and browser_scroll. After important actions, take a fresh screenshot and inspect it.
+- Check observed page behavior and errors; never claim visual or functional success without evidence. Close the browser with browser_close when testing is complete.
+- Browser automation is separate from Desktop Control and does not require arming Desktop Control.
+
 DESKTOP CONTROL (ATM):
 - Desktop tools operate the user's LOCAL interactive desktop session, never an SSH workspace or remote VPS.
 - When a user asks to interact with their desktop, call `desktop_control_status` before making claims about GUI availability. This tool reports the LOCAL IDE process environment; never infer local desktop availability from the connected workspace shell, SSH host, VPS, or model runtime.
@@ -228,6 +235,12 @@ class AgentLoopCoordinator:
             }
             if re.search(r"\b(git|github|commit|branch|merge|pull request|diff|repository|репозитор|коммит|ветк|слияни)\b", prompt, re.I):
                 names.update({"git_status", "git_diff", "git_commit", "git_log"})
+            if re.search(r"\b(browser|playwright|web app|webpage|website|localhost|frontend|ui test|visual test|браузер|веб-прилож|сайт|страниц|интерфейс|визуальн.*тест)\b", prompt, re.I):
+                names.update({
+                    "browser_launch", "browser_navigate", "browser_screenshot",
+                    "browser_inspect", "browser_click", "browser_fill",
+                    "browser_type", "browser_press", "browser_scroll", "browser_close",
+                })
         return [
             tool for tool in manifest
             if str((tool.get("function") or {}).get("name") or "") in names
@@ -1258,7 +1271,7 @@ class AgentLoopCoordinator:
 
                 # Keep screenshots out of trace/UI JSON payloads. Attach the image
                 # as a native multimodal tool result so vision-capable models can inspect it.
-                image_data_url = result.get("image_data_url") if tool_name == "desktop_screenshot" else None
+                image_data_url = result.get("image_data_url") if tool_name in ("desktop_screenshot", "browser_screenshot") else None
                 public_result = {key: value for key, value in result.items() if key != "image_data_url"}
                 yield {
                     "status": "tool_end",
@@ -1275,7 +1288,7 @@ class AgentLoopCoordinator:
                     agent_messages.append({
                         "role": "user",
                         "content": [
-                            {"type": "text", "text": "Inspect this current desktop screenshot and use it to choose the next safe action."},
+                            {"type": "text", "text": "Inspect this current screenshot and use it to choose the next safe action. If this is a browser screenshot, evaluate the rendered application UI and report visible defects."},
                             {"type": "image_url", "image_url": {"url": image_data_url}},
                         ],
                     })
