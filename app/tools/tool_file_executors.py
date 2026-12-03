@@ -79,7 +79,18 @@ class ToolFileExecutors:
 
     @staticmethod
     async def scan_workspace(driver: IWorkspaceDriver, pattern: str = "**/*") -> Dict[str, Any]:
-        cmd = f"find . -type f -not -path '*/.*' -not -path './node_modules/*' -not -path './.venv/*' | head -300"
+        # A local workspace may intentionally be rooted at "/" to grant the
+        # agent system-wide access. Keep that access, but never crawl virtual
+        # kernel filesystems or transient mount points during a project scan.
+        cmd = (
+            "find . "
+            "\\( -path './proc' -o -path './sys' -o -path './dev' "
+            "-o -path './run' -o -path './var/run' -o -path './var/lock' "
+            "-o -path './.git' -o -path './node_modules' -o -path './.venv' "
+            "-o -path './venv' -o -path './__pycache__' -o -path './.cache' "
+            "-o -path './lost+found' \\) -prune -o "
+            "-type f -not -path '*/.*' -not -path './swapfile' -print | head -300"
+        )
         res = await driver.execute_command(cmd)
         stdout = res.get("stdout", "")
         files = [f.lstrip("./") for f in stdout.splitlines() if f.strip()]
