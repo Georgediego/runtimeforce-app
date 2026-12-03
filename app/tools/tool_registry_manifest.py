@@ -50,11 +50,12 @@ AGENT_TOOLS_MANIFEST = [
         "type": "function",
         "function": {
             "name": "scan_workspace",
-            "description": "Scan workspace files matching glob pattern.",
+            "description": "Scan files under the workspace or a specific allowed directory. Set path to the project folder when workspace root is system-wide.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "pattern": {"type": "string"},
+                    "path": {"type": "string", "description": "Optional directory path to scan, relative to or within the connected workspace root."},
                 },
                 "required": ["pattern"],
             },
