@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from typing import Dict, Any, List
 from app.repository.db_connection import DatabaseConnectionManager
 from app.core.interfaces.embedding_search_interface import IEmbeddingSearch
@@ -55,7 +56,7 @@ class EmbeddingsDBRepository(IEmbeddingSearch):
     ) -> List[Dict[str, Any]]:
         """Return user/project-scoped semantic and lexical memory candidates."""
         terms = list(dict.fromkeys(
-            token.lower() for token in __import__("re").findall(r"[\\w-]{3,}", query or "")
+            token.lower() for token in re.findall(r"[\w-]{3,}", query or "")
         ))[:12]
         try:
             query_vec = self.embedding_engine.get_embedding(query) if query else []
