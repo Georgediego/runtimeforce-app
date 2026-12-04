@@ -121,3 +121,12 @@ def test_browser_task_requires_all_verified_steps_before_completion():
     }
     assert AgentLoopCoordinator._browser_task_missing_steps(completed) == []
 
+
+def test_only_explicit_retry_or_continue_resumes_execution():
+    assert AgentLoopCoordinator._is_resume_followup_request("продолжай")
+    assert AgentLoopCoordinator._is_resume_followup_request("повтори еще раз")
+    assert AgentLoopCoordinator._is_resume_followup_request("try again")
+    assert not AgentLoopCoordinator._is_resume_followup_request("выдай отчет")
+    assert not AgentLoopCoordinator._is_resume_followup_request("что?")
+    assert not AgentLoopCoordinator._is_resume_followup_request("отвечай по русский")
+
