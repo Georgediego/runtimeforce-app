@@ -1179,6 +1179,7 @@ class AgentLoopCoordinator:
                     essential_browser_tools = {
                         "execute_command", "write_workspace_file", "browser_launch",
                         "browser_navigate", "browser_screenshot", "browser_inspect",
+                        "browser_close",
                     }
                     compact_tools = [
                         tool for tool in model_tools
