@@ -380,7 +380,7 @@ export const chatUIController = {
             let sessions = data.sessions || [];
             if (!sessions.length) {
                 container.innerHTML = '<div class="text-center text-xs text-[var(--ide-text-muted)] py-4">No sessions for this project</div>';
-                this.resetProjectChatView();
+                if (!currentSessionId) this.resetProjectChatView();
                 return;
             }
 
@@ -445,7 +445,7 @@ export const chatUIController = {
                 const savedSessionId = localStorage.getItem(`rf_last_session_${activeProjectId}`);
                 const targetSession = sessions.find(s => s.id === savedSessionId) || sessions[0];
                 if (targetSession) {
-                    this.openSession(targetSession.id);
+                    await this.openSession(targetSession.id);
                 }
             }
 
@@ -592,8 +592,21 @@ export const chatUIController = {
             return;
         }
 
-        // Projects with no previous chats create a persistent session before any
-        // message is rendered or sent to the WebSocket.
+        // Restore the last persisted chat after a page reload before creating anything.
+        if (!currentSessionId) {
+            try {
+                const data = await sessionsApi.list(activeProjectId);
+                const sessions = data.sessions || [];
+                const savedSessionId = localStorage.getItem(`rf_last_session_${activeProjectId}`);
+                const targetSession = sessions.find((session) => session.id === savedSessionId) || sessions[0];
+                if (targetSession) await this.openSession(targetSession.id);
+            } catch (error) {
+                showToast("Could not restore the previous chat. Message was not sent: " + (error.message || error), "error", 7000);
+                return;
+            }
+        }
+
+        // Create a session only if this project has no existing chats.
         if (!currentSessionId) {
             const newSessionId = `session-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
             try {
