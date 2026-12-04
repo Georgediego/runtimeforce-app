@@ -252,6 +252,24 @@ class AgentLoopCoordinator:
             logger.exception("Failed to persist tool result in Graph Memory: tool=%s", tool_name)
 
     @staticmethod
+    def _is_short_followup_request(prompt: str) -> bool:
+        """Return whether a prompt depends on the preceding turn to be actionable."""
+        normalized = str(prompt or "").strip()
+        return len(normalized) <= 180 and bool(re.search(
+            r"^(повтори(?:ть)?|попробуй(?:те)? (?:еще|ещё) раз|"
+            r"(?:еще|ещё) раз|продолжай|давай дальше|сделай снова|"
+            r"try again|retry|go ahead|continue)\\b",
+            normalized, re.IGNORECASE,
+        ))
+
+    @staticmethod
+    def _has_current_session_context(history: List[Dict[str, Any]]) -> bool:
+        """A follow-up is valid only when this chat has both sides of a prior turn."""
+        has_user = any(item.get("role") == "user" and str(item.get("content") or "").strip() for item in history)
+        has_assistant = any(item.get("role") == "assistant" and str(item.get("content") or "").strip() for item in history)
+        return has_user and has_assistant
+
+    @staticmethod
     def _estimate_request_tokens(messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]] = None) -> int:
         """Conservative full-request estimate, including message framing and tool schemas."""
         def compact_images(value):
@@ -560,11 +578,36 @@ class AgentLoopCoordinator:
                     self._memory_backfilled_sessions.add(session_id)
             except Exception as exc:
                 logger.debug("[AgentCoordinator] Follow-up intent history unavailable: %s", exc)
-        is_short_followup = len(user_prompt.strip()) <= 180 and bool(re.search(
-            r"^(попробуй еще раз|попробуй снова|еще раз|повтори|продолжай|давай дальше|try again|retry|go ahead|continue)\b",
-            user_prompt.strip(), re.IGNORECASE,
-        ))
+        is_short_followup = self._is_short_followup_request(user_prompt)
         task_intent_prompt = user_prompt
+        if is_short_followup and not self._has_current_session_context(recent_history):
+            clarification = (
+                "В этом чате ещё нет предыдущей задачи, которую можно повторить. "
+                "Напишите, пожалуйста, что именно нужно выполнить."
+            )
+            if self._conversation_repo:
+                saved_user_id = self._conversation_repo.append_message(
+                    session_id=session_id, role="user", content=user_prompt,
+                    user_id=user_id, project_id=project_id,
+                )
+                self._persist_chat_message_memory(
+                    message_id=saved_user_id, session_id=session_id,
+                    user_id=user_id, project_id=project_id,
+                    role="user", content=user_prompt,
+                )
+            yield {"status": "streaming", "content": clarification}
+            if self._conversation_repo:
+                saved_assistant_id = self._conversation_repo.append_message(
+                    session_id=session_id, role="assistant", content=clarification,
+                    user_id=user_id, project_id=project_id,
+                )
+                self._persist_chat_message_memory(
+                    message_id=saved_assistant_id, session_id=session_id,
+                    user_id=user_id, project_id=project_id,
+                    role="assistant", content=clarification,
+                )
+            yield {"status": "done"}
+            return
         if is_short_followup and recent_history:
             previous_user = next(
                 (str(item.get("content") or "") for item in reversed(recent_history) if item.get("role") == "user"),
