@@ -280,12 +280,15 @@ class AgentLoopCoordinator:
 
     @staticmethod
     def _is_short_followup_request(prompt: str) -> bool:
-        """Return whether a prompt depends on the preceding turn to be actionable."""
+        """Return whether a short prompt refers to the preceding task or its result."""
         normalized = str(prompt or "").strip()
-        return len(normalized) <= 180 and bool(re.search(
-            r"^(повтори(?:ть)?|предыдущ(?:ую|ая|ее|ей|ий) (?:операц\w*|задач\w*|действ\w*)|"
-            r"попробуй(?:те)? (?:еще|ещё) раз|(?:еще|ещё) раз|"
-            r"продолжай|давай дальше|сделай снова|try again|retry|go ahead|continue)\b",
+        return len(normalized) <= 220 and bool(re.search(
+            r"^(повтори(?:ть)?|предыдущ(?:ую|ая|ее|ей|ий) (?:операц\\w*|задач\\w*|действ\\w*)|"
+            r"попробуй(?:те)? (?:еще|ещё) раз|(?:еще|ещё) раз|продолжай|давай дальше|сделай снова|"
+            r"(?:выдай|покажи|составь|напиши) (?:отч[её]т|результат|статус)|"
+            r"(?:что|как) (?:сделано|получилось|выполнено|произошло)|"
+            r"что\\??|почему\\??|статус\\??|отч[её]т\\??|результат\\??|"
+            r"отвечай по[- ]русски|ответь по[- ]русски|try again|retry|go ahead|continue|status|report|what\\??|why\\??)\\b",
             normalized, re.IGNORECASE,
         ))
 
@@ -446,8 +449,9 @@ class AgentLoopCoordinator:
         prepared = [dict(message) for message in messages]
         limit = self._request_limit_for_model(model_id, provider)
         estimate = self._estimate_request_tokens(prepared, tools)
-        # Reserve at least 512 tokens for the model's completion.
-        input_budget = max(0, limit - 512)
+        # Reserve enough room for a useful completion; 512 tokens was too small
+        # for providers whose request ceiling includes both input and output.
+        input_budget = max(0, limit - max(1024, int(limit * 0.15)))
         removed = 0
         if estimate <= input_budget:
             return prepared, estimate, limit, removed
@@ -510,9 +514,26 @@ class AgentLoopCoordinator:
                 removed += 1
                 estimate = self._estimate_request_tokens(prepared, tools)
 
-        # Tool output can be large even when it belongs to the active iteration.
-        # Compact every oversized tool result as a final recovery step, retaining
-        # both the beginning (usually the summary) and end (often final status).
+        # Many individually small tool results can still exhaust a small context.
+        # Keep the newest two intact and compact earlier results first.
+        if estimate > input_budget:
+            tool_indices = [
+                index for index, message in enumerate(prepared)
+                if message.get("role") == "tool"
+            ]
+            for index in tool_indices[:-2]:
+                if estimate <= input_budget:
+                    break
+                content = prepared[index].get("content")
+                if not isinstance(content, str) or len(content) <= 500:
+                    continue
+                prepared[index]["content"] = (
+                    content[:240]
+                    + "\\n[Earlier tool result compacted; inspect workspace before repeating actions.]\\n"
+                    + content[-240:]
+                )
+                removed += 1
+                estimate = self._estimate_request_tokens(prepared, tools)
         if estimate > input_budget:
             for message in prepared:
                 if estimate <= input_budget:
@@ -520,13 +541,9 @@ class AgentLoopCoordinator:
                 if message.get("role") != "tool":
                     continue
                 content = message.get("content")
-                if not isinstance(content, str) or len(content) <= 1200:
+                if not isinstance(content, str) or len(content) <= 500:
                     continue
-                message["content"] = (
-                    content[:900]
-                    + "\\n[Tool output compacted to fit model request budget.]\\n"
-                    + content[-300:]
-                )
+                message["content"] = content[:180] + "\\n[Tool result compacted.]\\n" + content[-180:]
                 removed += 1
                 estimate = self._estimate_request_tokens(prepared, tools)
 
@@ -682,10 +699,34 @@ class AgentLoopCoordinator:
             )
             if previous_user:
                 task_intent_prompt = (
-                    f"Previous user request:\n{previous_user[-2500:]}\n"
-                    f"Previous assistant response:\n{previous_assistant[-2500:]}\n"
+                    "FOLLOW-UP TO THE PREVIOUS TASK. Continue or report on that task; "
+                    "do not treat this as a new unrelated request. Answer in Russian.\n"
+                    f"Previous user request:\n{previous_user[-3000:]}\n"
+                    f"Previous assistant response:\n{previous_assistant[-1800:]}\n"
                     f"Current follow-up:\n{user_prompt}"
                 )
+                if self._conversation_repo:
+                    checkpoint_parts = []
+                    try:
+                        for entry in self._conversation_repo.get_session_terminal(session_id)[-8:]:
+                            value = str(entry.get("content") or "").strip()
+                            if value:
+                                checkpoint_parts.append(f"{entry.get('entry_type', 'terminal')}: {value[:700]}")
+                    except Exception as exc:
+                        logger.debug("Follow-up terminal checkpoint unavailable: %s", exc)
+                    try:
+                        for entry in self._conversation_repo.get_session_tools(session_id)[-12:]:
+                            checkpoint_parts.append(
+                                f"tool={entry.get('tool_name', 'unknown')} status={entry.get('status', 'unknown')}"
+                            )
+                    except Exception as exc:
+                        logger.debug("Follow-up tool checkpoint unavailable: %s", exc)
+                    if checkpoint_parts:
+                        task_intent_prompt += (
+                            "\nVERIFIED EXECUTION CHECKPOINT (latest session records):\n"
+                            + "\n".join(checkpoint_parts)[-5000:]
+                            + "\nUse this evidence. Do not claim unverified completion."
+                        )
         workspace_task_requested = bool(re.search(
             r"\b(scan|inspect|read|open|search|find|edit|modify|write|run|execute|test|check|debug|build|deploy|browser|playwright|frontend|website|webpage|localhost|браузер|веб-прилож|сайт|интерфейс)\b|"
             r"(проскан|проверь|провер|прочитай|открой|найди|ищи|измени|исправ|создай|запусти|выполни|команд(у|ы|ой|ами)?|собери|протестир|отлад|рабоч(ем|ее) пространств|workspace)",
@@ -1143,6 +1184,11 @@ class AgentLoopCoordinator:
                 + "\nThe local IDE process has already verified this exact status. Do not claim otherwise."
             )
 
+        system_prompt_blocks.append(
+            "### RESPONSE LANGUAGE:\n"
+            "Always respond to the user in Russian unless the user explicitly requests another language. "
+            "Keep source code, commands, identifiers, logs, and required technical literals in their original language."
+        )
         combined_system_prompt = "\n\n".join(system_prompt_blocks)
         agent_messages: List[Dict[str, Any]] = [
             {"role": "system", "content": combined_system_prompt}
@@ -1151,6 +1197,9 @@ class AgentLoopCoordinator:
             agent_messages.append({"role": m["role"], "content": m["content"]})
 
         final_text = ""
+        tool_execution_counts: Dict[str, int] = {}
+        executed_command_signatures: set[str] = set()
+        total_tool_executions = 0
         active_specialist_index = 0
         cooldown_providers = set()
         provider_failures = {}
@@ -1575,8 +1624,47 @@ class AgentLoopCoordinator:
                 tool_name = str(call.get("name") or "").strip()
                 if not tool_name:
                     continue
-
+                total_tool_executions += 1
+                tool_execution_counts[tool_name] = tool_execution_counts.get(tool_name, 0) + 1
                 args_raw = call.get("arguments", {})
+                if isinstance(args_raw, str):
+                    try:
+                        guard_args = json.loads(args_raw)
+                    except Exception:
+                        guard_args = {"raw": args_raw}
+                else:
+                    guard_args = args_raw if isinstance(args_raw, dict) else {}
+                if tool_name == "execute_command":
+                    command_text = str(guard_args.get("command") or "").strip()
+                    command_signature = hashlib.sha256(command_text.encode("utf-8")).hexdigest()
+                    if command_signature in executed_command_signatures:
+                        error_text = "Остановка: агент повторно запросил уже выполненную команду. Используй сохранённый результат и выбери другой шаг."
+                        self._persist_failed_task_message(
+                            session_id=session_id, user_id=user_id, project_id=project_id,
+                            error_text=error_text,
+                        )
+                        yield {"status": "error", "error_code": "REPEATED_COMMAND", "error": error_text}
+                        yield {"status": "done"}
+                        return
+                    executed_command_signatures.add(command_signature)
+                    if tool_execution_counts[tool_name] > 5:
+                        error_text = "Остановка: достигнут лимит 5 shell-команд за один запуск. Результаты сохранены; продолжение возможно с последнего подтверждённого шага."
+                        self._persist_failed_task_message(
+                            session_id=session_id, user_id=user_id, project_id=project_id,
+                            error_text=error_text,
+                        )
+                        yield {"status": "error", "error_code": "TOOL_BUDGET_EXCEEDED", "error": error_text}
+                        yield {"status": "done"}
+                        return
+                if total_tool_executions > 16:
+                    error_text = "Остановка: достигнут лимит 16 вызовов инструментов за один запуск. Результаты сохранены; продолжи с последнего подтверждённого шага."
+                    self._persist_failed_task_message(
+                        session_id=session_id, user_id=user_id, project_id=project_id,
+                        error_text=error_text,
+                    )
+                    yield {"status": "error", "error_code": "TOOL_BUDGET_EXCEEDED", "error": error_text}
+                    yield {"status": "done"}
+                    return
                 arguments_json = json.dumps(args_raw, ensure_ascii=False) if isinstance(args_raw, dict) else str(args_raw)
 
                 if self._conversation_repo:
@@ -1613,7 +1701,7 @@ class AgentLoopCoordinator:
                     return
                 else:
                     tool_timeout = (
-                        90.0 if tool_name == "execute_command"
+                        45.0 if tool_name == "execute_command"
                         else 45.0 if tool_name in ("desktop_screenshot", "desktop_record_start", "desktop_record_stop", "browser_launch", "browser_navigate", "browser_screenshot")
                         else 30.0
                     )
@@ -1710,6 +1798,16 @@ class AgentLoopCoordinator:
                     "role": "tool", "tool_call_id": tool_id,
                     "content": json.dumps(public_result, ensure_ascii=False),
                 })
+                if not succeeded:
+                    agent_messages.append({
+                        "role": "system",
+                        "content": (
+                            "The previous tool call failed. Do not repeat the same command or "
+                            "the same tool arguments. Inspect the exact error and choose a smaller, "
+                            "different recovery step. If recovery is unsafe or blocked, stop and "
+                            "report only the verified state in Russian."
+                        ),
+                    })
                 if image_data_url:
                     agent_messages.append({
                         "role": "user",
