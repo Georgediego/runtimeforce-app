@@ -504,39 +504,33 @@ class AgentLoopCoordinator:
 
         return prepared, estimate, limit, removed
 
-    def _resolve_strict_whitelist(self, enabled_models: Optional[List[str]], user_id: str) -> Optional[List[str]]:
-        db_allowed = []
-        has_global_models = False
+    def _resolve_strict_whitelist(self, enabled_models: Optional[List[str]], user_id: str) -> List[str]:
+        """Return only models explicitly enabled by this user in Settings."""
+        selected_map = {}
         if self._provider_keys_repo:
             try:
-                conn = self._provider_keys_repo.db.get_connection()
-                cur = conn.cursor()
-                cur.execute("SELECT COUNT(*) as cnt FROM provider_selected_models")
-                row = cur.fetchone()
-                if row and row["cnt"] > 0:
-                    has_global_models = True
-            except Exception:
-                pass
+                selected_map = self._provider_keys_repo.get_all_selected_models(user_id) or {}
+            except Exception as exc:
+                logger.warning("[AgentCoordinator] Selected-model lookup failed: %s", exc)
 
-            selected_map = self._provider_keys_repo.get_all_selected_models(user_id)
-            if selected_map:
-                for mlist in selected_map.values():
-                    if isinstance(mlist, list):
-                        db_allowed.extend(mlist)
-        db_set = set(db_allowed)
-
-        if enabled_models is not None:
-            if db_set:
-                return [m for m in enabled_models if m in db_set and LLMRouterService.is_text_model(m)]
-            return [m for m in enabled_models if LLMRouterService.is_text_model(m)]
-
-        if db_allowed:
-            return [m for m in db_allowed if LLMRouterService.is_text_model(m)]
-
-        if has_global_models:
-            return []
-
-        return None
+        selected_ids = {
+            model_id
+            for model_ids in selected_map.values()
+            if isinstance(model_ids, list)
+            for model_id in model_ids
+            if isinstance(model_id, str) and model_id.strip()
+        }
+        if enabled_models is None:
+            requested_ids = selected_ids
+        else:
+            requested_ids = selected_ids.intersection(
+                model_id for model_id in enabled_models
+                if isinstance(model_id, str) and model_id.strip()
+            )
+        return sorted(
+            model_id for model_id in requested_ids
+            if LLMRouterService.is_text_model(model_id)
+        )
 
     @staticmethod
     def _contains_conversational_refusal(text: str) -> bool:
@@ -686,6 +680,11 @@ class AgentLoopCoordinator:
         )) and not browser_vision_task_requested
 
         loop_detector = AgentLoopDetector(max_empty_responses=2, max_repeated_tools=3, max_iterations=25)
+        allowed_tools = self._select_tools_for_request(
+            AGENT_TOOLS_MANIFEST, task_intent_prompt, strategy_upper,
+            workspace_task_requested, desktop_task_requested,
+        )
+        requires_tool_calling = bool(allowed_tools)
 
         strict_enabled = self._resolve_strict_whitelist(enabled_models, user_id)
         if strict_enabled is not None:
@@ -985,6 +984,13 @@ class AgentLoopCoordinator:
             if desktop_task_requested and "vision" not in (metadata.capabilities or []):
                 logger.info("[AgentCoordinator] Excluding non-vision model for desktop task: %s", model_id)
                 continue
+            if requires_tool_calling and not getattr(metadata, "supports_function_calling", True):
+                logger.info("[AgentCoordinator] Excluding model without tool calling: %s", model_id)
+                if self._conversation_repo:
+                    self._conversation_repo.append_trace(
+                        session_id, "SKIP", f"{model_id}: model does not support tool calling"
+                    )
+                continue
 
             provider_id = (metadata.provider or "").lower()
             tier = (metadata.tier or "").lower()
@@ -1091,6 +1097,18 @@ class AgentLoopCoordinator:
                 system_prompt_blocks.append(f"### KNOWLEDGE GRAPH & DECISION MEMORY:\\n{memory_context_str}")
             if architect_guidance:
                 system_prompt_blocks.append(f"### ATM ACTION PLAN:\\n{architect_guidance}")
+        workspace_root = (
+            getattr(driver, "root", None)
+            or getattr(driver, "root_path", None)
+            or getattr(driver, "workspace_root", None)
+        )
+        if workspace_root:
+            system_prompt_blocks.append(
+                "### CONNECTED WORKSPACE ROOT:\\n"
+                + str(workspace_root)
+                + "\\nUse this exact project root. Use relative paths or '.' for cwd; do not assume a '/workspace' mount."
+            )
+
         if desktop_preflight is not None:
             system_prompt_blocks.append(
                 "### VERIFIED LOCAL DESKTOP PREFLIGHT (programmatic, not model inference):\n"
@@ -1111,13 +1129,8 @@ class AgentLoopCoordinator:
         provider_failures = {}
         attempted_providers = set()
         force_no_tools = False
-        # Keep the model request small: Git and Desktop tools are advertised
-        # only when the current task actually needs them. Git is never a
-        # prerequisite for ordinary filesystem or terminal work.
-        allowed_tools = self._select_tools_for_request(
-            AGENT_TOOLS_MANIFEST, task_intent_prompt, strategy_upper,
-            workspace_task_requested, desktop_task_requested,
-        )
+        # Tool catalog was filtered before routing so incompatible models
+        # never receive requests they cannot execute.
 
         for iteration in range(1, MAX_AGENT_ITERATIONS + 1):
             iter_limit_err = loop_detector.check_max_iterations(iteration)
@@ -1265,8 +1278,8 @@ class AgentLoopCoordinator:
                 if self._conversation_repo:
                     self._conversation_repo.append_trace(session_id, "TRY", f"Attempting: {model_id}")
                 yield {
-                    "status": "reasoning",
-                    "reasoning": "Анализирую задачу и подбираю необходимые действия...",
+                    "status": "phase",
+                    "label": "Waiting for model response...",
                     "role": current_step_role,
                 }
 
@@ -1339,6 +1352,17 @@ class AgentLoopCoordinator:
                     if parsed_tools:
                         tool_calls = parsed_tools
                         iteration_text = clean_text
+
+                if error_code == "UNSUPPORTED_TOOL_CALLING":
+                    if model_metadata is not None:
+                        model_metadata.supports_function_calling = False
+                    logger.info("[AgentCoordinator] Model %s does not support tools; trying next enabled model.", model_id)
+                    if self._conversation_repo:
+                        self._conversation_repo.append_trace(
+                            session_id, "SKIP", f"{model_id}: provider rejected tool calling"
+                        )
+                    active_specialist_index += 1
+                    continue
 
                 if error_code in ("PROVIDER_COOLDOWN", "PROVIDER_AUTH_FAILURE"):
                     cooldown_providers.add(provider)

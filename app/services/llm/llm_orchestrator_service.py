@@ -420,6 +420,17 @@ class LLMOrchestratorService:
             except Exception as e:
                 error_str = str(e)
 
+                if re.search(r"tool.?calling.{0,100}not supported|does not support.{0,40}tool.?calling", error_str, re.IGNORECASE):
+                    logger.info("[Orchestrator] Model does not support tool calling: %s", model_id)
+                    yield {
+                        "status": "error",
+                        "error_code": "UNSUPPORTED_TOOL_CALLING",
+                        "error": f"Model '{model_id}' does not support tool calling; trying the next enabled model.",
+                        "permanent": True,
+                        "retry_after": 0,
+                    }
+                    return
+
                 if _is_midstream_error(error_str):
                     logger.warning(f"[Orchestrator] STREAM DROPPED provider={provider} model={model_id}: {error_str[:500]}")
                     if self.rotation_service:

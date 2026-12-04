@@ -255,13 +255,9 @@ export const chatUIController = {
             console.warn("Failed to get enabled models list:", e);
         }
         if (hasAnySavedConfig) return enabled;
-        // If API keys exist but every provider is disconnected, send an explicit
-        // empty allow-list instead of allowing the server to auto-route a provider.
-        try {
-            const status = await keysApi.status();
-            if (Object.keys(status.providers || {}).length) return enabled;
-        } catch (e) {}
-        return null;
+        // AUTO and ATM are strictly limited to models explicitly enabled in Settings.
+        // An empty selection must never turn into an unrestricted provider fallback.
+        return [];
     },
 
     getATMModels() {
@@ -854,12 +850,12 @@ export const chatUIController = {
             if (assistantDiv) this.renderAssistantBubble(assistantDiv, fullResponseText, fullReasoningText);
             this.setOrchestratorProgress(40);
         } else if (event.status === "reasoning" && event.reasoning) {
-            currentPhaseLabel = event.reasoning;
+            currentPhaseLabel = "Model reasoning is active...";
             if (event.role) currentAgentRole = event.role;
             this.updateActiveRoleUI();
             if (!traceMilestones.has("think")) {
                 traceMilestones.add("think");
-                this.appendTrace("THINK", event.reasoning);
+                this.appendTrace("THINK", "Model reasoning activity detected");
             }
             if (assistantDiv) {
                 this.renderAssistantBubble(assistantDiv, fullResponseText, fullReasoningText);

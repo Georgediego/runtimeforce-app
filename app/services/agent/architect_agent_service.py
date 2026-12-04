@@ -80,8 +80,13 @@ Respond in structured JSON format when creating plans."""
             f"[ArchitectAgent] Generating action plan for project {project_id}, plan={user_plan}"
         )
 
-        # Use override model or default to auto-selection by orchestrator
-        model_id = override_model if override_model and override_model != "auto" else "auto"
+        # ATM planning must stay inside the user's explicitly enabled model pool.
+        selected_pool = list(enabled_models or [])
+        model_id = (
+            override_model if override_model and override_model in selected_pool
+            else selected_pool[0] if selected_pool
+            else "none"
+        )
 
         # Build context for architectural decision
         context = await self._context_builder.build_optimal_context(
@@ -91,10 +96,15 @@ Respond in structured JSON format when creating plans."""
             project_id=project_id
         )
         
-        # Decompose task if no user plan provided
+        # Keep the architect checklist deterministic. The main ATM agent performs
+        # task reasoning and implementation using only the enabled model pool.
         if not user_plan:
-            decomposition = await self.decompose_task(user_prompt, context)
-            user_plan = decomposition.get("plan", "")
+            user_plan = (
+                "1. Inspect the connected workspace and relevant existing files.\\n"
+                "2. Implement the requested change with the smallest safe scope.\\n"
+                "3. Run focused tests and inspect every failure.\\n"
+                "4. Verify the final behavior and report only confirmed results."
+            )
 
         recommendation = (
             "EXECUTION PLAN:\n"

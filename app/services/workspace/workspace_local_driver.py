@@ -19,15 +19,23 @@ class WorkspaceLocalDriver(IWorkspaceDriver):
         if not path or path in (".", "", "~"):
             return self.root
         expanded = os.path.expanduser(path)
+        # Models sometimes assume a container-style /workspace mount. Map that
+        # virtual prefix to the connected project root without widening access.
+        if expanded == "/workspace" or expanded.startswith("/workspace/"):
+            relative = expanded[len("/workspace"):].lstrip(os.sep)
+            expanded = os.path.join(self.root, relative) if relative else self.root
+
         if os.path.isabs(expanded):
             full = os.path.abspath(expanded)
         else:
             full = os.path.abspath(os.path.join(self.root, expanded))
 
         real_full = os.path.realpath(full)
-        if not (real_full.startswith(self.root) or full.startswith(self.root) or self.root.startswith(real_full)):
-            if real_full == self.root or full == self.root:
-                return self.root
+        try:
+            inside_root = os.path.commonpath((self.root, real_full)) == self.root
+        except ValueError:
+            inside_root = False
+        if not inside_root:
             raise PermissionError(f"Path Traversal security violation: {path} escapes workspace root {self.root}")
         return full
 
