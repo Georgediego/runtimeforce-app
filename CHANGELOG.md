@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.1.29] - 2026-12-05
+
 ### Added
 - Replace command approval scope dropdown with visible action buttons and add a project-wide, process-session command grant.
 - Add Pillow to the local desktop dependencies and keep the Desktop Control enable action available to surface actionable diagnostics.
