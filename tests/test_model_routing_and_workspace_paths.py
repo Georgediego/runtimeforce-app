@@ -105,6 +105,13 @@ def test_strict_whitelist_intersects_frontend_and_saved_settings():
     ]
     assert coordinator._resolve_strict_whitelist([], "user-1") == []
 
+    class EmptyRepo:
+        def get_all_selected_models(self, user_id):
+            return {}
+
+    coordinator._provider_keys_repo = EmptyRepo()
+    assert coordinator._resolve_strict_whitelist(None, "user-1") == []
+
 
 def test_workspace_alias_maps_to_project_root_and_still_blocks_traversal(tmp_path):
     driver = WorkspaceLocalDriver(str(tmp_path))

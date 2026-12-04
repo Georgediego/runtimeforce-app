@@ -1,5 +1,5 @@
 """
-LLM Router Service — Validated 2026 Production Matrix with Gemini 3.1 Preview / 2.5 Flash Support.
+LLM Router Service — task-aware routing constrained to user-enabled models.
 """
 import logging
 import re
@@ -10,67 +10,6 @@ from app.services.llm.llm_registry_service import LLMRegistryService, ModelMetad
 logger = logging.getLogger("runtimeforce.service.llm.router")
 
 NON_TEXT_CAPABILITIES = {"audio", "speech", "image_generation", "video", "music", "moderation", "embedding"}
-
-AUTOSELECT_MATRIX: Dict[str, List[str]] = {
-    "groq": [
-        "llama-3.3-70b-versatile",
-        "llama-3.1-8b-instant",
-        "qwen-2.5-coder-32b",
-        "mixtral-8x7b-32768"
-    ],
-    "gemini": [
-        "gemini-2.5-flash",
-        "gemini-2.0-flash",
-        "gemini-3.1-pro-preview",
-        "gemini-1.5-flash",
-        "gemini-1.5-pro"
-    ],
-    "cerebras": [
-        "llama3.1-8b",
-        "llama3.3-70b",
-        "llama3.1-70b"
-    ],
-    "sambanova": [
-        "Meta-Llama-3.1-8B-Instruct",
-        "Qwen2.5-Coder-32B-Instruct"
-    ],
-    "openrouter": [
-        "google/gemini-2.0-flash-exp:free",
-        "meta-llama/llama-3.3-70b-instruct:free",
-        "qwen/qwen-2.5-coder-32b-instruct:free",
-        "mistralai/mistral-small-24b-instruct-2501:free",
-        "anthropic/claude-3.5-sonnet",
-        "openai/gpt-4o",
-        "deepseek/deepseek-chat"
-    ],
-    "openai": [
-        "gpt-4o",
-        "gpt-4o-mini",
-        "o1-mini"
-    ],
-    "anthropic": [
-        "claude-3-5-sonnet-20241022",
-        "claude-3-5-haiku-20241022",
-        "claude-3-opus-20240229"
-    ],
-    "deepseek": [
-        "deepseek-chat",
-        "deepseek-coder"
-    ],
-    "xai": [
-        "grok-2-1212",
-        "grok-2-vision-1212",
-        "grok-beta"
-    ],
-    "ollama": [
-        "qwen2.5-coder:latest",
-        "qwen2.5-coder:7b",
-        "llama3.1:latest",
-        "llama3.2:latest",
-        "deepseek-r1:latest"
-    ],
-    "lm_studio": []
-}
 
 class LLMRouterService:
     def __init__(self, registry_service: LLMRegistryService, rotation_service: Optional[IRotationService] = None):
@@ -97,8 +36,8 @@ class LLMRouterService:
         """Conservative model-family prior; observed telemetry can refine it later."""
         model_id = f"{model.id} {model.name}".lower()
         ranked_families = (
-            (100, ("gemini-3", "gemini-2.5-pro", "gpt-oss-120b", "gpt-4.1", "o3", "o1", "claude-3.7", "claude-sonnet-4", "deepseek-r1", "deepseek-reasoner", "qwen3-235b", "grok-3")),
-            (92, ("llama-3.3-70b", "llama3.3-70b", "qwen2.5-72b", "qwen-2.5-72b", "qwen3-", "gemini-2.5-flash", "gpt-4o", "claude-3.5-sonnet", "mistral-large", "command-r-plus")),
+            (100, ("gemini-3", "gemini-2.5-pro", "gpt-oss-120b", "gpt-4.1", "o3", "o1", "claude-3.7", "claude-3-7", "claude-sonnet-4", "claude-sonnet-4", "deepseek-r1", "deepseek-reasoner", "qwen3-235b", "grok-3")),
+            (92, ("llama-3.3-70b", "llama3.3-70b", "qwen2.5-72b", "qwen-2.5-72b", "qwen3-", "gemini-2.5-flash", "gpt-4o", "claude-3.5-sonnet", "claude-3-5-sonnet", "mistral-large", "command-r-plus")),
             (82, ("qwen-2.5-coder-32b", "qwen2.5-coder-32b", "qwen2.5-32b", "deepseek-v3", "gpt-4o-mini", "claude-3.5-haiku")),
             (68, ("70b", "72b", "120b", "235b", "32b", "27b", "24b")),
             (52, ("14b", "13b", "8x7b")),
@@ -131,7 +70,7 @@ class LLMRouterService:
         obsolete_markers = (
             "gemini-1.5", "gemini-2.0", "llama-3.1-8b", "llama3.1-8b",
             "gpt-3.5", "mixtral-8x7b", "claude-3-opus-20240229",
-            "o1-mini", "allam-2-7b",
+            "o1-mini", "o1-pro", "gpt-4.5", "claude-3-opus", "claude-opus", "allam-2-7b",
         )
         ranked = []
         for model in available:

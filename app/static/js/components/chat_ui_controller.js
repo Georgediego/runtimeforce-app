@@ -3,7 +3,7 @@
  */
 import { ChatWSClient } from "../core/chat_ws_client.js?v=chat-timeout-2";
 import { sessionsApi, keysApi, projectsApi, modelsApi } from "../core/api_http_client.js?v=chat-timeout-2";
-import { showToast, showConfirm, showPrompt, showMultiLinePrompt, showCommandApprovalModal } from "./toast_ui_controller.js";
+import { showToast, showConfirm, showPrompt, showMultiLinePrompt } from "./toast_ui_controller.js";
 import { terminalUIController } from "./terminal.js";
 import { eventBus } from "../core/event_bus.js";
 import { fileTreeUIController } from "./file_tree_ui_controller.js";
@@ -31,7 +31,6 @@ let pendingFeatureUpgrade = null;
 let generationFinalized = false;
 let userAbortedGeneration = false;
 const traceMilestones = new Set();
-const approvedCommandsCache = new Set();
 
 const ALL_PROVIDERS = ["gemini", "openrouter", "groq", "sambanova", "cerebras", "ollama", "lm_studio", "openai", "anthropic", "deepseek", "xai"];
 const FREE_PROVIDERS_SET = new Set(["gemini", "groq"]);
@@ -58,16 +57,6 @@ function normalizeErrorText(value) {
     return String(value ?? "Unknown error");
 }
 
-function isDangerousCommand(cmd) {
-    if (!cmd) return false;
-    const c = cmd.toLowerCase().trim();
-    const risky = [
-        "rm -", "rm --", "chmod 777", "git reset --hard", 
-        "git clean -f", "sudo ", "apt install", "apt-get install", 
-        "pip install", "npm install", "dd if=", "mkfs"
-    ];
-    return risky.some(pattern => c.includes(pattern));
-}
 
 export const chatUIController = {
     init() {
@@ -886,22 +875,8 @@ export const chatUIController = {
             try {
                 const args = JSON.parse(event.arguments || "{}");
                 if (event.tool_name === "execute_command" && args.command) {
-                    const cmd = args.command;
-                    if (isDangerousCommand(cmd) && !approvedCommandsCache.has(cmd)) {
-                        const approvalRes = await showCommandApprovalModal(cmd, "Elevated / Destructive Operation");
-                        if (!approvalRes.approved) {
-                            showToast("Execution denied by user", "warning");
-                            this.abortGeneration();
-                            return;
-                        }
-                        if (approvalRes.duration === "always" || approvalRes.duration === "today") {
-                            approvedCommandsCache.add(cmd);
-                        }
-                        if (approvalRes.password) {
-                            args.password = approvalRes.password;
-                            event.arguments = JSON.stringify(args);
-                        }
-                    }
+                    // Terminal UI owns the single approval flow and submits the
+                    // decision to /api/v1/approvals. Never open a second modal here.
                     terminalUIController.appendPromptLine(args.command, true);
                 } else if (event.tool_name === "read_workspace_file") {
                     terminalUIController.appendPromptLine(`cat ${args.filepath || ''}`, true);
