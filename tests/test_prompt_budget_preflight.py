@@ -211,3 +211,37 @@ def test_prompt_compaction_reserves_minimum_output_tokens():
     assert removed >= 1
     assert "KNOWLEDGE GRAPH & DECISION MEMORY" not in prepared[0]["content"]
 
+def test_context_limit_errors_are_recoverable_handoffs():
+    assert AgentLoopCoordinator._is_context_limit_error(
+        "Prompt exceeds model request budget: estimated 6595 input tokens, limit 7000"
+    )
+    assert AgentLoopCoordinator._is_context_limit_error(
+        "maximum context length exceeded"
+    )
+    assert not AgentLoopCoordinator._is_context_limit_error(
+        "Invalid API key"
+    )
+
+
+def test_tool_schema_compaction_preserves_names_and_parameters():
+    tools = [{
+        "type": "function",
+        "function": {
+            "name": "execute_command",
+            "description": "A very long description " * 100,
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string", "description": "Run a command " * 100}
+                },
+                "required": ["command"],
+            },
+        },
+    }]
+    compact = AgentLoopCoordinator._compact_tool_schemas(tools)
+    function = compact[0]["function"]
+    assert function["name"] == "execute_command"
+    assert "command" in function["parameters"]["properties"]
+    assert function["parameters"]["required"] == ["command"]
+    assert len(function["description"]) < len(tools[0]["function"]["description"])
+    assert "description" not in function["parameters"]["properties"]["command"]
