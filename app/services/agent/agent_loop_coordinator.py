@@ -36,6 +36,17 @@ Use desktop_launch only to launch applications. Use execute_command for shell co
 Do not claim an action succeeded unless its tool result confirms it. Stop if Desktop Control becomes unavailable or disarmed.
 """.strip()
 
+BROWSER_TEST_SYSTEM_DIRECTIVE = """
+You are RuntimeForce's browser-based web application tester.
+Work only inside the currently connected workspace using the supplied workspace tools.
+For a request to create a test web app, create the smallest runnable app needed; do not scaffold unrelated frameworks or dependencies.
+Use execute_command to start the local development server, then browser_launch and browser_navigate to open it in isolated Chromium.
+Use browser_screenshot to inspect the rendered interface and browser_inspect to check DOM, JavaScript console errors, and page errors.
+Fix only defects confirmed by browser evidence, then capture and inspect a fresh screenshot.
+Keep the task focused. Do not load unrelated chat history, project memory, or broad project documentation.
+Never claim a file was created, a server started, a screenshot captured, or an error fixed unless the corresponding tool confirms it.
+""".strip()
+
 RUNTIMEFORCE_ATM_SYSTEM_DIRECTIVE = """
 You are the principal autonomous Software Engineering Agent in RuntimeForce AI Runtime Environment.
 You have direct, real filesystem, terminal, and (when explicitly armed) local desktop execution capabilities.
@@ -203,6 +214,26 @@ class AgentLoopCoordinator:
         except Exception:
             logger.exception("Failed to persist chat message in Graph Memory: message_id=%s", message_id)
 
+    def _persist_failed_task_message(
+        self, session_id: str, user_id: str, project_id: str, error_text: str,
+    ) -> None:
+        """Persist a failed assistant turn so the user can retry the exact task in this chat."""
+        if not self._conversation_repo or not str(error_text or "").strip():
+            return
+        try:
+            content = f"Generation failed: {str(error_text).strip()}"
+            message_id = self._conversation_repo.append_message(
+                session_id=session_id, role="assistant", content=content,
+                user_id=user_id, project_id=project_id,
+            )
+            self._persist_chat_message_memory(
+                message_id=message_id, session_id=session_id,
+                user_id=user_id, project_id=project_id,
+                role="assistant", content=content,
+            )
+        except Exception:
+            logger.exception("Failed to persist failed assistant turn: session=%s", session_id)
+
     def _persist_tool_result_memory(
         self, session_id: str, user_id: str, project_id: str,
         tool_id: str, tool_name: str, arguments: str, result: Dict[str, Any],
@@ -256,9 +287,9 @@ class AgentLoopCoordinator:
         """Return whether a prompt depends on the preceding turn to be actionable."""
         normalized = str(prompt or "").strip()
         return len(normalized) <= 180 and bool(re.search(
-            r"^(повтори(?:ть)?|попробуй(?:те)? (?:еще|ещё) раз|"
-            r"(?:еще|ещё) раз|продолжай|давай дальше|сделай снова|"
-            r"try again|retry|go ahead|continue)\b",
+            r"^(повтори(?:ть)?|предыдущ(?:ую|ая|ее|ей|ий) (?:операц\w*|задач\w*|действ\w*)|"
+            r"попробуй(?:те)? (?:еще|ещё) раз|(?:еще|ещё) раз|"
+            r"продолжай|давай дальше|сделай снова|try again|retry|go ahead|continue)\b",
             normalized, re.IGNORECASE,
         ))
 
@@ -339,7 +370,19 @@ class AgentLoopCoordinator:
         if not (workspace_task or desktop_task or strategy.upper() in ("ATM", "CODING")):
             return []
 
-        if desktop_task:
+        browser_task = not desktop_task and bool(re.search(
+            r"\b(browser|playwright|frontend|website|webpage|localhost)\b|"
+            r"(браузер|веб-прилож|сайт|страниц|интерфейс)",
+            prompt, re.IGNORECASE,
+        ))
+        if browser_task:
+            # Browser verification needs only the minimal workspace + Chromium tools.
+            names = {
+                "execute_command", "read_workspace_file", "write_workspace_file",
+                "browser_launch", "browser_navigate", "browser_screenshot",
+                "browser_inspect", "browser_close",
+            }
+        elif desktop_task:
             # Desktop execution must not inherit the much larger coding/workspace
             # catalog just because the task also contains words like "create".
             names = {"desktop_control_status", "desktop_screenshot", "desktop_windows"}
@@ -427,6 +470,8 @@ class AgentLoopCoordinator:
             optional_sections = (
                 "### KNOWLEDGE GRAPH & DECISION MEMORY:",
                 "### PROJECT CONTEXT:",
+                "### RULES OF ENGAGEMENT:",
+                "### WORKSPACE RULES:",
                 "### ATM ACTION PLAN:",
                 "### PROJECT LOCATION (limited context):",
             )
@@ -1025,7 +1070,9 @@ class AgentLoopCoordinator:
         # tool output, project rules, memory, or Architect plans into the vision model.
         trimmed_history = (
             [next((m for m in reversed(history_source) if m.get("role") == "user"), {"role": "user", "content": user_prompt})]
-            if desktop_task_requested else history_source[-6:]
+            if desktop_task_requested else
+            [{"role": "user", "content": task_intent_prompt}]
+            if browser_vision_task_requested else history_source[-6:]
         )
 
         if desktop_task_requested:
@@ -1035,6 +1082,10 @@ class AgentLoopCoordinator:
                 project_locator = str(proj_context).strip()[:2000]
                 if project_locator:
                     system_prompt_blocks.append(f"### PROJECT LOCATION (limited context):\\n{project_locator}")
+        elif browser_vision_task_requested:
+            system_prompt_blocks = [BROWSER_TEST_SYSTEM_DIRECTIVE]
+            if proj_rules:
+                system_prompt_blocks.append("### WORKSPACE RULES:\\n" + str(proj_rules).strip()[:1200])
         else:
             system_prompt_blocks = [RUNTIMEFORCE_ATM_SYSTEM_DIRECTIVE.strip()]
             if proj_context:
@@ -1124,6 +1175,28 @@ class AgentLoopCoordinator:
                     agent_messages, model_id, provider, model_tools
                 )
                 output_budget = self._output_budget_for_request(model_id, request_tokens, request_limit)
+                if request_tokens > request_limit and browser_vision_task_requested and model_tools:
+                    essential_browser_tools = {
+                        "execute_command", "write_workspace_file", "browser_launch",
+                        "browser_navigate", "browser_screenshot", "browser_inspect",
+                    }
+                    compact_tools = [
+                        tool for tool in model_tools
+                        if str((tool.get("function") or {}).get("name") or "") in essential_browser_tools
+                    ]
+                    if compact_tools and len(compact_tools) < len(model_tools):
+                        model_tools = compact_tools
+                        request_messages, request_tokens, request_limit, compacted_again = self._prepare_messages_for_model(
+                            agent_messages, model_id, provider, model_tools
+                        )
+                        removed_history += compacted_again + 1
+                        output_budget = self._output_budget_for_request(model_id, request_tokens, request_limit)
+                        yield {
+                            "status": "phase",
+                            "label": f"Reducing browser tool context for {model_id}",
+                            "role": "Router",
+                            "detail": "Retrying request with only essential Chromium and workspace tools",
+                        }
                 if request_tokens > request_limit or output_budget < 512:
                     error_details = (
                         f"Prompt exceeds model request budget: estimated {request_tokens} input tokens, "
@@ -1167,6 +1240,11 @@ class AgentLoopCoordinator:
                 }
                 if self._conversation_repo:
                     self._conversation_repo.append_trace(session_id, "TRY", f"Attempting: {model_id}")
+                yield {
+                    "status": "reasoning",
+                    "reasoning": "Анализирую задачу и подбираю необходимые действия...",
+                    "role": current_step_role,
+                }
 
                 has_chunk_error, error_details = False, ""
                 error_code = ""
@@ -1223,6 +1301,10 @@ class AgentLoopCoordinator:
                 if partial_output_failure:
                     err_msg = "The selected model failed after response output began. Automatic fallback was stopped to avoid mixing answers."
                     logger.warning("[AgentCoordinator] %s (%s)", err_msg, model_id)
+                    self._persist_failed_task_message(
+                        session_id=session_id, user_id=user_id, project_id=project_id,
+                        error_text=err_msg,
+                    )
                     yield {"status": "error", "error_code": "PARTIAL_RESPONSE_FAILURE", "error": err_msg}
                     yield {"status": "done"}
                     return
@@ -1293,6 +1375,10 @@ class AgentLoopCoordinator:
                 )
                 if self._conversation_repo:
                     self._conversation_repo.append_trace(session_id, "ERROR", err_msg)
+                    self._persist_failed_task_message(
+                        session_id=session_id, user_id=user_id, project_id=project_id,
+                        error_text=err_msg,
+                    )
                 yield {"status": "error", "error": err_msg}
                 yield {"status": "done"}
                 return
