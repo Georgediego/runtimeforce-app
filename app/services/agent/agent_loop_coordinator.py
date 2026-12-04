@@ -296,7 +296,7 @@ class AgentLoopCoordinator:
     def _is_resume_followup_request(prompt: str) -> bool:
         """Only explicit retry/continue language may resume execution; reports stay read-only."""
         return bool(re.match(
-            r"^(повтори|попробуй(?:те)? (?:еще|ещё) раз|(?:еще|ещё) раз|продолжай|давай дальше|сделай снова|try again|retry|go ahead|continue)\\b",
+            r"^(повтори|попробуй(?:те)? (?:еще|ещё) раз|(?:еще|ещё) раз|продолжай|давай дальше|сделай снова|try again|retry|go ahead|continue)\b",
             str(prompt or "").strip(), re.IGNORECASE,
         ))
 
