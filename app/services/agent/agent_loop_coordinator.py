@@ -37,10 +37,10 @@ Do not claim an action succeeded unless its tool result confirms it. Stop if Des
 """.strip()
 
 BROWSER_TEST_SYSTEM_DIRECTIVE = """
-Create a minimal test web app in the connected workspace. Start it with execute_command.
-Open it using browser_launch/browser_navigate. Capture browser_screenshot and use browser_inspect
-to check the rendered UI, JavaScript console errors and page errors. Fix only confirmed defects,
-then capture a final screenshot. Report only tool-verified results.
+Create a minimal web app in the connected workspace; write files and start its server.
+Launch Chromium directly at the local URL with browser_launch. Screenshot and inspect the UI,
+JavaScript console and page errors. Fix confirmed defects, then take a final screenshot.
+Report only verified results.
 """.strip()
 
 RUNTIMEFORCE_ATM_SYSTEM_DIRECTIVE = """
@@ -1171,27 +1171,55 @@ class AgentLoopCoordinator:
                 )
                 output_budget = self._output_budget_for_request(model_id, request_tokens, request_limit)
                 if request_tokens > request_limit and browser_vision_task_requested and model_tools:
+                    # Last-resort browser request: remove redundant navigation tool,
+                    # verbose schema descriptions and optional system wording.
                     essential_browser_tools = {
                         "execute_command", "write_workspace_file", "browser_launch",
-                        "browser_navigate", "browser_screenshot", "browser_inspect",
-                        "browser_close",
+                        "browser_screenshot", "browser_inspect", "browser_close",
                     }
-                    compact_tools = [
-                        tool for tool in model_tools
-                        if str((tool.get("function") or {}).get("name") or "") in essential_browser_tools
-                    ]
-                    if compact_tools and len(compact_tools) < len(model_tools):
+                    compact_tools = []
+                    compact_descriptions = {
+                        "execute_command": "Run a shell command in the workspace.",
+                        "write_workspace_file": "Write a file in the workspace.",
+                        "browser_launch": "Launch isolated Chromium, optionally at a URL.",
+                        "browser_screenshot": "Capture the current Chromium page.",
+                        "browser_inspect": "Inspect page UI and JavaScript errors.",
+                        "browser_close": "Close the Chromium session.",
+                    }
+                    for tool in model_tools:
+                        function = (tool.get("function") or {})
+                        name = str(function.get("name") or "")
+                        if name not in essential_browser_tools:
+                            continue
+                        compact_tool = json.loads(json.dumps(tool))
+                        compact_function = compact_tool["function"]
+                        compact_function["description"] = compact_descriptions[name]
+                        parameters = compact_function.get("parameters") or {}
+                        for prop in (parameters.get("properties") or {}).values():
+                            if isinstance(prop, dict):
+                                prop.pop("description", None)
+                        compact_tools.append(compact_tool)
+
+                    if compact_tools:
                         model_tools = compact_tools
                         request_messages, request_tokens, request_limit, compacted_again = self._prepare_messages_for_model(
                             agent_messages, model_id, provider, model_tools
                         )
+                        if request_messages and request_tokens > request_limit - 512:
+                            request_messages[0]["content"] = (
+                                "Create a minimal web app in the workspace. Start its server, "
+                                "open its URL in Chromium, inspect the UI and JavaScript errors, "
+                                "fix confirmed defects, and capture a final screenshot. "
+                                "Use only the provided workspace and browser tools."
+                            )
+                            request_tokens = self._estimate_request_tokens(request_messages, model_tools)
                         removed_history += compacted_again + 1
                         output_budget = self._output_budget_for_request(model_id, request_tokens, request_limit)
                         yield {
                             "status": "phase",
-                            "label": f"Reducing browser tool context for {model_id}",
+                            "label": f"Using minimal Chromium request for {model_id}",
                             "role": "Router",
-                            "detail": "Retrying request with only essential Chromium and workspace tools",
+                            "detail": "Removed redundant tool schema and optional prompt text while preserving the task",
                         }
                 if request_tokens > request_limit or output_budget < 512:
                     error_details = (
