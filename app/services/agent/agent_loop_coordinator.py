@@ -1236,6 +1236,20 @@ class AgentLoopCoordinator:
         executed_command_signatures: set[str] = set()
         completed_browser_tools: set[str] = set()
         total_tool_executions = 0
+        if resume_followup_requested and self._conversation_repo:
+            try:
+                for entry in self._conversation_repo.get_session_terminal(session_id)[-20:]:
+                    if str(entry.get("entry_type") or "") != "input":
+                        continue
+                    previous_command = str(entry.get("content") or "").strip()
+                    if previous_command.startswith("$ "):
+                        previous_command = previous_command[2:].strip()
+                    if previous_command:
+                        executed_command_signatures.add(
+                            hashlib.sha256(previous_command.encode("utf-8")).hexdigest()
+                        )
+            except Exception as exc:
+                logger.debug("Previous command checkpoint unavailable: %s", exc)
         active_specialist_index = 0
         cooldown_providers = set()
         provider_failures = {}
