@@ -80,13 +80,9 @@ Respond in structured JSON format when creating plans."""
             f"[ArchitectAgent] Generating action plan for project {project_id}, plan={user_plan}"
         )
 
-        # ATM planning must stay inside the user's explicitly enabled model pool.
-        selected_pool = list(enabled_models or [])
-        model_id = (
-            override_model if override_model and override_model in selected_pool
-            else selected_pool[0] if selected_pool
-            else "none"
-        )
+        # This service contributes a deterministic checklist; all model reasoning
+        # and execution are handled by the main agent's strictly filtered pool.
+        model_id = "deterministic-checklist"
 
         # Build context for architectural decision
         context = await self._context_builder.build_optimal_context(
@@ -100,9 +96,9 @@ Respond in structured JSON format when creating plans."""
         # task reasoning and implementation using only the enabled model pool.
         if not user_plan:
             user_plan = (
-                "1. Inspect the connected workspace and relevant existing files.\\n"
-                "2. Implement the requested change with the smallest safe scope.\\n"
-                "3. Run focused tests and inspect every failure.\\n"
+                "1. Inspect the connected workspace and relevant existing files.\n"
+                "2. Implement the requested change with the smallest safe scope.\n"
+                "3. Run focused tests and inspect every failure.\n"
                 "4. Verify the final behavior and report only confirmed results."
             )
 

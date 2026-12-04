@@ -925,9 +925,8 @@ class AgentLoopCoordinator:
         if strategy_upper in ("CODING", "ATM") and not browser_vision_task_requested and self._architect_agent and architect_has_entitled_models:
             yield {
                 "status": "phase",
-                "label": "ATM Planning: Architect analyzing...",
+                "label": "ATM Planning: Preparing execution checklist...",
                 "role": "Architect",
-                "model": atm_architect_model or "auto"
             }
             arch_res = await self._architect_agent.consult(
                 user_prompt=user_prompt, project_id=project_id,
@@ -1104,9 +1103,9 @@ class AgentLoopCoordinator:
         )
         if workspace_root:
             system_prompt_blocks.append(
-                "### CONNECTED WORKSPACE ROOT:\\n"
+                "### CONNECTED WORKSPACE ROOT:\n"
                 + str(workspace_root)
-                + "\\nUse this exact project root. Use relative paths or '.' for cwd; do not assume a '/workspace' mount."
+                + "\nUse this exact project root. Use relative paths or '.' for cwd; do not assume a '/workspace' mount."
             )
 
         if desktop_preflight is not None:

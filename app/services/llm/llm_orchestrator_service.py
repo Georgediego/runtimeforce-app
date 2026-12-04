@@ -346,7 +346,11 @@ class LLMOrchestratorService:
                     choice = chunk.choices[0]
 
                     if hasattr(choice, "delta") and choice.delta:
-                        reasoning_content = getattr(choice.delta, "reasoning_content", None) or getattr(choice.delta, "thinking", None)
+                        reasoning_content = (
+                            getattr(choice.delta, "reasoning_content", None)
+                            or getattr(choice.delta, "thinking", None)
+                            or getattr(choice.delta, "reasoning", None)
+                        )
                         if reasoning_content and not reasoning_status_sent:
                             reasoning_status_sent = True
                             # Emit activity only; never expose private chain-of-thought content.
