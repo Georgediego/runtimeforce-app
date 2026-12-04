@@ -67,7 +67,7 @@ def test_browser_test_request_uses_compact_tool_catalog():
     )
     selected_names = {item["function"]["name"] for item in selected}
     assert selected_names == {
-        "execute_command", "read_workspace_file", "write_workspace_file",
+        "execute_command", "write_workspace_file",
         "browser_launch", "browser_navigate", "browser_screenshot",
         "browser_inspect", "browser_close",
     }
