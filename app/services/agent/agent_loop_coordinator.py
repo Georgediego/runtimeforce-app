@@ -1177,7 +1177,7 @@ class AgentLoopCoordinator:
             [next((m for m in reversed(history_source) if m.get("role") == "user"), {"role": "user", "content": user_prompt})]
             if desktop_task_requested else
             [{"role": "user", "content": task_intent_prompt}]
-            if browser_vision_task_requested else history_source[-6:]
+            if browser_vision_task_requested or read_only_followup_requested else history_source[-6:]
         )
 
         if desktop_task_requested:
