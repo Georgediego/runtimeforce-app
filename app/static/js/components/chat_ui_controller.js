@@ -854,10 +854,12 @@ export const chatUIController = {
             if (assistantDiv) this.renderAssistantBubble(assistantDiv, fullResponseText, fullReasoningText);
             this.setOrchestratorProgress(40);
         } else if (event.status === "reasoning" && event.reasoning) {
-            currentPhaseLabel = "Model is processing the request...";
+            currentPhaseLabel = event.reasoning;
+            if (event.role) currentAgentRole = event.role;
+            this.updateActiveRoleUI();
             if (!traceMilestones.has("think")) {
                 traceMilestones.add("think");
-                this.appendTrace("THINK", "Model reasoning started");
+                this.appendTrace("THINK", event.reasoning);
             }
             if (assistantDiv) {
                 this.renderAssistantBubble(assistantDiv, fullResponseText, fullReasoningText);
