@@ -111,3 +111,13 @@ def test_failed_task_is_saved_as_assistant_turn_for_retry():
     assert len(repo.saved) == 1
     assert repo.saved[0]["role"] == "assistant"
     assert "Prompt exceeds model request budget" in repo.saved[0]["content"]
+
+def test_browser_task_requires_all_verified_steps_before_completion():
+    required = AgentLoopCoordinator._browser_task_missing_steps(set())
+    assert len(required) == 5
+    completed = {
+        "write_workspace_file", "execute_command", "browser_launch",
+        "browser_screenshot", "browser_inspect",
+    }
+    assert AgentLoopCoordinator._browser_task_missing_steps(completed) == []
+
