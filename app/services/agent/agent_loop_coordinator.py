@@ -293,6 +293,18 @@ class AgentLoopCoordinator:
         ))
 
     @staticmethod
+    def _browser_task_missing_steps(completed_tools: set[str]) -> List[str]:
+        """Required evidence for a browser test task; tool names are verified on success."""
+        requirements = {
+            "write_workspace_file": "создание файлов приложения",
+            "execute_command": "запуск локального сервера",
+            "browser_launch": "открытие Chromium",
+            "browser_screenshot": "финальный скриншот",
+            "browser_inspect": "проверка интерфейса и ошибок JavaScript",
+        }
+        return [label for name, label in requirements.items() if name not in completed_tools]
+
+    @staticmethod
     def _has_current_session_context(history: List[Dict[str, Any]]) -> bool:
         """A follow-up is valid only when this chat has both sides of a prior turn."""
         has_user = any(item.get("role") == "user" and str(item.get("content") or "").strip() for item in history)
@@ -1199,6 +1211,7 @@ class AgentLoopCoordinator:
         final_text = ""
         tool_execution_counts: Dict[str, int] = {}
         executed_command_signatures: set[str] = set()
+        completed_browser_tools: set[str] = set()
         total_tool_executions = 0
         active_specialist_index = 0
         cooldown_providers = set()
@@ -1575,6 +1588,29 @@ class AgentLoopCoordinator:
                     continue
 
             if not tool_calls:
+                if browser_vision_task_requested:
+                    missing_steps = self._browser_task_missing_steps(completed_browser_tools)
+                    if missing_steps:
+                        if iteration < MAX_AGENT_ITERATIONS - 1:
+                            agent_messages.append({"role": "assistant", "content": iteration_text})
+                            agent_messages.append({
+                                "role": "user",
+                                "content": (
+                                    "Задача ещё не завершена. Выполни недостающие подтверждённые шаги: "
+                                    + ", ".join(missing_steps)
+                                    + ". Не повторяй уже успешно выполненные действия. "
+                                    "После проверки интерфейса и JavaScript-ошибок сделай финальный скриншот."
+                                ),
+                            })
+                            continue
+                        error_text = "Браузерная задача не завершена. Не подтверждены шаги: " + ", ".join(missing_steps)
+                        self._persist_failed_task_message(
+                            session_id=session_id, user_id=user_id, project_id=project_id,
+                            error_text=error_text,
+                        )
+                        yield {"status": "error", "error_code": "BROWSER_TASK_INCOMPLETE", "error": error_text}
+                        yield {"status": "done"}
+                        return
                 break
 
             tool_loop_err = loop_detector.check_tool_loop(tool_calls)
@@ -1767,6 +1803,8 @@ class AgentLoopCoordinator:
                 succeeded = result.get("success") is True or (
                     "success" not in result and result.get("exit_code", 0) == 0 and not result.get("error")
                 )
+                if succeeded and browser_vision_task_requested:
+                    completed_browser_tools.add(tool_name)
                 if self._conversation_repo:
                     trace_status = "DONE" if succeeded else "ERROR"
                     trace_message = (
