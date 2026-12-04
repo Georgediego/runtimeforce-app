@@ -671,6 +671,11 @@ class AgentLoopCoordinator:
             except Exception as exc:
                 logger.debug("[AgentCoordinator] Follow-up intent history unavailable: %s", exc)
         is_short_followup = self._is_short_followup_request(user_prompt)
+        resume_followup_requested = bool(re.match(
+            r"^(повтори|попробуй(?:те)? (?:еще|ещё) раз|(?:еще|ещё) раз|продолжай|давай дальше|сделай снова|try again|retry|go ahead|continue)\\b",
+            str(user_prompt or "").strip(), re.IGNORECASE,
+        ))
+        read_only_followup_requested = is_short_followup and not resume_followup_requested
         task_intent_prompt = user_prompt
         if is_short_followup and not self._has_current_session_context(recent_history):
             clarification = (
@@ -702,7 +707,13 @@ class AgentLoopCoordinator:
             return
         if is_short_followup and recent_history:
             previous_user = next(
-                (str(item.get("content") or "") for item in reversed(recent_history) if item.get("role") == "user"),
+                (
+                    str(item.get("content") or "")
+                    for item in reversed(recent_history)
+                    if item.get("role") == "user"
+                    and str(item.get("content") or "").strip()
+                    and not self._is_short_followup_request(str(item.get("content") or ""))
+                ),
                 "",
             )
             previous_assistant = next(
@@ -710,12 +721,19 @@ class AgentLoopCoordinator:
                 "",
             )
             if previous_user:
+                followup_mode = (
+                    "READ-ONLY REPORT: summarize the previous task and verified evidence only. "
+                    "Do not rerun tools or restart the task."
+                    if read_only_followup_requested else
+                    "RESUME: continue the previous task from its latest verified checkpoint. "
+                    "Do not repeat completed work."
+                )
                 task_intent_prompt = (
-                    "FOLLOW-UP TO THE PREVIOUS TASK. Continue or report on that task; "
-                    "do not treat this as a new unrelated request. Answer in Russian.\n"
-                    f"Previous user request:\n{previous_user[-3000:]}\n"
-                    f"Previous assistant response:\n{previous_assistant[-1800:]}\n"
-                    f"Current follow-up:\n{user_prompt}"
+                    "FOLLOW-UP TO THE PREVIOUS TASK. " + followup_mode
+                    + " Answer in Russian.\\n"
+                    + f"Previous user request:\\n{previous_user[-3000:]}\\n"
+                    + f"Previous assistant response:\\n{previous_assistant[-1800:]}\\n"
+                    + f"Current follow-up:\\n{user_prompt}"
                 )
                 if self._conversation_repo:
                     checkpoint_parts = []
@@ -739,13 +757,13 @@ class AgentLoopCoordinator:
                             + "\n".join(checkpoint_parts)[-5000:]
                             + "\nUse this evidence. Do not claim unverified completion."
                         )
-        workspace_task_requested = bool(re.search(
+        workspace_task_requested = (not read_only_followup_requested) and bool(re.search(
             r"\b(scan|inspect|read|open|search|find|edit|modify|write|run|execute|test|check|debug|build|deploy|browser|playwright|frontend|website|webpage|localhost|браузер|веб-прилож|сайт|интерфейс)\b|"
             r"(проскан|проверь|провер|прочитай|открой|найди|ищи|измени|исправ|создай|запусти|выполни|команд(у|ы|ой|ами)?|собери|протестир|отлад|рабоч(ем|ее) пространств|workspace)",
             task_intent_prompt,
             re.IGNORECASE,
         ))
-        browser_vision_task_requested = bool(re.search(
+        browser_vision_task_requested = (not read_only_followup_requested) and bool(re.search(
             r"\b(browser|playwright|frontend|website|webpage|localhost)\b|"
             r"(браузер|веб-прилож|сайт|страниц|интерфейс)",
             task_intent_prompt,
