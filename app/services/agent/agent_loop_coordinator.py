@@ -37,14 +37,10 @@ Do not claim an action succeeded unless its tool result confirms it. Stop if Des
 """.strip()
 
 BROWSER_TEST_SYSTEM_DIRECTIVE = """
-You are RuntimeForce's browser-based web application tester.
-Work only inside the currently connected workspace using the supplied workspace tools.
-For a request to create a test web app, create the smallest runnable app needed; do not scaffold unrelated frameworks or dependencies.
-Use execute_command to start the local development server, then browser_launch and browser_navigate to open it in isolated Chromium.
-Use browser_screenshot to inspect the rendered interface and browser_inspect to check DOM, JavaScript console errors, and page errors.
-Fix only defects confirmed by browser evidence, then capture and inspect a fresh screenshot.
-Keep the task focused. Do not load unrelated chat history, project memory, or broad project documentation.
-Never claim a file was created, a server started, a screenshot captured, or an error fixed unless the corresponding tool confirms it.
+Create a minimal test web app in the connected workspace. Start it with execute_command.
+Open it using browser_launch/browser_navigate. Capture browser_screenshot and use browser_inspect
+to check the rendered UI, JavaScript console errors and page errors. Fix only confirmed defects,
+then capture a final screenshot. Report only tool-verified results.
 """.strip()
 
 RUNTIMEFORCE_ATM_SYSTEM_DIRECTIVE = """
@@ -378,7 +374,7 @@ class AgentLoopCoordinator:
         if browser_task:
             # Browser verification needs only the minimal workspace + Chromium tools.
             names = {
-                "execute_command", "read_workspace_file", "write_workspace_file",
+                "execute_command", "write_workspace_file",
                 "browser_launch", "browser_navigate", "browser_screenshot",
                 "browser_inspect", "browser_close",
             }
@@ -1083,9 +1079,8 @@ class AgentLoopCoordinator:
                 if project_locator:
                     system_prompt_blocks.append(f"### PROJECT LOCATION (limited context):\\n{project_locator}")
         elif browser_vision_task_requested:
+            # Keep browser requests independent from potentially large project rules.
             system_prompt_blocks = [BROWSER_TEST_SYSTEM_DIRECTIVE]
-            if proj_rules:
-                system_prompt_blocks.append("### WORKSPACE RULES:\\n" + str(proj_rules).strip()[:1200])
         else:
             system_prompt_blocks = [RUNTIMEFORCE_ATM_SYSTEM_DIRECTIVE.strip()]
             if proj_context:
