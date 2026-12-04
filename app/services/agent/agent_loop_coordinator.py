@@ -332,6 +332,34 @@ class AgentLoopCoordinator:
             return 0, 0
         return min(values), max(values)
 
+    @staticmethod
+    def _is_context_limit_error(error_text: Any) -> bool:
+        text = str(error_text or "").lower()
+        markers = (
+            "context length", "context_length_exceeded", "maximum context",
+            "max context", "prompt is too long", "input is too long",
+            "request too large", "prompt too large", "token limit",
+            "exceeds the model", "too many tokens", "context window",
+        )
+        return any(marker in text for marker in markers)
+
+    @staticmethod
+    def _compact_tool_schemas(tools: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+        """Remove explanatory schema prose while preserving every callable name and parameter."""
+        compact = json.loads(json.dumps(tools or []))
+        for tool in compact:
+            function = tool.get("function") or {}
+            name = str(function.get("name") or "tool")
+            function["description"] = f"Call {name} with the required arguments."
+            parameters = function.get("parameters") or {}
+            for prop in (parameters.get("properties") or {}).values():
+                if isinstance(prop, dict):
+                    prop.pop("description", None)
+            for definition in (parameters.get("$defs") or {}).values():
+                if isinstance(definition, dict):
+                    definition.pop("description", None)
+        return compact
+
     def _request_limit_for_model(self, model_id: str, provider: str) -> int:
         metadata = self._llm_router.registry.get_model(model_id) if self._llm_router else None
         context_window = int(getattr(metadata, "context_window", 0) or 0)
@@ -1181,6 +1209,19 @@ class AgentLoopCoordinator:
                 request_messages, request_tokens, request_limit, removed_history = self._prepare_messages_for_model(
                     agent_messages, model_id, provider, model_tools
                 )
+                # First recovery tier: compact tool descriptions without changing
+                # tool names, argument schemas, task text, or execution state.
+                if request_tokens > request_limit - 512 and model_tools:
+                    compact_tools = self._compact_tool_schemas(model_tools)
+                    compact_messages, compact_tokens, compact_limit, compact_removed = self._prepare_messages_for_model(
+                        agent_messages, model_id, provider, compact_tools
+                    )
+                    if compact_tokens < request_tokens:
+                        model_tools = compact_tools
+                        request_messages, request_tokens, request_limit = (
+                            compact_messages, compact_tokens, compact_limit
+                        )
+                        removed_history += compact_removed + 1
                 output_budget = self._output_budget_for_request(model_id, request_tokens, request_limit)
                 if request_tokens > request_limit and browser_vision_task_requested and model_tools:
                     # Last-resort browser request: remove redundant navigation tool,
@@ -1329,10 +1370,47 @@ class AgentLoopCoordinator:
                             "[AgentCoordinator] MODEL ERROR session=%s model=%s provider=%s code=%s error=%s",
                             session_id, model_id, provider, chunk.get("error_code", "unknown"), str(error_details)[:500]
                         )
-                        partial_output_failure = bool(iteration_text or tool_calls)
+                                context_limit_error = self._is_context_limit_error(error_details)
+                        partial_output_failure = bool(iteration_text or tool_calls) and not context_limit_error
                         if chunk.get("error_code") in ("STREAM_DROPPED", "TIMEOUT", "LOCAL_TIMEOUT", "LOCAL_UNREACHABLE"):
                             is_stream_dropped = True
                         break
+
+                if has_chunk_error and self._is_context_limit_error(error_details):
+                    # A context-limit rejection is a recoverable model-capacity
+                    # failure. Preserve any partial text as an explicit handoff
+                    # checkpoint and continue with the next enabled candidate.
+                    if tool_calls:
+                        iteration_success = True
+                        break
+                    if iteration_text.strip():
+                        agent_messages.append({
+                            "role": "assistant",
+                            "content": iteration_text,
+                        })
+                        agent_messages.append({
+                            "role": "system",
+                            "content": (
+                                "MODEL HANDOFF CHECKPOINT: The previous model stopped because its context "
+                                "limit was reached. Continue the same active task from the last complete "
+                                "point in the preceding assistant message. Do not repeat completed work. "
+                                "Use existing tool results and verify the current workspace state before "
+                                "repeating any action."
+                            ),
+                        })
+                    if self._conversation_repo:
+                        self._conversation_repo.append_trace(
+                            session_id, "HANDOFF",
+                            f"{model_id}: context limit reached; continuing with the next enabled model",
+                        )
+                    logger.info(
+                        "[AgentCoordinator] CONTEXT HANDOFF session=%s from=%s partial_chars=%s",
+                        session_id, model_id, len(iteration_text),
+                    )
+                    iteration_text = ""
+                    final_text = ""
+                    active_specialist_index += 1
+                    continue
 
                 if partial_output_failure:
                     err_msg = "The selected model failed after response output began. Automatic fallback was stopped to avoid mixing answers."
