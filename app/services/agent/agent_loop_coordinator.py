@@ -672,7 +672,7 @@ class AgentLoopCoordinator:
                 logger.debug("[AgentCoordinator] Follow-up intent history unavailable: %s", exc)
         is_short_followup = self._is_short_followup_request(user_prompt)
         resume_followup_requested = bool(re.match(
-            r"^(повтори|попробуй(?:те)? (?:еще|ещё) раз|(?:еще|ещё) раз|продолжай|давай дальше|сделай снова|try again|retry|go ahead|continue)\\b",
+            r"^(повтори|попробуй(?:те)? (?:еще|ещё) раз|(?:еще|ещё) раз|продолжай|давай дальше|сделай снова|try again|retry|go ahead|continue)\b",
             str(user_prompt or "").strip(), re.IGNORECASE,
         ))
         read_only_followup_requested = is_short_followup and not resume_followup_requested
@@ -730,10 +730,10 @@ class AgentLoopCoordinator:
                 )
                 task_intent_prompt = (
                     "FOLLOW-UP TO THE PREVIOUS TASK. " + followup_mode
-                    + " Answer in Russian.\\n"
-                    + f"Previous user request:\\n{previous_user[-3000:]}\\n"
-                    + f"Previous assistant response:\\n{previous_assistant[-1800:]}\\n"
-                    + f"Current follow-up:\\n{user_prompt}"
+                    + " Answer in Russian.\n"
+                    + f"Previous user request:\n{previous_user[-3000:]}\n"
+                    + f"Previous assistant response:\n{previous_assistant[-1800:]}\n"
+                    + f"Current follow-up:\n{user_prompt}"
                 )
                 if self._conversation_repo:
                     checkpoint_parts = []
@@ -776,10 +776,10 @@ class AgentLoopCoordinator:
             r"(экран|скриншот|мыш|клавиат|нажми|клик|графическ(ий|ого) интерфейс|окно приложен|приложен|рабочий стол|компьютер|видео|ролик|запис(ь|ать|и)|скринкаст|демонстрац|демо|инструкц|обучающ(ее|ий) видео|записать экран|запись экрана)",
             task_intent_prompt,
             re.IGNORECASE,
-        )) and not browser_vision_task_requested
+        )) and not browser_vision_task_requested and not read_only_followup_requested
 
         loop_detector = AgentLoopDetector(max_empty_responses=2, max_repeated_tools=3, max_iterations=25)
-        allowed_tools = self._select_tools_for_request(
+        allowed_tools = [] if read_only_followup_requested else self._select_tools_for_request(
             AGENT_TOOLS_MANIFEST, task_intent_prompt, strategy_upper,
             workspace_task_requested, desktop_task_requested,
         )
