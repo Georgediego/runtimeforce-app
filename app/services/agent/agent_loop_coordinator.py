@@ -37,10 +37,12 @@ Do not claim an action succeeded unless its tool result confirms it. Stop if Des
 """.strip()
 
 BROWSER_TEST_SYSTEM_DIRECTIVE = """
-Create a minimal web app in the connected workspace; write files and start its server.
-Launch Chromium directly at the local URL with browser_launch. Screenshot and inspect the UI,
-JavaScript console and page errors. Fix confirmed defects, then take a final screenshot.
-Report only verified results.
+Create a minimal web app in the connected workspace and write its files.
+Start the server in the background; never run a foreground dev server or long sleep/poll command.
+Verify the local URL responds before opening Chromium.
+Use only a valid http:// or https:// URL with browser_launch (for example http://127.0.0.1:PORT).
+Inspect the rendered UI and JavaScript/page errors, fix confirmed defects, then take a final screenshot.
+Do not repeat failed commands. Report only verified results in Russian.
 """.strip()
 
 RUNTIMEFORCE_ATM_SYSTEM_DIRECTIVE = """
