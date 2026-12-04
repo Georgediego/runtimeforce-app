@@ -36,7 +36,7 @@ class LLMRouterService:
         """Conservative model-family prior; observed telemetry can refine it later."""
         model_id = f"{model.id} {model.name}".lower()
         ranked_families = (
-            (100, ("gemini-3", "gemini-2.5-pro", "gpt-oss-120b", "gpt-4.1", "o3", "o1", "claude-3.7", "claude-3-7", "claude-sonnet-4", "claude-sonnet-4", "deepseek-r1", "deepseek-reasoner", "qwen3-235b", "grok-3")),
+            (100, ("gemini-3", "gemini-2.5-pro", "gpt-oss-120b", "gpt-4.1", "o3", "o1", "claude-3.7", "claude-3-7", "claude-sonnet-4", "deepseek-r1", "deepseek-reasoner", "qwen3-235b", "grok-3")),
             (92, ("llama-3.3-70b", "llama3.3-70b", "qwen2.5-72b", "qwen-2.5-72b", "qwen3-", "gemini-2.5-flash", "gpt-4o", "claude-3.5-sonnet", "claude-3-5-sonnet", "mistral-large", "command-r-plus")),
             (82, ("qwen-2.5-coder-32b", "qwen2.5-coder-32b", "qwen2.5-32b", "deepseek-v3", "gpt-4o-mini", "claude-3.5-haiku")),
             (68, ("70b", "72b", "120b", "235b", "32b", "27b", "24b")),
@@ -171,7 +171,7 @@ class LLMRouterService:
             r"рассуж|логик|математ|архитектур|сложн|отлад|проанализ",
             prompt_lower,
         ))
-        needs_code = strategy_clean == "coding" or bool(re.search(
+        needs_code = strategy_clean in ("coding", "atm") or bool(re.search(
             r"code|coding|program|repository|repo|file|build|test|debug|deploy|"
             r"код|программ|репозитор|файл|создай|исправ|собери|протестир|отлад|разработ",
             prompt_lower,
@@ -181,7 +181,7 @@ class LLMRouterService:
             prompt_lower,
         ))
 
-        if strategy_clean == "coding":
+        if strategy_clean in ("coding", "atm"):
             candidates.sort(key=lambda m: (
                 0 if "code" in (m.capabilities or []) else 1,
                 -self.model_quality_score(m),
