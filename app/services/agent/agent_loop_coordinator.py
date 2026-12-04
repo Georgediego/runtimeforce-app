@@ -293,6 +293,14 @@ class AgentLoopCoordinator:
         ))
 
     @staticmethod
+    def _is_resume_followup_request(prompt: str) -> bool:
+        """Only explicit retry/continue language may resume execution; reports stay read-only."""
+        return bool(re.match(
+            r"^(повтори|попробуй(?:те)? (?:еще|ещё) раз|(?:еще|ещё) раз|продолжай|давай дальше|сделай снова|try again|retry|go ahead|continue)\\b",
+            str(prompt or "").strip(), re.IGNORECASE,
+        ))
+
+    @staticmethod
     def _browser_task_missing_steps(completed_tools: set[str]) -> List[str]:
         """Required evidence for a browser test task; tool names are verified on success."""
         requirements = {
@@ -671,10 +679,7 @@ class AgentLoopCoordinator:
             except Exception as exc:
                 logger.debug("[AgentCoordinator] Follow-up intent history unavailable: %s", exc)
         is_short_followup = self._is_short_followup_request(user_prompt)
-        resume_followup_requested = bool(re.match(
-            r"^(повтори|попробуй(?:те)? (?:еще|ещё) раз|(?:еще|ещё) раз|продолжай|давай дальше|сделай снова|try again|retry|go ahead|continue)\b",
-            str(user_prompt or "").strip(), re.IGNORECASE,
-        ))
+        resume_followup_requested = self._is_resume_followup_request(user_prompt)
         read_only_followup_requested = is_short_followup and not resume_followup_requested
         task_intent_prompt = user_prompt
         if is_short_followup and not self._has_current_session_context(recent_history):
