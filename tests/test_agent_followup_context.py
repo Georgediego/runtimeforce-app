@@ -37,3 +37,62 @@ def test_context_from_another_session_cannot_be_substituted():
     assert AgentLoopCoordinator._is_short_followup_request("повтори еще раз")
     assert not AgentLoopCoordinator._has_current_session_context(current_session_history)
     assert AgentLoopCoordinator._has_current_session_context(previous_chat_history)
+
+
+
+def test_previous_operation_phrase_is_detected_as_followup():
+    assert AgentLoopCoordinator._is_short_followup_request("Предыдущую операцию")
+    assert AgentLoopCoordinator._is_short_followup_request("Повтори предыдущую операцию")
+
+
+def test_browser_test_request_uses_compact_tool_catalog():
+    names = [
+        "execute_command", "read_workspace_file", "write_workspace_file",
+        "scan_workspace", "search_grep", "apply_code_patch",
+        "browser_launch", "browser_navigate", "browser_screenshot",
+        "browser_inspect", "browser_click", "browser_fill", "browser_type",
+        "browser_press", "browser_scroll", "browser_close",
+        "git_status", "desktop_screenshot",
+    ]
+    manifest = [
+        {"type": "function", "function": {"name": name}}
+        for name in names
+    ]
+    selected = AgentLoopCoordinator._select_tools_for_request(
+        manifest,
+        "Создай тестовое веб-приложение, открой в Chromium, сделай скриншот и проверь ошибки JavaScript",
+        "AUTO",
+        workspace_task=True,
+        desktop_task=False,
+    )
+    selected_names = {item["function"]["name"] for item in selected}
+    assert selected_names == {
+        "execute_command", "read_workspace_file", "write_workspace_file",
+        "browser_launch", "browser_navigate", "browser_screenshot",
+        "browser_inspect", "browser_close",
+    }
+
+
+def test_failed_task_is_saved_as_assistant_turn_for_retry():
+    class FakeConversationRepo:
+        def __init__(self):
+            self.saved = []
+
+        def append_message(self, **kwargs):
+            self.saved.append(kwargs)
+            return len(self.saved)
+
+    repo = FakeConversationRepo()
+    coordinator = AgentLoopCoordinator(
+        orchestrator_service=None,
+        conversation_repo=repo,
+    )
+    coordinator._persist_failed_task_message(
+        session_id="session-a",
+        user_id="user-a",
+        project_id="project-a",
+        error_text="Prompt exceeds model request budget",
+    )
+    assert len(repo.saved) == 1
+    assert repo.saved[0]["role"] == "assistant"
+    assert "Prompt exceeds model request budget" in repo.saved[0]["content"]
