@@ -258,7 +258,7 @@ class AgentLoopCoordinator:
         return len(normalized) <= 180 and bool(re.search(
             r"^(повтори(?:ть)?|попробуй(?:те)? (?:еще|ещё) раз|"
             r"(?:еще|ещё) раз|продолжай|давай дальше|сделай снова|"
-            r"try again|retry|go ahead|continue)\\b",
+            r"try again|retry|go ahead|continue)\b",
             normalized, re.IGNORECASE,
         ))
 
