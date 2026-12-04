@@ -221,7 +221,7 @@ class AgentLoopCoordinator:
         if not self._conversation_repo or not str(error_text or "").strip():
             return
         try:
-            content = f"Generation failed: {str(error_text).strip()}"
+            content = f"Generation failed: {str(error_text).strip()[:1600]}"
             message_id = self._conversation_repo.append_message(
                 session_id=session_id, role="assistant", content=content,
                 user_id=user_id, project_id=project_id,
@@ -821,7 +821,7 @@ class AgentLoopCoordinator:
             self._conversation_repo.append_trace(session_id, "PHASE", "Retrieving context...")
 
         memory_context_str = ""
-        if self._context_builder and not desktop_task_requested:
+        if self._context_builder and not desktop_task_requested and not browser_vision_task_requested:
             try:
                 # Memory retrieval precedes model routing: independent of provider and orchestrator mode.
                 yield {
@@ -927,7 +927,7 @@ class AgentLoopCoordinator:
             bool(strict_enabled) if strict_enabled is not None
             else plan_features.get("local_byok") is True and plan_features.get("local_models") is True
         )
-        if strategy_upper in ("CODING", "ATM") and self._architect_agent and architect_has_entitled_models:
+        if strategy_upper in ("CODING", "ATM") and not browser_vision_task_requested and self._architect_agent and architect_has_entitled_models:
             yield {
                 "status": "phase",
                 "label": "ATM Planning: Architect analyzing...",
