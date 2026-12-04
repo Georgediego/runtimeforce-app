@@ -338,7 +338,7 @@ class AgentLoopCoordinator:
         markers = (
             "context length", "context_length_exceeded", "maximum context",
             "max context", "prompt is too long", "input is too long",
-            "request too large", "prompt too large", "token limit",
+            "request too large", "prompt too large", "request budget", "token limit",
             "exceeds the model", "too many tokens", "context window",
         )
         return any(marker in text for marker in markers)
@@ -1370,7 +1370,7 @@ class AgentLoopCoordinator:
                             "[AgentCoordinator] MODEL ERROR session=%s model=%s provider=%s code=%s error=%s",
                             session_id, model_id, provider, chunk.get("error_code", "unknown"), str(error_details)[:500]
                         )
-                                context_limit_error = self._is_context_limit_error(error_details)
+                            context_limit_error = self._is_context_limit_error(error_details)
                         partial_output_failure = bool(iteration_text or tool_calls) and not context_limit_error
                         if chunk.get("error_code") in ("STREAM_DROPPED", "TIMEOUT", "LOCAL_TIMEOUT", "LOCAL_UNREACHABLE"):
                             is_stream_dropped = True
