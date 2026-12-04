@@ -288,7 +288,7 @@ class AgentLoopCoordinator:
             r"(?:выдай|покажи|составь|напиши) (?:отч[её]т|результат|статус)|"
             r"(?:что|как) (?:сделано|получилось|выполнено|произошло)|"
             r"что\??|почему\??|статус\??|отч[её]т\??|результат\??|"
-            r"отвечай по[- ]русски|ответь по[- ]русски|try again|retry|go ahead|continue|status|report|what\??|why\??)(?:\b|[!?.,])",
+            r"отвечай по[- ]русск(?:и|ий)|ответь по[- ]русск(?:и|ий)|try again|retry|go ahead|continue|status|report|what\??|why\??)(?:\b|[!?.,])",
             normalized, re.IGNORECASE,
         ))
 
