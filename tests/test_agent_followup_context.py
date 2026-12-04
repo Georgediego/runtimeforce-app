@@ -8,6 +8,21 @@ def test_repeat_request_is_detected_in_russian_and_english():
     assert AgentLoopCoordinator._is_short_followup_request("try again")
 
 
+
+def test_status_and_report_prompts_are_followups_to_previous_task():
+    for prompt in (
+        "выдай отчет",
+        "что сделано",
+        "что?",
+        "почему?",
+        "статус",
+        "отвечай по русский",
+        "отвечай по-русски",
+        "report",
+        "what?",
+    ):
+        assert AgentLoopCoordinator._is_short_followup_request(prompt), prompt
+
 def test_new_task_is_not_treated_as_followup():
     assert not AgentLoopCoordinator._is_short_followup_request("Открой локальный сайт и проверь форму")
     assert not AgentLoopCoordinator._is_short_followup_request("")
