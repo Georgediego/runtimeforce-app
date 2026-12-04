@@ -250,9 +250,10 @@
                 <div class="flex items-center gap-3 min-w-0">
                     <button id="toggle-left-sidebar-btn" class="text-[var(--ide-text-muted)] hover:text-[var(--ide-text-primary)] p-1 rounded-md cursor-pointer" aria-label="Toggle left sidebar"><i data-lucide="panel-left-close" class="w-4 h-4"></i></button>
                     <nav class="rf-center-workspace-tabs" role="tablist" aria-label="Workspace views">
-                        <button class="right-tab-btn" data-panel="chat" role="tab" aria-selected="true">Chat</button>
-                        <button class="right-tab-btn" data-panel="editor" role="tab" aria-selected="false">Editor</button>
-                        <button class="right-tab-btn" data-panel="terminal" role="tab" aria-selected="false">Terminal</button>
+                        <button class="right-tab-btn inline-flex items-center gap-1.5" data-panel="chat" role="tab" aria-selected="true"><i data-lucide="messages-square" class="w-3.5 h-3.5"></i><span>Chat</span></button>
+                        <button class="right-tab-btn inline-flex items-center gap-1.5" data-panel="editor" role="tab" aria-selected="false"><i data-lucide="code" class="w-3.5 h-3.5"></i><span>Editor</span></button>
+                        <button class="right-tab-btn inline-flex items-center gap-1.5" data-panel="terminal" role="tab" aria-selected="false"><i data-lucide="terminal" class="w-3.5 h-3.5"></i><span>Terminal</span></button>
+                        <button class="right-tab-btn inline-flex items-center gap-1.5" data-panel="browser" role="tab" aria-selected="false"><i data-lucide="globe" class="w-3.5 h-3.5"></i><span>Browser</span></button>
                     </nav>
                 </div>
                 <button id="toggle-right-sidebar-btn" class="text-[var(--ide-text-muted)] hover:text-[var(--ide-text-primary)] p-1 rounded-md cursor-pointer" aria-label="Toggle right sidebar"><i data-lucide="panel-right-close" class="w-4 h-4"></i></button>
@@ -307,6 +308,35 @@
                 </div>
             </div>
 
+            <!-- BROWSER PANEL -->
+            <div id="right-panel-browser" class="right-panel-content hidden flex-1 min-w-0 flex flex-col overflow-hidden bg-[var(--ide-bg)]">
+                <div class="rf-browser-toolbar">
+                    <button id="rf-browser-back" type="button" title="Back"><i data-lucide="arrow-left"></i></button>
+                    <button id="rf-browser-forward" type="button" title="Forward"><i data-lucide="arrow-right"></i></button>
+                    <button id="rf-browser-reload" type="button" title="Reload"><i data-lucide="refresh-cw"></i></button>
+                    <form id="rf-browser-address-form" class="rf-browser-address">
+                        <i data-lucide="lock" aria-hidden="true"></i>
+                        <input id="rf-browser-address" type="text" value="http://127.0.0.1:8000/" placeholder="Enter localhost URL or website" autocomplete="url" spellcheck="false">
+                    </form>
+                    <button id="rf-browser-go" class="rf-browser-go" type="submit" form="rf-browser-address-form">Go</button>
+                    <span id="rf-browser-status" class="rf-browser-status">Browser stopped</span>
+                </div>
+                <div id="rf-browser-viewport" class="rf-browser-viewport" tabindex="0" aria-label="Embedded browser viewport">
+                    <div id="rf-browser-empty" class="rf-browser-empty">
+                        <i data-lucide="globe"></i>
+                        <strong>Browser Preview</strong>
+                        <span>Open a local app or website. The AI agent and you will share this browser session.</span>
+                        <button id="rf-browser-start" type="button">Launch Browser</button>
+                    </div>
+                    <img id="rf-browser-screen" class="hidden" alt="Live browser viewport" draggable="false">
+                </div>
+                <div class="rf-browser-footer">
+                    <span><i class="rf-browser-live-dot"></i> Shared Playwright session</span>
+                    <span>Click the page to interact · Type to enter text · Scroll to navigate</span>
+                    <button id="rf-browser-close" type="button">Close session</button>
+                </div>
+            </div>
+
             <!-- EDITOR PANEL -->
             <div id="right-panel-editor" class="right-panel-content hidden flex-1 flex flex-col bg-[var(--ide-bg)] relative">
                 <div class="h-9 flex items-center justify-between px-4 bg-[var(--ide-surface)] border-b border-[var(--ide-border-subtle)] shrink-0">
@@ -356,9 +386,10 @@
                     </div>
                     <div class="rf-orchestrator-progress"><div id="orchestrator-progress-bar" class="h-full bg-[var(--ide-accent)] w-0 transition-all duration-300 shadow-[0_0_8px_var(--ide-accent)]"></div></div>
                     <div id="orchestrator-settings" class="space-y-3 pt-2">
-                        <div id="model-filters-container" class="flex items-center gap-2 text-[11px] text-[var(--ide-text-secondary)]">
+                        <div id="model-filters-container" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--ide-text-secondary)]">
                             <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="filter-tier-free" class="rounded accent-[var(--ide-accent)]" checked> Free</label>
                             <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="filter-tier-pro" class="rounded accent-[var(--ide-accent)]" checked> Pro</label>
+                            <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="filter-tier-local" class="rounded accent-[var(--ide-accent)]" checked> Local</label>
                         </div>
 
                         <!-- MANUAL Panel -->
@@ -465,6 +496,7 @@
             <nav class="space-y-1">
                 <button class="settings-nav-btn active w-full text-left px-3 py-2 text-xs rounded text-[var(--ide-text-secondary)] hover:bg-[var(--ide-elevated)] cursor-pointer" data-tab="general">General</button>
                 <button class="settings-nav-btn w-full text-left px-3 py-2 text-xs rounded text-[var(--ide-text-secondary)] hover:bg-[var(--ide-elevated)] cursor-pointer" data-tab="providers">Providers & BYOK</button>
+                <button class="settings-nav-btn w-full text-left px-3 py-2 text-xs rounded text-[var(--ide-text-secondary)] hover:bg-[var(--ide-elevated)] cursor-pointer" data-tab="desktop-control">Desktop Control</button>
                 <button class="settings-nav-btn w-full text-left px-3 py-2 text-xs rounded text-[var(--ide-text-secondary)] hover:bg-[var(--ide-elevated)] cursor-pointer" data-tab="updates">Software Updates</button>
             </nav>
         </div>
@@ -518,6 +550,26 @@
                     <button id="autoselect-all-btn" type="button" class="flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-[var(--ide-accent)] text-black rounded-lg hover:brightness-110 cursor-pointer transition-all shadow-md">
                         ⚡ AUTOSELECT ALL
                     </button>
+                </div>
+            </div>
+
+            <!-- DESKTOP CONTROL TAB -->
+            <div id="stab-desktop-control" class="settings-tab hidden space-y-4">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="monitor-dot" class="w-4 h-4 text-[var(--ide-accent)]"></i>
+                    <h3 class="text-sm font-bold text-[var(--ide-text-primary)]">Desktop Control</h3>
+                </div>
+                <div class="rounded-xl border border-[var(--ide-border-subtle)] bg-[var(--ide-bg)] p-4 space-y-3">
+                    <div class="flex items-center justify-between gap-3">
+                        <span class="text-xs font-semibold text-[var(--ide-text-primary)]">Local desktop session</span>
+                        <span id="rf-desktop-control-status" class="text-[10px] text-[var(--ide-text-muted)]">Checking availability...</span>
+                    </div>
+                    <p id="rf-desktop-control-details" class="text-[11px] leading-relaxed text-[var(--ide-text-secondary)]">ATM can inspect the screen, operate applications, and verify actions after you explicitly enable desktop access.</p>
+                    <div class="flex items-center gap-2">
+                        <button id="rf-desktop-control-enable" type="button" class="px-3 py-2 text-xs font-bold rounded-lg bg-[var(--ide-accent)] text-black hover:brightness-110">Enable Desktop Control</button>
+                        <button id="rf-desktop-control-disable" type="button" class="hidden px-3 py-2 text-xs font-bold rounded-lg border border-[var(--ide-border-subtle)] text-[var(--ide-text-secondary)] hover:bg-[var(--ide-elevated)]">Disable</button>
+                    </div>
+                    <p class="text-[10px] text-[var(--ide-text-muted)]">Access stays on this computer and is disabled when the local IDE process restarts. On Wayland, approve the system screen and input permission dialog. Ubuntu requires the XDG Desktop Portal, PipeWire, GStreamer, and wl-clipboard packages. The local IDE must run as your signed-in desktop user. macOS may request Accessibility and Screen Recording permissions.</p>
                 </div>
             </div>
 
@@ -877,7 +929,7 @@
     </div>
 </div>
 
-<div<div id="command-approval-modal" class="hidden fixed inset-0 z-[10000] flex items-center justify-center bg-black/80 backdrop-blur-md animate-fadeIn">
+<div id="command-approval-modal" class="hidden fixed inset-0 z-[10000] flex items-center justify-center bg-black/80 backdrop-blur-md animate-fadeIn">
     <div class="bg-[var(--ide-surface)] border border-amber-500/40 rounded-2xl shadow-2xl p-6 max-w-xl w-full mx-4 flex flex-col gap-4">
         <div class="flex items-center gap-2 text-amber-400 font-bold text-sm border-b border-[var(--ide-border-subtle)] pb-3">
             <i data-lucide="shield-alert" class="w-5 h-5"></i>
@@ -886,18 +938,19 @@
         <div id="approval-context-box" class="text-xs text-[var(--ide-text-secondary)] leading-relaxed"></div>
         <pre id="approval-cmd-box" class="bg-[var(--ide-bg)] p-3 rounded-lg font-mono text-xs text-amber-300 border border-[var(--ide-border-subtle)] overflow-x-auto whitespace-pre-wrap break-all"></pre>
         <div>
-            <label class="block text-[10px] uppercase font-bold text-[var(--ide-text-muted)] mb-1.5">Permission Scope</label>
-            <select id="approval-decision-select" class="w-full p-2 bg-[var(--ide-bg)] border border-[var(--ide-border-subtle)] rounded-lg text-xs text-white outline-none">
-                <option value="once">Allow once</option>
-                <option value="session">Allow for this session</option>
-                <option value="workspace">Allow for this workspace</option>
-                <option value="project">Allow for this project</option>
-                <option value="always">Always allow this exact command</option>
-            </select>
+            <div class="text-[10px] uppercase font-bold text-[var(--ide-text-muted)] mb-2">Choose permission</div>
+            <div id="approval-choice-buttons" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button type="button" data-approval-choice="once" class="px-3 py-2.5 rounded-lg text-xs text-left border border-[var(--ide-border-subtle)] hover:border-[var(--ide-accent)] hover:bg-[var(--ide-accent)]/10 transition-colors">Allow once</button>
+                <button type="button" data-approval-choice="session" class="px-3 py-2.5 rounded-lg text-xs text-left border border-[var(--ide-border-subtle)] hover:border-[var(--ide-accent)] hover:bg-[var(--ide-accent)]/10 transition-colors">Allow for this session</button>
+                <button type="button" data-approval-choice="workspace" class="px-3 py-2.5 rounded-lg text-xs text-left border border-[var(--ide-border-subtle)] hover:border-[var(--ide-accent)] hover:bg-[var(--ide-accent)]/10 transition-colors">Allow this exact command in this workspace</button>
+                <button type="button" data-approval-choice="project" class="px-3 py-2.5 rounded-lg text-xs text-left border border-[var(--ide-border-subtle)] hover:border-[var(--ide-accent)] hover:bg-[var(--ide-accent)]/10 transition-colors">Allow this exact command in this project</button>
+                <button type="button" data-approval-choice="always" class="px-3 py-2.5 rounded-lg text-xs text-left border border-[var(--ide-border-subtle)] hover:border-[var(--ide-accent)] hover:bg-[var(--ide-accent)]/10 transition-colors">Always allow this exact command</button>
+                <button type="button" data-approval-choice="project_all" class="px-3 py-2.5 rounded-lg text-xs text-left border border-amber-500/40 text-amber-300 hover:bg-amber-500/10 transition-colors" title="This allows all terminal commands in this project without further prompts.">Allow all commands in this project</button>
+            </div>
+            <p class="text-[10px] text-[var(--ide-text-muted)] mt-2">Project-wide permission skips future command prompts in this project, including potentially destructive commands. This permission lasts until the local RuntimeForce process is restarted.</p>
         </div>
         <div class="flex items-center justify-end gap-3 pt-3 border-t border-[var(--ide-border-subtle)]">
             <button id="approval-deny-btn" class="px-4 py-2 rounded-lg text-xs font-bold text-red-400 bg-red-500/10 hover:bg-red-500/20 cursor-pointer transition-colors">Deny</button>
-            <button id="approval-allow-btn" class="px-5 py-2 rounded-lg text-xs font-bold bg-[var(--ide-accent)] text-black hover:brightness-110 cursor-pointer transition-all shadow-lg">Approve & Execute</button>
         </div>
     </div>
 </div>
@@ -976,7 +1029,7 @@
 <script type="module" src="/static/js/utils/format.js?v={{ app_version }}-bug-reports"></script>
 <script type="module" src="/static/js/utils/icons.js?v={{ app_version }}-bug-reports"></script>
 <script type="module" src="/static/js/core/state_store.js?v={{ app_version }}-bug-reports"></script>
-<script type="module" src="/static/js/core/api_http_client.js?v={{ app_version }}-bug-reports"></script>
+<script type="module" src="/static/js/core/api_http_client.js?v={{ app_version }}-chat-timeout-2"></script>
 <script type="module" src="/static/js/services/auth_frontend_service.js?v={{ app_version }}-bug-reports"></script>
 <script type="module" src="/static/js/components/toast_ui_controller.js?v={{ app_version }}-inbox-1"></script>
 <script type="module" src="/static/js/components/editor_ui_controller.js?v={{ app_version }}-bug-reports"></script>
@@ -987,13 +1040,14 @@
 <script type="module" src="/static/js/components/settings_ui_controller.js?v=updates-check-diagnostics-2"></script>
 <script type="module" src="/static/js/components/orchestrator_ui.js?v={{ app_version }}-bug-reports"></script>
 <script type="module" src="/static/js/components/memory_graph_background.js?v={{ app_version }}-memory-sphere-4"></script>
-<script type="module" src="/static/js/components/chat_ui_controller.js?v={{ app_version }}-bug-reports-2"></script>
+<script type="module" src="/static/js/components/chat_ui_controller.js?v={{ app_version }}-chat-timeout-2"></script>
 <script type="module" src="/static/js/components/terminal.js?v={{ app_version }}-bug-reports"></script>
 <script type="module" src="/static/js/components/projects_ui_controller.js?v={{ app_version }}-project-workspace-flow-1"></script>
 <script type="module" src="/static/js/components/trace_ui_controller.js?v={{ app_version }}-bug-reports-agent-graph"></script>
 <script type="module" src="/static/js/components/setup_wizard_ui_controller.js?v={{ app_version }}-bug-reports"></script>
 <script type="module" src="/static/js/components/system_monitor.js?v={{ app_version }}-bug-reports"></script>
-<script type="module" src="/static/js/app_bootstrap.js?v={{ app_version }}-updates-check-2"></script>
+<script type="module" src="/static/js/components/browser_ui_controller.js?v={{ app_version }}-browser-preview-1"></script>
+<script type="module" src="/static/js/app_bootstrap.js?v={{ app_version }}-chat-timeout-2"></script>
 
 
 </body>

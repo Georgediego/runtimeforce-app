@@ -1,3 +1,23 @@
+## [Unreleased]
+
+## [1.1.29] - 2026-12-05
+
+### Added
+- Replace command approval scope dropdown with visible action buttons and add a project-wide, process-session command grant.
+- Add Pillow to the local desktop dependencies and keep the Desktop Control enable action available to surface actionable diagnostics.
+- Integrate cross-platform local Desktop Control tools into ATM: screenshots, mouse, keyboard, scrolling, application launch, and platform-native MP4 screen recording.
+- Add explicit local-session consent controls, existing ATM plan entitlement, and vision-capable model routing for GUI tasks.
+- Add a Linux Wayland backend using XDG Desktop Portal RemoteDesktop/ScreenCast and PipeWire, with compositor-mediated permission prompts and non-persistent sessions.
+- Retain the existing Windows, macOS, and Linux X11 desktop automation backend; use GStreamer for Wayland capture and recording.
+- Add multimodal screenshot handoff to ATM so the selected vision model can inspect the actual desktop.
+
+- Add an independent Local filter to MODEL CONTROL and apply it consistently to model selectors and AUTO routing.
+
+### Fixed
+- Use a more conservative full-request token estimate for multilingual prompts and correctly learn provider-reported TPM limits.
+- Normalize structured WebSocket errors so generation diagnostics no longer display \`[object Object]\`.
+- Keep provider cooldowns recoverable and continue with other eligible providers when available.
+
 ## [1.1.28] - 2026-11-27
 
 ### Added

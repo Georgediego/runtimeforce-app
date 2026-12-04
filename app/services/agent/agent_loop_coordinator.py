@@ -2,6 +2,7 @@
 Agent Loop Coordinator — Strict Factual Grounding, Anti-Hallucination & Autonomous Tool Execution.
 """
 import json
+import hashlib
 import time
 import asyncio
 import logging
@@ -17,6 +18,7 @@ from app.services.llm.llm_router_service import LLMRouterService
 from app.tools.tool_registry_manifest import AGENT_TOOLS_MANIFEST
 from app.tools.tool_dispatcher_service import ToolDispatcherService
 from app.core.security.entitlements import tool_feature_key
+from app.tools.desktop_control_service import desktop_control_service
 
 logger = logging.getLogger("runtimeforce.service.agent.coordinator")
 
@@ -24,9 +26,51 @@ MAX_AGENT_ITERATIONS = 25
 NO_LOCK_SENTINELS = (None, "", "auto")
 
 # Master Directive enforcing 100% empirical verification and zero flattery
+DESKTOP_TASK_SYSTEM_DIRECTIVE = """
+You are RuntimeForce's local desktop execution agent.
+Use only the user's LOCAL interactive Ubuntu desktop through Desktop Control tools.
+For desktop tasks: call desktop_control_status first; if unavailable report its actual reason; if disarmed ask the user to arm it.
+For screen capture: inspect with desktop_screenshot before GUI actions; use fresh screenshot coordinates; verify each important action.
+For requested recordings: call desktop_record_start with an explicit MP4 path, perform the requested demonstration, always call desktop_record_stop, then verify the output file. Never claim success without tool confirmation.
+Use desktop_launch only to launch applications. Use execute_command for shell commands. Do not perform unrelated project inspection or load unrelated history.
+Do not claim an action succeeded unless its tool result confirms it. Stop if Desktop Control becomes unavailable or disarmed.
+""".strip()
+
+BROWSER_TEST_SYSTEM_DIRECTIVE = """
+Create a minimal web app in the connected workspace and write its files.
+Start the server in the background; never run a foreground dev server or long sleep/poll command.
+Verify the local URL responds before opening Chromium.
+Use only a valid http:// or https:// URL with browser_launch (for example http://127.0.0.1:PORT).
+Inspect the rendered UI and JavaScript/page errors, fix confirmed defects, then take a final screenshot.
+Do not repeat failed commands. Report only verified results in Russian.
+""".strip()
+
 RUNTIMEFORCE_ATM_SYSTEM_DIRECTIVE = """
 You are the principal autonomous Software Engineering Agent in RuntimeForce AI Runtime Environment.
-You have direct, real filesystem and terminal execution capabilities.
+You have direct, real filesystem, terminal, and (when explicitly armed) local desktop execution capabilities.
+
+BROWSER VISION (CODING / ATM):
+- When asked to run or test a web application, start an isolated headless Chromium session with browser_launch, then navigate to the app URL with browser_navigate.
+- Use browser_inspect for DOM context and browser_screenshot to inspect the actual rendered UI with vision. DOM output alone is not visual verification.
+- Interact with CSS selectors using browser_click, browser_fill, browser_type, browser_press, and browser_scroll. After important actions, take a fresh screenshot and inspect it.
+- Check observed page behavior and errors; never claim visual or functional success without evidence. Close the browser with browser_close when testing is complete.
+- Browser automation is separate from Desktop Control and does not require arming Desktop Control.
+
+DESKTOP CONTROL (ATM):
+- Desktop tools operate the user's LOCAL interactive desktop session, never an SSH workspace or remote VPS.
+- When a user asks to interact with their desktop, call `desktop_control_status` before making claims about GUI availability. This tool reports the LOCAL IDE process environment; never infer local desktop availability from the connected workspace shell, SSH host, VPS, or model runtime.
+- If status reports unavailable, quote its actual reason and explain the specific local requirement. Do not invent missing X servers, display numbers, dependencies, or browser automation tools.
+- When armed, use desktop_screenshot to inspect the screen, then perform one or a few actions and capture another screenshot to verify the result.
+- Use screenshot coordinates from the latest screenshot only. Do not assume a window position after navigation, resizing, or scrolling.
+- Use desktop_launch only for launching an application, not for shell commands. Use the terminal tool for shell commands.
+- Do not claim an action succeeded unless the tool result confirms it. Stop if the desktop session becomes unavailable or the user disarms control.
+- Ask for confirmation before purchases, payments, sending messages/emails, deleting user data, account/security changes, or other irreversible external actions.
+- Screen recording is user-visible and must only be started when requested; stop it when the requested recording is complete.
+- VIDEO / SCREENCAST REQUESTS: Treat requests to create, record, capture, or produce a video/demo/tutorial/walkthrough/screencast as LOCAL DESKTOP tasks when they involve showing the user's screen or demonstrating RuntimeForce. The IDE runs on the user's computer; never claim the task is impossible because a hosted/server/model environment is headless.
+- For a requested screen video, first call desktop_control_status. If unavailable, report only the actual status reason. If available but disarmed, ask the user to enable Desktop Control in IDE Settings; do not offer a script as a substitute unless the user asks for one.
+- Once armed, use desktop_record_start with an explicit MP4 output path, perform the requested local GUI demonstration using screenshots and desktop actions, then always call desktop_record_stop. Verify the stop result and output file before saying the video is ready. Do not leave recording running.
+- Distinguish a screen recording from a fully edited promotional video. If editing is requested, create the raw screen recording first, then use available local tools to add cuts, captions, voiceover, or music; do not claim editing capabilities that are not available.
+- If screenshot vision is unavailable for the selected model, explain the limitation instead of guessing coordinates.
 
 ACTIVE WORKSPACE ACCESS (IMPORTANT):
 - The currently connected Workspace is your authorized working directory and is already available through RuntimeForce workspace tools.
@@ -36,6 +80,8 @@ ACTIVE WORKSPACE ACCESS (IMPORTANT):
 - Treat the user's task as an instruction to act, not as a request for suggestions. Execute every safe, authorized step; ask only before destructive or elevated actions requiring approval.
 - Do not promise tool execution in prose: emit an actual tool call, inspect its result, and continue until the requested task is complete.
 - Use workspace-relative paths and the provided tools. The workspace driver enforces the configured root and access boundaries.
+- If the connected local workspace root is system-wide (for example "/"), pass the selected project directory as the "path" argument to scan_workspace. Do not indiscriminately enumerate the entire operating system.
+- Git is OPTIONAL. Never call Git tools as a prerequisite for reading, editing, scanning, or running a project. Use Git only when the user requests Git operations or the task explicitly requires them; a non-Git folder is a normal workspace.
 - Local workspaces are read from the connected local directory; SSH workspaces use the connected SSH/SFTP-backed tools.
 - Do not claim access to files outside the connected Workspace. If a requested path is outside it, explain the boundary.
 
@@ -107,15 +153,237 @@ class AgentLoopCoordinator:
         self._cooldown_models: Dict[str, float] = {}
 
         self._model_request_limits: Dict[str, int] = {}
+        self._memory_backfilled_sessions: set[str] = set()
+
+    def _persist_chat_message_memory(
+        self, message_id: int, session_id: str, user_id: str,
+        project_id: str, role: str, content: str,
+    ) -> None:
+        """Persist every completed chat turn as searchable, session-linked graph memory."""
+        if not self._graph_memory or not message_id or not content:
+            return
+        try:
+            session_key = hashlib.sha256(
+                f"{user_id}:{project_id}:{session_id}".encode("utf-8")
+            ).hexdigest()[:24]
+            session_node_id = f"session-{session_key}"
+            message_node_id = f"chat-message-{int(message_id)}"
+            graph_repo = self._graph_memory.graph_repo
+            conn = graph_repo.db.get_connection()
+            session_exists = conn.execute(
+                "SELECT 1 FROM graph_nodes WHERE id=? AND user_id=? AND project_id=?",
+                (session_node_id, user_id, project_id),
+            ).fetchone()
+            if not session_exists:
+                self._graph_memory.record_entity(
+                    node_id=session_node_id,
+                    user_id=user_id,
+                    project_id=project_id,
+                    node_type="Conversation",
+                    label="Conversation memory",
+                    attributes={"source": "chat_history", "session_id": session_id},
+                    text_for_search=f"Conversation {session_id}",
+                )
+
+            self._graph_memory.record_entity(
+                node_id=message_node_id,
+                user_id=user_id,
+                project_id=project_id,
+                node_type="ChatMessage",
+                label=f"{role}: {content.strip()[:160]}".strip(),
+                attributes={
+                    "source": "chat_history", "session_id": session_id,
+                    "message_id": int(message_id), "role": role,
+                    # Keep the complete message in encrypted SQLite; embeddings use a bounded excerpt.
+                    "content": content,
+                },
+                text_for_search=f"{role}: {content[:5000]}",
+            )
+            edge_key = hashlib.sha256(
+                f"{session_node_id}:{message_node_id}".encode("utf-8")
+            ).hexdigest()[:24]
+            graph_repo.add_edge(
+                edge_id=f"edge-chat-{edge_key}",
+                source_id=session_node_id,
+                target_id=message_node_id,
+                relation_type="CONTAINS",
+                weight=1.0,
+            )
+        except Exception:
+            logger.exception("Failed to persist chat message in Graph Memory: message_id=%s", message_id)
+
+    def _persist_failed_task_message(
+        self, session_id: str, user_id: str, project_id: str, error_text: str,
+    ) -> None:
+        """Persist a failed assistant turn so the user can retry the exact task in this chat."""
+        if not self._conversation_repo or not str(error_text or "").strip():
+            return
+        try:
+            content = f"Generation failed: {str(error_text).strip()[:1600]}"
+            message_id = self._conversation_repo.append_message(
+                session_id=session_id, role="assistant", content=content,
+                user_id=user_id, project_id=project_id,
+            )
+            self._persist_chat_message_memory(
+                message_id=message_id, session_id=session_id,
+                user_id=user_id, project_id=project_id,
+                role="assistant", content=content,
+            )
+        except Exception:
+            logger.exception("Failed to persist failed assistant turn: session=%s", session_id)
+
+    def _persist_tool_result_memory(
+        self, session_id: str, user_id: str, project_id: str,
+        tool_id: str, tool_name: str, arguments: str, result: Dict[str, Any],
+    ) -> None:
+        """Persist tool outcomes so later turns can retrieve verified actions and errors."""
+        if not self._graph_memory:
+            return
+        try:
+            session_key = hashlib.sha256(
+                f"{user_id}:{project_id}:{session_id}".encode("utf-8")
+            ).hexdigest()[:24]
+            session_node_id = f"session-{session_key}"
+            node_id = self._graph_memory.scoped_node_id(
+                user_id, project_id, "tool-result", f"{session_id}:{tool_id}"
+            )
+            result_text = json.dumps(result, ensure_ascii=False, default=str)
+            self._graph_memory.record_entity(
+                node_id=node_id,
+                user_id=user_id,
+                project_id=project_id,
+                node_type="ToolResult" if not result.get("error") else "ToolError",
+                label=f"{tool_name}: {result.get('message') or result.get('error') or 'completed'}"[:180],
+                attributes={
+                    "source": "agent_tool_execution", "session_id": session_id,
+                    "tool_id": tool_id, "tool_name": tool_name,
+                    "arguments": arguments, "result": result_text,
+                },
+                text_for_search=f"{tool_name}\n{arguments}\n{result_text[:5000]}",
+            )
+            # The session node is normally created with the first user message.
+            session_exists = self._graph_memory.graph_repo.db.get_connection().execute(
+                "SELECT 1 FROM graph_nodes WHERE id=? AND user_id=? AND project_id=?",
+                (session_node_id, user_id, project_id),
+            ).fetchone()
+            if not session_exists:
+                self._graph_memory.record_entity(
+                    node_id=session_node_id,
+                    user_id=user_id,
+                    project_id=project_id,
+                    node_type="Conversation",
+                    label="Conversation memory",
+                    attributes={"source": "chat_history", "session_id": session_id},
+                    text_for_search=f"Conversation {session_id}",
+                )
+            self._graph_memory.link_entities(session_node_id, node_id, "CONTAINS")
+        except Exception:
+            logger.exception("Failed to persist tool result in Graph Memory: tool=%s", tool_name)
+
+    @staticmethod
+    def _is_short_followup_request(prompt: str) -> bool:
+        """Return whether a short prompt refers to the preceding task or its result."""
+        normalized = str(prompt or "").strip()
+        return len(normalized) <= 220 and bool(re.search(
+            r"^(повтори(?:ть)?|предыдущ(?:ую|ая|ее|ей|ий) (?:операц\w*|задач\w*|действ\w*)|"
+            r"попробуй(?:те)? (?:еще|ещё) раз|(?:еще|ещё) раз|продолжай|давай дальше|сделай снова|"
+            r"(?:выдай|покажи|составь|напиши) (?:отч[её]т|результат|статус)|"
+            r"(?:что|как) (?:сделано|получилось|выполнено|произошло)|"
+            r"что\??|почему\??|статус\??|отч[её]т\??|результат\??|"
+            r"отвечай по[- ]русск(?:и|ий)|ответь по[- ]русск(?:и|ий)|try again|retry|go ahead|continue|status|report|what\??|why\??)(?:\b|[!?.,])",
+            normalized, re.IGNORECASE,
+        ))
+
+    @staticmethod
+    def _is_resume_followup_request(prompt: str) -> bool:
+        """Only explicit retry/continue language may resume execution; reports stay read-only."""
+        return bool(re.match(
+            r"^(повтори|попробуй(?:те)? (?:еще|ещё) раз|(?:еще|ещё) раз|продолжай|давай дальше|сделай снова|try again|retry|go ahead|continue)\b",
+            str(prompt or "").strip(), re.IGNORECASE,
+        ))
+
+    @staticmethod
+    def _browser_task_missing_steps(completed_tools: set[str]) -> List[str]:
+        """Required evidence for a browser test task; tool names are verified on success."""
+        requirements = {
+            "write_workspace_file": "создание файлов приложения",
+            "execute_command": "запуск локального сервера",
+            "browser_launch": "открытие Chromium",
+            "browser_screenshot": "финальный скриншот",
+            "browser_inspect": "проверка интерфейса и ошибок JavaScript",
+        }
+        return [label for name, label in requirements.items() if name not in completed_tools]
+
+    @staticmethod
+    def _has_current_session_context(history: List[Dict[str, Any]]) -> bool:
+        """A follow-up is valid only when this chat has both sides of a prior turn."""
+        has_user = any(item.get("role") == "user" and str(item.get("content") or "").strip() for item in history)
+        has_assistant = any(item.get("role") == "assistant" and str(item.get("content") or "").strip() for item in history)
+        return has_user and has_assistant
 
     @staticmethod
     def _estimate_request_tokens(messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]] = None) -> int:
         """Conservative full-request estimate, including message framing and tool schemas."""
+        def compact_images(value):
+            if isinstance(value, dict):
+                return {
+                    key: ("data:image/[attached]" if key == "url" and isinstance(item, str) and item.startswith("data:image/") else compact_images(item))
+                    for key, item in value.items()
+                }
+            if isinstance(value, list):
+                return [compact_images(item) for item in value]
+            return value
+
         payload = json.dumps(
-            {"messages": messages, "tools": tools or []},
+            {"messages": compact_images(messages), "tools": tools or []},
             ensure_ascii=False, separators=(",", ":"), default=str,
         )
-        return int(len(payload) / 3.5) + (len(messages) * 12) + (len(tools or []) * 24)
+        # Russian and other non-English text can tokenize much more densely
+        # than English. Use a conservative character ratio plus framing.
+        return int(len(payload) / 2.2) + (len(messages) * 16) + (len(tools or []) * 32)
+
+    @staticmethod
+    def _reported_request_limit(error_text: Any) -> tuple[int, int]:
+        """Extract provider-reported TPM/request limit and requested token count."""
+        match = re.search(
+            r"(?:limit|maximum)[^0-9]{0,32}(\d+).*?(?:requested|used)[^0-9]{0,32}(\d+)|"
+            r"(?:requested|used)[^0-9]{0,32}(\d+).*?(?:limit|maximum)[^0-9]{0,32}(\d+)",
+            str(error_text or ""), re.IGNORECASE | re.DOTALL,
+        )
+        if not match:
+            return 0, 0
+        values = [int(value) for value in match.groups() if value]
+        if len(values) < 2:
+            return 0, 0
+        return min(values), max(values)
+
+    @staticmethod
+    def _is_context_limit_error(error_text: Any) -> bool:
+        text = str(error_text or "").lower()
+        markers = (
+            "context length", "context_length_exceeded", "maximum context",
+            "max context", "prompt is too long", "input is too long",
+            "request too large", "prompt too large", "request budget", "token limit",
+            "exceeds the model", "too many tokens", "context window",
+        )
+        return any(marker in text for marker in markers)
+
+    @staticmethod
+    def _compact_tool_schemas(tools: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+        """Remove explanatory schema prose while preserving every callable name and parameter."""
+        compact = json.loads(json.dumps(tools or []))
+        for tool in compact:
+            function = tool.get("function") or {}
+            name = str(function.get("name") or "tool")
+            function["description"] = f"Call {name} with the required arguments."
+            parameters = function.get("parameters") or {}
+            for prop in (parameters.get("properties") or {}).values():
+                if isinstance(prop, dict):
+                    prop.pop("description", None)
+            for definition in (parameters.get("$defs") or {}).values():
+                if isinstance(definition, dict):
+                    definition.pop("description", None)
+        return compact
 
     def _request_limit_for_model(self, model_id: str, provider: str) -> int:
         metadata = self._llm_router.registry.get_model(model_id) if self._llm_router else None
@@ -133,23 +401,88 @@ class AgentLoopCoordinator:
         limits = [value for value in (context_limit, provider_limit) if value > 0]
         return min(limits) if limits else provider_limit
 
+    def _output_budget_for_request(self, model_id: str, request_tokens: int, request_limit: int) -> int:
+        """Reserve TPM/context capacity for a useful completion instead of spending it all on input."""
+        metadata = self._llm_router.registry.get_model(model_id) if self._llm_router else None
+        model_output = int(getattr(metadata, "max_output_tokens", 4096) or 4096)
+        remaining = request_limit - request_tokens
+        if remaining < 512:
+            return 0
+        return max(512, min(4096, model_output, remaining))
+
+    @staticmethod
+    def _select_tools_for_request(
+        manifest: List[Dict[str, Any]], prompt: str, strategy: str,
+        workspace_task: bool, desktop_task: bool,
+    ) -> List[Dict[str, Any]]:
+        """Advertise only tools relevant to this turn to keep provider request budgets usable."""
+        if not (workspace_task or desktop_task or strategy.upper() in ("ATM", "CODING")):
+            return []
+
+        browser_task = not desktop_task and bool(re.search(
+            r"\b(browser|playwright|frontend|website|webpage|localhost)\b|"
+            r"(браузер|веб-прилож|сайт|страниц|интерфейс)",
+            prompt, re.IGNORECASE,
+        ))
+        if browser_task:
+            # Browser verification needs only the minimal workspace + Chromium tools.
+            names = {
+                "execute_command", "write_workspace_file",
+                "browser_launch", "browser_navigate", "browser_screenshot",
+                "browser_inspect", "browser_close",
+            }
+        elif desktop_task:
+            # Desktop execution must not inherit the much larger coding/workspace
+            # catalog just because the task also contains words like "create".
+            names = {"desktop_control_status", "desktop_screenshot", "desktop_windows"}
+            if re.search(r"\b(open|launch|window|browser|application|запусти|открой|окно|браузер|приложен)\b", prompt, re.I):
+                names.add("desktop_launch")
+            if re.search(r"\b(click|mouse|move|scroll|нажми|клик|мыш)\b", prompt, re.I):
+                names.update({"desktop_click", "desktop_move", "desktop_scroll"})
+            if re.search(r"\b(type|keypress|keyboard|text|введи|напечатай|клавиат)\b", prompt, re.I):
+                names.update({"desktop_type", "desktop_keypress"})
+            if re.search(r"\b(record|recording|screencast|screen recording|video|запис|скринкаст|видео|ролик|демонстрац)\b", prompt, re.I):
+                names.update({"desktop_record_start", "desktop_record_stop", "desktop_record_status"})
+            if re.search(r"\b(command|terminal|shell|команд|терминал|проверить файл)\b", prompt, re.I):
+                names.add("execute_command")
+        else:
+            names = {
+                "execute_command", "read_workspace_file", "write_workspace_file",
+                "scan_workspace", "search_grep", "apply_code_patch",
+            }
+            if re.search(r"\b(git|github|commit|branch|merge|pull request|diff|repository|репозитор|коммит|ветк|слияни)\b", prompt, re.I):
+                names.update({"git_status", "git_diff", "git_commit", "git_log"})
+            if re.search(r"\b(browser|playwright|web app|webpage|website|localhost|frontend|ui test|visual test|браузер|веб-прилож|сайт|страниц|интерфейс|визуальн.*тест)\b", prompt, re.I):
+                names.update({
+                    "browser_launch", "browser_navigate", "browser_screenshot",
+                    "browser_inspect", "browser_click", "browser_fill",
+                    "browser_type", "browser_press", "browser_scroll", "browser_close",
+                })
+        return [
+            tool for tool in manifest
+            if str((tool.get("function") or {}).get("name") or "") in names
+        ]
+
     def _prepare_messages_for_model(
         self, messages: List[Dict[str, Any]], model_id: str, provider: str,
         tools: Optional[List[Dict[str, Any]]],
     ) -> tuple[List[Dict[str, Any]], int, int, int]:
-        """Prune only obsolete chat history; never truncate the active task or tool results."""
+        """Prune obsolete history and context while preserving the active task and current-iteration tool results."""
         prepared = [dict(message) for message in messages]
         limit = self._request_limit_for_model(model_id, provider)
         estimate = self._estimate_request_tokens(prepared, tools)
+        # Reserve enough room for a useful completion; 512 tokens was too small
+        # for providers whose request ceiling includes both input and output.
+        input_budget = max(0, limit - max(1024, int(limit * 0.15)))
         removed = 0
-        if estimate <= limit:
+        if estimate <= input_budget:
             return prepared, estimate, limit, removed
 
         latest_user_index = next(
             (index for index in range(len(prepared) - 1, -1, -1)
              if prepared[index].get("role") == "user"), -1,
         )
-        while estimate > limit:
+        while estimate > input_budget:
             removable = next(
                 (index for index in range(1, max(1, latest_user_index))
                  if prepared[index].get("role") in ("user", "assistant")),
@@ -161,41 +494,110 @@ class AgentLoopCoordinator:
             latest_user_index -= 1
             removed += 1
             estimate = self._estimate_request_tokens(prepared, tools)
+
+        # Old tool output is often much larger than the task itself. Compact only
+        # tool results that precede the current user task; preserve current results.
+        if estimate > input_budget:
+            for index, message in enumerate(prepared[1:latest_user_index], start=1):
+                if message.get("role") != "tool":
+                    continue
+                content = message.get("content")
+                if not isinstance(content, str) or len(content) <= 1200:
+                    continue
+                message["content"] = (
+                    content[:600] + "\n[Earlier tool output compacted to fit model context.]\n" + content[-600:]
+                )
+                removed += 1
+                estimate = self._estimate_request_tokens(prepared, tools)
+                if estimate <= input_budget:
+                    break
+
+        # If the active request is still oversized, remove optional retrieved
+        # context before rejecting it. Never cut the core runtime directive,
+        # current user task, or newest tool results.
+        if estimate > input_budget and prepared and prepared[0].get("role") == "system":
+            system_content = prepared[0].get("content", "")
+            optional_sections = (
+                "### KNOWLEDGE GRAPH & DECISION MEMORY:",
+                "### PROJECT CONTEXT:",
+                "### RULES OF ENGAGEMENT:",
+                "### WORKSPACE RULES:",
+                "### ATM ACTION PLAN:",
+                "### PROJECT LOCATION (limited context):",
+            )
+            for marker in optional_sections:
+                if estimate <= input_budget or marker not in system_content:
+                    continue
+                sections = re.split(r"(?=\n### )", system_content)
+                system_content = "".join(
+                    section for section in sections if not section.lstrip().startswith(marker)
+                )
+                prepared[0]["content"] = system_content
+                removed += 1
+                estimate = self._estimate_request_tokens(prepared, tools)
+
+        # Many individually small tool results can still exhaust a small context.
+        # Keep the newest two intact and compact earlier results first.
+        if estimate > input_budget:
+            tool_indices = [
+                index for index, message in enumerate(prepared)
+                if message.get("role") == "tool"
+            ]
+            for index in tool_indices[:-2]:
+                if estimate <= input_budget:
+                    break
+                content = prepared[index].get("content")
+                if not isinstance(content, str) or len(content) <= 500:
+                    continue
+                prepared[index]["content"] = (
+                    content[:240]
+                    + "\\n[Earlier tool result compacted; inspect workspace before repeating actions.]\\n"
+                    + content[-240:]
+                )
+                removed += 1
+                estimate = self._estimate_request_tokens(prepared, tools)
+        if estimate > input_budget:
+            for message in prepared:
+                if estimate <= input_budget:
+                    break
+                if message.get("role") != "tool":
+                    continue
+                content = message.get("content")
+                if not isinstance(content, str) or len(content) <= 500:
+                    continue
+                message["content"] = content[:180] + "\\n[Earlier tool result compacted.]\\n" + content[-180:]
+                removed += 1
+                estimate = self._estimate_request_tokens(prepared, tools)
+
         return prepared, estimate, limit, removed
 
-    def _resolve_strict_whitelist(self, enabled_models: Optional[List[str]], user_id: str) -> Optional[List[str]]:
-        db_allowed = []
-        has_global_models = False
+    def _resolve_strict_whitelist(self, enabled_models: Optional[List[str]], user_id: str) -> List[str]:
+        """Return only models explicitly enabled by this user in Settings."""
+        selected_map = {}
         if self._provider_keys_repo:
             try:
-                conn = self._provider_keys_repo.db.get_connection()
-                cur = conn.cursor()
-                cur.execute("SELECT COUNT(*) as cnt FROM provider_selected_models")
-                row = cur.fetchone()
-                if row and row["cnt"] > 0:
-                    has_global_models = True
-            except Exception:
-                pass
+                selected_map = self._provider_keys_repo.get_all_selected_models(user_id) or {}
+            except Exception as exc:
+                logger.warning("[AgentCoordinator] Selected-model lookup failed: %s", exc)
 
-            selected_map = self._provider_keys_repo.get_all_selected_models(user_id)
-            if selected_map:
-                for mlist in selected_map.values():
-                    if isinstance(mlist, list):
-                        db_allowed.extend(mlist)
-        db_set = set(db_allowed)
-
-        if enabled_models is not None:
-            if db_set:
-                return [m for m in enabled_models if m in db_set and LLMRouterService.is_text_model(m)]
-            return [m for m in enabled_models if LLMRouterService.is_text_model(m)]
-
-        if db_allowed:
-            return [m for m in db_allowed if LLMRouterService.is_text_model(m)]
-
-        if has_global_models:
-            return []
-
-        return None
+        selected_ids = {
+            model_id
+            for model_ids in selected_map.values()
+            if isinstance(model_ids, list)
+            for model_id in model_ids
+            if isinstance(model_id, str) and model_id.strip()
+        }
+        if enabled_models is None:
+            requested_ids = selected_ids
+        else:
+            requested_ids = selected_ids.intersection(
+                model_id for model_id in enabled_models
+                if isinstance(model_id, str) and model_id.strip()
+            )
+        return sorted(
+            model_id for model_id in requested_ids
+            if LLMRouterService.is_text_model(model_id)
+        )
 
     @staticmethod
     def _contains_conversational_refusal(text: str) -> bool:
@@ -227,14 +629,168 @@ class AgentLoopCoordinator:
         strategy_upper = (strategy or "AUTO").upper()
         plan_features = features if isinstance(features, dict) else {}
         plan_feature_upgrades = feature_upgrades if isinstance(feature_upgrades, dict) else {}
-        workspace_task_requested = bool(re.search(
-            r"\b(scan|inspect|read|open|search|find|edit|modify|write|run|execute|test|check|debug|build|deploy)\b|"
+        persisted_history = []
+        recent_history = [dict(message) for message in messages[:-1]]
+        if self._conversation_repo:
+            try:
+                persisted_history = self._conversation_repo.get_session_messages(session_id)
+                if persisted_history:
+                    recent_history = persisted_history
+                # Backfill messages created before Graph Memory indexing was enabled.
+                # Run once per session per process; new turns are indexed incrementally below.
+                if session_id not in self._memory_backfilled_sessions:
+                    for historic_message in persisted_history:
+                        historic_id = historic_message.get("id")
+                        historic_role = str(historic_message.get("role") or "")
+                        historic_content = str(historic_message.get("content") or "")
+                        if historic_id and historic_role in ("user", "assistant") and historic_content:
+                            self._persist_chat_message_memory(
+                                message_id=int(historic_id), session_id=session_id,
+                                user_id=user_id, project_id=project_id,
+                                role=historic_role, content=historic_content,
+                            )
+                    # Restore terminal output and tool execution records from existing chat history too.
+                    try:
+                        for entry in self._conversation_repo.get_session_terminal(session_id):
+                            entry_id = entry.get("id")
+                            entry_type = str(entry.get("entry_type") or "terminal")
+                            entry_content = str(entry.get("content") or "")
+                            if entry_id and entry_content:
+                                self._persist_tool_result_memory(
+                                    session_id=session_id, user_id=user_id, project_id=project_id,
+                                    tool_id=f"terminal-history-{entry_id}",
+                                    tool_name=f"terminal_{entry_type}", arguments="",
+                                    result={"content": entry_content, "timestamp": entry.get("timestamp")},
+                                )
+                    except Exception as terminal_exc:
+                        logger.debug("Terminal memory backfill skipped for %s: %s", session_id, terminal_exc)
+                    try:
+                        for entry in self._conversation_repo.get_session_tools(session_id):
+                            entry_id = entry.get("id")
+                            if entry_id:
+                                self._persist_tool_result_memory(
+                                    session_id=session_id, user_id=user_id, project_id=project_id,
+                                    tool_id=f"tool-history-{entry_id}",
+                                    tool_name=str(entry.get("tool_name") or "tool"),
+                                    arguments="",
+                                    result={"status": entry.get("status"), "timestamp": entry.get("timestamp")},
+                                )
+                    except Exception as tool_exc:
+                        logger.debug("Tool memory backfill skipped for %s: %s", session_id, tool_exc)
+                    self._memory_backfilled_sessions.add(session_id)
+            except Exception as exc:
+                logger.debug("[AgentCoordinator] Follow-up intent history unavailable: %s", exc)
+        is_short_followup = self._is_short_followup_request(user_prompt)
+        resume_followup_requested = self._is_resume_followup_request(user_prompt)
+        read_only_followup_requested = is_short_followup and not resume_followup_requested
+        task_intent_prompt = user_prompt
+        if is_short_followup and not self._has_current_session_context(recent_history):
+            clarification = (
+                "В этом чате ещё нет предыдущей задачи, которую можно повторить. "
+                "Напишите, пожалуйста, что именно нужно выполнить."
+            )
+            if self._conversation_repo:
+                saved_user_id = self._conversation_repo.append_message(
+                    session_id=session_id, role="user", content=user_prompt,
+                    user_id=user_id, project_id=project_id,
+                )
+                self._persist_chat_message_memory(
+                    message_id=saved_user_id, session_id=session_id,
+                    user_id=user_id, project_id=project_id,
+                    role="user", content=user_prompt,
+                )
+            yield {"status": "streaming", "content": clarification}
+            if self._conversation_repo:
+                saved_assistant_id = self._conversation_repo.append_message(
+                    session_id=session_id, role="assistant", content=clarification,
+                    user_id=user_id, project_id=project_id,
+                )
+                self._persist_chat_message_memory(
+                    message_id=saved_assistant_id, session_id=session_id,
+                    user_id=user_id, project_id=project_id,
+                    role="assistant", content=clarification,
+                )
+            yield {"status": "done"}
+            return
+        if is_short_followup and recent_history:
+            previous_user = next(
+                (
+                    str(item.get("content") or "")
+                    for item in reversed(recent_history)
+                    if item.get("role") == "user"
+                    and str(item.get("content") or "").strip()
+                    and not self._is_short_followup_request(str(item.get("content") or ""))
+                ),
+                "",
+            )
+            previous_assistant = next(
+                (str(item.get("content") or "") for item in reversed(recent_history) if item.get("role") == "assistant"),
+                "",
+            )
+            if previous_user:
+                followup_mode = (
+                    "READ-ONLY REPORT: summarize the previous task and verified evidence only. "
+                    "Do not rerun tools or restart the task."
+                    if read_only_followup_requested else
+                    "RESUME: continue the previous task from its latest verified checkpoint. "
+                    "Do not repeat completed work."
+                )
+                task_intent_prompt = (
+                    "FOLLOW-UP TO THE PREVIOUS TASK. " + followup_mode
+                    + " Answer in Russian.\n"
+                    + f"Previous user request:\n{previous_user[-3000:]}\n"
+                    + f"Previous assistant response:\n{previous_assistant[-1800:]}\n"
+                    + f"Current follow-up:\n{user_prompt}"
+                )
+                if self._conversation_repo:
+                    checkpoint_parts = []
+                    try:
+                        for entry in self._conversation_repo.get_session_terminal(session_id)[-8:]:
+                            value = str(entry.get("content") or "").strip()
+                            if value:
+                                checkpoint_parts.append(f"{entry.get('entry_type', 'terminal')}: {value[:700]}")
+                    except Exception as exc:
+                        logger.debug("Follow-up terminal checkpoint unavailable: %s", exc)
+                    try:
+                        for entry in self._conversation_repo.get_session_tools(session_id)[-12:]:
+                            checkpoint_parts.append(
+                                f"tool={entry.get('tool_name', 'unknown')} status={entry.get('status', 'unknown')}"
+                            )
+                    except Exception as exc:
+                        logger.debug("Follow-up tool checkpoint unavailable: %s", exc)
+                    if checkpoint_parts:
+                        task_intent_prompt += (
+                            "\nVERIFIED EXECUTION CHECKPOINT (latest session records):\n"
+                            + "\n".join(checkpoint_parts)[-5000:]
+                            + "\nUse this evidence. Do not claim unverified completion."
+                        )
+        workspace_task_requested = (not read_only_followup_requested) and bool(re.search(
+            r"\b(scan|inspect|read|open|search|find|edit|modify|write|run|execute|test|check|debug|build|deploy|browser|playwright|frontend|website|webpage|localhost|браузер|веб-прилож|сайт|интерфейс)\b|"
             r"(проскан|проверь|провер|прочитай|открой|найди|ищи|измени|исправ|создай|запусти|выполни|команд(у|ы|ой|ами)?|собери|протестир|отлад|рабоч(ем|ее) пространств|workspace)",
-            user_prompt,
+            task_intent_prompt,
             re.IGNORECASE,
         ))
+        browser_vision_task_requested = (not read_only_followup_requested) and bool(re.search(
+            r"\b(browser|playwright|frontend|website|webpage|localhost)\b|"
+            r"(браузер|веб-прилож|сайт|страниц|интерфейс)",
+            task_intent_prompt,
+            re.IGNORECASE,
+        ))
+        # Desktop requests must be detected independently from the selected chat strategy.
+        # The UI can submit AUTO even when the user expects ATM-like desktop execution.
+        desktop_task_requested = bool(re.search(
+            r"\b(desktop|screen|screenshot|mouse|keyboard|click|gui|graphical interface|open app|window|application|video|record|recording|screencast|screen capture|screen recording|demo|demonstration|tutorial|walkthrough|clip)\b|"
+            r"(экран|скриншот|мыш|клавиат|нажми|клик|графическ(ий|ого) интерфейс|окно приложен|приложен|рабочий стол|компьютер|видео|ролик|запис(ь|ать|и)|скринкаст|демонстрац|демо|инструкц|обучающ(ее|ий) видео|записать экран|запись экрана)",
+            task_intent_prompt,
+            re.IGNORECASE,
+        )) and not browser_vision_task_requested and not read_only_followup_requested
 
         loop_detector = AgentLoopDetector(max_empty_responses=2, max_repeated_tools=3, max_iterations=25)
+        allowed_tools = [] if read_only_followup_requested else self._select_tools_for_request(
+            AGENT_TOOLS_MANIFEST, task_intent_prompt, strategy_upper,
+            workspace_task_requested, desktop_task_requested,
+        )
+        requires_tool_calling = bool(allowed_tools)
 
         strict_enabled = self._resolve_strict_whitelist(enabled_models, user_id)
         if strict_enabled is not None:
@@ -307,7 +863,46 @@ class AgentLoopCoordinator:
                     session_id=session_id, role="user", content=user_prompt,
                     user_id=user_id, project_id=project_id,
                 )
+            self._persist_chat_message_memory(
+                message_id=saved_message_id, session_id=session_id,
+                user_id=user_id, project_id=project_id,
+                role="user", content=user_prompt,
+            )
             yield {"status": "message_saved", "message_id": saved_message_id}
+
+        desktop_preflight = None
+        if desktop_task_requested:
+            try:
+                # Check the actual local IDE process environment before model routing.
+                # This prevents a model from guessing based on a remote shell or DISPLAY.
+                desktop_preflight = desktop_control_service.status(user_id)
+            except Exception as exc:
+                desktop_preflight = {
+                    "supported": False,
+                    "armed": False,
+                    "reason": f"Local Desktop Control status check failed: {exc}",
+                }
+            logger.info(
+                "[AgentCoordinator] Desktop preflight: supported=%s backend=%s armed=%s reason=%s",
+                desktop_preflight.get("supported"),
+                desktop_preflight.get("backend"),
+                desktop_preflight.get("armed"),
+                desktop_preflight.get("reason"),
+            )
+            if not desktop_preflight.get("supported"):
+                reason = desktop_preflight.get("reason") or "Desktop Control reported unavailable without a reason."
+                yield {"status": "error", "error_code": "DESKTOP_CONTROL_UNAVAILABLE", "error": f"Desktop Control недоступен: {reason}"}
+                yield {"status": "done"}
+                return
+            if not desktop_preflight.get("armed"):
+                backend = desktop_preflight.get("backend") or "local desktop"
+                yield {
+                    "status": "error",
+                    "error_code": "DESKTOP_CONTROL_NOT_ARMED",
+                    "error": f"Desktop Control доступен ({backend}), но не активирован. Включи Desktop Control в Settings и повтори запрос.",
+                }
+                yield {"status": "done"}
+                return
 
         logger.info(
             f"[AgentCoordinator] Loop start session='{session_id}', "
@@ -327,7 +922,7 @@ class AgentLoopCoordinator:
             self._conversation_repo.append_trace(session_id, "PHASE", "Retrieving context...")
 
         memory_context_str = ""
-        if self._context_builder:
+        if self._context_builder and not desktop_task_requested and not browser_vision_task_requested:
             try:
                 # Memory retrieval precedes model routing: independent of provider and orchestrator mode.
                 yield {
@@ -345,8 +940,8 @@ class AgentLoopCoordinator:
 
                 context_task = asyncio.create_task(
                     self._context_builder.build_optimal_context(
-                        user_prompt=user_prompt, session_id=session_id,
-                        user_id=user_id, project_id=project_id, max_context_tokens=8000,
+                        user_prompt=task_intent_prompt, session_id=session_id,
+                        user_id=user_id, project_id=project_id, max_context_tokens=3000,
                         trace_callback=queue_memory_event,
                     )
                 )
@@ -433,12 +1028,11 @@ class AgentLoopCoordinator:
             bool(strict_enabled) if strict_enabled is not None
             else plan_features.get("local_byok") is True and plan_features.get("local_models") is True
         )
-        if strategy_upper in ("CODING", "ATM") and self._architect_agent and architect_has_entitled_models:
+        if strategy_upper in ("CODING", "ATM") and not browser_vision_task_requested and self._architect_agent and architect_has_entitled_models:
             yield {
                 "status": "phase",
-                "label": "ATM Planning: Architect analyzing...",
+                "label": "ATM Planning: Preparing execution checklist...",
                 "role": "Architect",
-                "model": atm_architect_model or "auto"
             }
             arch_res = await self._architect_agent.consult(
                 user_prompt=user_prompt, project_id=project_id,
@@ -468,7 +1062,7 @@ class AgentLoopCoordinator:
                     scores={},
                     user_prompt=user_prompt,
                     enabled_models=strict_enabled,
-                    required_capability="chat_completion"
+                    required_capability="vision" if desktop_task_requested else "chat_completion"
                 )
                 for mid in routed_model_ids:
                     prov = mid.split("/", 1)[0] if "/" in mid else "unknown"
@@ -491,6 +1085,16 @@ class AgentLoopCoordinator:
             )
             if metadata is None:
                 logger.warning("[AgentCoordinator] Rejecting unregistered model: %s", model_id)
+                continue
+            if desktop_task_requested and "vision" not in (metadata.capabilities or []):
+                logger.info("[AgentCoordinator] Excluding non-vision model for desktop task: %s", model_id)
+                continue
+            if requires_tool_calling and not getattr(metadata, "supports_function_calling", True):
+                logger.info("[AgentCoordinator] Excluding model without tool calling: %s", model_id)
+                if self._conversation_repo:
+                    self._conversation_repo.append_trace(
+                        session_id, "SKIP", f"{model_id}: model does not support tool calling"
+                    )
                 continue
 
             provider_id = (metadata.provider or "").lower()
@@ -555,6 +1159,8 @@ class AgentLoopCoordinator:
                 err_msg = route_error
             elif strategy_upper == "LOCAL":
                 err_msg = "No eligible local models are available. Configure a local provider and select at least one model in Settings → Providers."
+            elif desktop_task_requested:
+                err_msg = "Desktop Control requires a selected vision-capable model. Enable a vision model such as Gemini 2.5 Flash in Settings → Providers."
             else:
                 err_msg = "No eligible models are available for the selected strategy. Check Settings → Providers and your provider API keys."
             if self._conversation_repo:
@@ -567,18 +1173,59 @@ class AgentLoopCoordinator:
         if self._conversation_repo:
             db_messages = self._conversation_repo.get_session_messages(session_id)
         history_source = db_messages if db_messages else list(messages)
-        trimmed_history = history_source[-6:]
+        # Desktop tasks are self-contained actions. Do not replay unrelated chat,
+        # tool output, project rules, memory, or Architect plans into the vision model.
+        trimmed_history = (
+            [next((m for m in reversed(history_source) if m.get("role") == "user"), {"role": "user", "content": user_prompt})]
+            if desktop_task_requested else
+            [{"role": "user", "content": task_intent_prompt}]
+            if browser_vision_task_requested or read_only_followup_requested else history_source[-6:]
+        )
 
-        system_prompt_blocks = [RUNTIMEFORCE_ATM_SYSTEM_DIRECTIVE.strip()]
-        if proj_context:
-            system_prompt_blocks.append(f"### PROJECT CONTEXT:\n{proj_context}")
-        if proj_rules:
-            system_prompt_blocks.append(f"### RULES OF ENGAGEMENT:\n{proj_rules}")
-        if memory_context_str:
-            system_prompt_blocks.append(f"### KNOWLEDGE GRAPH & DECISION MEMORY:\n{memory_context_str}")
-        if architect_guidance:
-            system_prompt_blocks.append(f"### ATM ACTION PLAN:\n{architect_guidance}")
+        if desktop_task_requested:
+            system_prompt_blocks = [DESKTOP_TASK_SYSTEM_DIRECTIVE]
+            # Keep only a small project locator when it helps save the requested artifact.
+            if proj_context:
+                project_locator = str(proj_context).strip()[:2000]
+                if project_locator:
+                    system_prompt_blocks.append(f"### PROJECT LOCATION (limited context):\\n{project_locator}")
+        elif browser_vision_task_requested:
+            # Keep browser requests independent from potentially large project rules.
+            system_prompt_blocks = [BROWSER_TEST_SYSTEM_DIRECTIVE]
+        else:
+            system_prompt_blocks = [RUNTIMEFORCE_ATM_SYSTEM_DIRECTIVE.strip()]
+            if proj_context:
+                system_prompt_blocks.append(f"### PROJECT CONTEXT:\\n{proj_context}")
+            if proj_rules:
+                system_prompt_blocks.append(f"### RULES OF ENGAGEMENT:\\n{proj_rules}")
+            if memory_context_str:
+                system_prompt_blocks.append(f"### KNOWLEDGE GRAPH & DECISION MEMORY:\\n{memory_context_str}")
+            if architect_guidance:
+                system_prompt_blocks.append(f"### ATM ACTION PLAN:\\n{architect_guidance}")
+        workspace_root = (
+            getattr(driver, "root", None)
+            or getattr(driver, "root_path", None)
+            or getattr(driver, "workspace_root", None)
+        )
+        if workspace_root:
+            system_prompt_blocks.append(
+                "### CONNECTED WORKSPACE ROOT:\n"
+                + str(workspace_root)
+                + "\nUse this exact project root. Use relative paths or '.' for cwd; do not assume a '/workspace' mount."
+            )
 
+        if desktop_preflight is not None:
+            system_prompt_blocks.append(
+                "### VERIFIED LOCAL DESKTOP PREFLIGHT (programmatic, not model inference):\n"
+                + json.dumps(desktop_preflight, ensure_ascii=False, sort_keys=True)
+                + "\nThe local IDE process has already verified this exact status. Do not claim otherwise."
+            )
+
+        system_prompt_blocks.append(
+            "### RESPONSE LANGUAGE:\n"
+            "Always respond to the user in Russian unless the user explicitly requests another language. "
+            "Keep source code, commands, identifiers, logs, and required technical literals in their original language."
+        )
         combined_system_prompt = "\n\n".join(system_prompt_blocks)
         agent_messages: List[Dict[str, Any]] = [
             {"role": "system", "content": combined_system_prompt}
@@ -587,14 +1234,31 @@ class AgentLoopCoordinator:
             agent_messages.append({"role": m["role"], "content": m["content"]})
 
         final_text = ""
+        tool_execution_counts: Dict[str, int] = {}
+        executed_command_signatures: set[str] = set()
+        completed_browser_tools: set[str] = set()
+        total_tool_executions = 0
+        if resume_followup_requested and self._conversation_repo:
+            try:
+                for entry in self._conversation_repo.get_session_terminal(session_id)[-20:]:
+                    if str(entry.get("entry_type") or "") != "input":
+                        continue
+                    previous_command = str(entry.get("content") or "").strip()
+                    if previous_command.startswith("$ "):
+                        previous_command = previous_command[2:].strip()
+                    if previous_command:
+                        executed_command_signatures.add(
+                            hashlib.sha256(previous_command.encode("utf-8")).hexdigest()
+                        )
+            except Exception as exc:
+                logger.debug("Previous command checkpoint unavailable: %s", exc)
         active_specialist_index = 0
         cooldown_providers = set()
         provider_failures = {}
+        attempted_providers = set()
         force_no_tools = False
-        # Advertise the complete tool catalogue so the model can identify the
-        # requested capability. Every invocation is still checked against the
-        # server-verified plan feature immediately before dispatch below.
-        allowed_tools = list(AGENT_TOOLS_MANIFEST)
+        # Tool catalog was filtered before routing so incompatible models
+        # never receive requests they cannot execute.
 
         for iteration in range(1, MAX_AGENT_ITERATIONS + 1):
             iter_limit_err = loop_detector.check_max_iterations(iteration)
@@ -611,6 +1275,17 @@ class AgentLoopCoordinator:
                 specialist_model = active_candidates[active_specialist_index]
                 model_id = specialist_model["model_id"]
                 provider = specialist_model.get("provider", "unknown").lower()
+                model_metadata = (
+                    self._llm_router.registry.get_model(model_id)
+                    if self._llm_router and getattr(self._llm_router, "registry", None)
+                    else None
+                )
+                model_tools = effective_tools
+                if model_tools is not None and model_metadata and "vision" not in (model_metadata.capabilities or []):
+                    model_tools = [
+                        tool for tool in model_tools
+                        if not str((tool.get("function") or {}).get("name") or "").startswith("desktop_")
+                    ]
 
                 if not is_manual_override and provider in cooldown_providers:
                     active_specialist_index += 1
@@ -633,12 +1308,78 @@ class AgentLoopCoordinator:
                     current_step_role = "Agent"
 
                 request_messages, request_tokens, request_limit, removed_history = self._prepare_messages_for_model(
-                    agent_messages, model_id, provider, effective_tools
+                    agent_messages, model_id, provider, model_tools
                 )
-                if request_tokens > request_limit:
+                # First recovery tier: compact tool descriptions without changing
+                # tool names, argument schemas, task text, or execution state.
+                if request_tokens > request_limit - 512 and model_tools:
+                    compact_tools = self._compact_tool_schemas(model_tools)
+                    compact_messages, compact_tokens, compact_limit, compact_removed = self._prepare_messages_for_model(
+                        agent_messages, model_id, provider, compact_tools
+                    )
+                    if compact_tokens < request_tokens:
+                        model_tools = compact_tools
+                        request_messages, request_tokens, request_limit = (
+                            compact_messages, compact_tokens, compact_limit
+                        )
+                        removed_history += compact_removed + 1
+                output_budget = self._output_budget_for_request(model_id, request_tokens, request_limit)
+                if request_tokens > request_limit and browser_vision_task_requested and model_tools:
+                    # Last-resort browser request: remove redundant navigation tool,
+                    # verbose schema descriptions and optional system wording.
+                    essential_browser_tools = {
+                        "execute_command", "write_workspace_file", "browser_launch",
+                        "browser_screenshot", "browser_inspect", "browser_close",
+                    }
+                    compact_tools = []
+                    compact_descriptions = {
+                        "execute_command": "Run a shell command in the workspace.",
+                        "write_workspace_file": "Write a file in the workspace.",
+                        "browser_launch": "Launch isolated Chromium, optionally at a URL.",
+                        "browser_screenshot": "Capture the current Chromium page.",
+                        "browser_inspect": "Inspect page UI and JavaScript errors.",
+                        "browser_close": "Close the Chromium session.",
+                    }
+                    for tool in model_tools:
+                        function = (tool.get("function") or {})
+                        name = str(function.get("name") or "")
+                        if name not in essential_browser_tools:
+                            continue
+                        compact_tool = json.loads(json.dumps(tool))
+                        compact_function = compact_tool["function"]
+                        compact_function["description"] = compact_descriptions[name]
+                        parameters = compact_function.get("parameters") or {}
+                        for prop in (parameters.get("properties") or {}).values():
+                            if isinstance(prop, dict):
+                                prop.pop("description", None)
+                        compact_tools.append(compact_tool)
+
+                    if compact_tools:
+                        model_tools = compact_tools
+                        request_messages, request_tokens, request_limit, compacted_again = self._prepare_messages_for_model(
+                            agent_messages, model_id, provider, model_tools
+                        )
+                        if request_messages and request_tokens > request_limit - 512:
+                            request_messages[0]["content"] = (
+                                "Create a minimal web app in the workspace. Start its server, "
+                                "open its URL in Chromium, inspect the UI and JavaScript errors, "
+                                "fix confirmed defects, and capture a final screenshot. "
+                                "Use only the provided workspace and browser tools."
+                            )
+                            request_tokens = self._estimate_request_tokens(request_messages, model_tools)
+                        removed_history += compacted_again + 1
+                        output_budget = self._output_budget_for_request(model_id, request_tokens, request_limit)
+                        yield {
+                            "status": "phase",
+                            "label": f"Using minimal Chromium request for {model_id}",
+                            "role": "Router",
+                            "detail": "Removed redundant tool schema and optional prompt text while preserving the task",
+                        }
+                if request_tokens > request_limit or output_budget < 512:
                     error_details = (
-                        f"Prompt exceeds model request budget: estimated {request_tokens} tokens, "
-                        f"limit {request_limit}. Active task and system instructions were preserved."
+                        f"Prompt exceeds model request budget: estimated {request_tokens} input tokens, "
+                        f"limit {request_limit}; at least 512 output tokens must remain. "
+                        "Active task and system instructions were preserved."
                     )
                     error_code = "PROMPT_TOO_LARGE"
                     logger.info(
@@ -660,9 +1401,10 @@ class AgentLoopCoordinator:
                     yield {
                         "status": "phase", "label": f"Adapting context for {model_id}",
                         "role": "Router",
-                        "detail": f"Removed {removed_history} older chat messages; active task preserved",
+                        "detail": f"Compacted {removed_history} obsolete history/context items; active task preserved",
                     }
 
+                attempted_providers.add(provider)
                 logger.info(
                     "[AgentCoordinator] MODEL TRY session=%s iteration=%s model=%s provider=%s strategy=%s",
                     session_id, iteration, model_id, provider, strategy_upper
@@ -676,6 +1418,11 @@ class AgentLoopCoordinator:
                 }
                 if self._conversation_repo:
                     self._conversation_repo.append_trace(session_id, "TRY", f"Attempting: {model_id}")
+                yield {
+                    "status": "phase",
+                    "label": "Waiting for model response...",
+                    "role": current_step_role,
+                }
 
                 has_chunk_error, error_details = False, ""
                 error_code = ""
@@ -689,8 +1436,9 @@ class AgentLoopCoordinator:
                     "provider": provider,
                     "temperature": temperature,
                     "user_id": user_id,
-                    "tools": effective_tools,
+                    "tools": model_tools,
                     "strategy": strategy,
+                    "max_tokens": output_budget,
                 }
                 async for chunk in self._orchestrator.stream_completion(**stream_kwargs):
                     status = chunk.get("status")
@@ -709,30 +1457,69 @@ class AgentLoopCoordinator:
                         error_details = chunk.get("error", "Unknown")
                         error_code = chunk.get("error_code", "")
                         # Learn provider-reported request/TPM ceilings for subsequent turns.
-                        limit_match = re.search(
-                            r"(?:limit|maximum)[^0-9]{0,24}(\\d+).*?(?:requested|used)[^0-9]{0,24}(\\d+)|"
-                            r"(?:requested|used)[^0-9]{0,24}(\\d+).*?(?:limit|maximum)[^0-9]{0,24}(\\d+)",
-                            str(error_details), re.IGNORECASE | re.DOTALL,
-                        )
-                        if limit_match:
-                            values = [int(value) for value in limit_match.groups() if value]
-                            reported_limit = min(values) if values else 0
-                            if reported_limit >= 512:
-                                self._model_request_limits[model_id] = max(512, int(reported_limit * 0.85))
+                        reported_limit, reported_requested = self._reported_request_limit(error_details)
+                        if reported_limit >= 512:
+                            self._model_request_limits[model_id] = max(512, int(reported_limit * 0.85))
+                            logger.info(
+                                "[AgentCoordinator] Learned request ceiling model=%s limit=%s requested=%s safe_limit=%s",
+                                model_id, reported_limit, reported_requested,
+                                self._model_request_limits[model_id],
+                            )
 
                         error_retry_after = chunk.get("retry_after", 0) or 0
                         logger.warning(
                             "[AgentCoordinator] MODEL ERROR session=%s model=%s provider=%s code=%s error=%s",
                             session_id, model_id, provider, chunk.get("error_code", "unknown"), str(error_details)[:500]
                         )
-                        partial_output_failure = bool(iteration_text or tool_calls)
+                        context_limit_error = self._is_context_limit_error(error_details)
+                        partial_output_failure = bool(iteration_text or tool_calls) and not context_limit_error
                         if chunk.get("error_code") in ("STREAM_DROPPED", "TIMEOUT", "LOCAL_TIMEOUT", "LOCAL_UNREACHABLE"):
                             is_stream_dropped = True
                         break
 
+                if has_chunk_error and self._is_context_limit_error(error_details):
+                    # A context-limit rejection is a recoverable model-capacity
+                    # failure. Preserve any partial text as an explicit handoff
+                    # checkpoint and continue with the next enabled candidate.
+                    if tool_calls:
+                        iteration_success = True
+                        break
+                    if iteration_text.strip():
+                        agent_messages.append({
+                            "role": "assistant",
+                            "content": iteration_text,
+                        })
+                        agent_messages.append({
+                            "role": "system",
+                            "content": (
+                                "MODEL HANDOFF CHECKPOINT: The previous model stopped because its context "
+                                "limit was reached. Continue the same active task from the last complete "
+                                "point in the preceding assistant message. Do not repeat completed work. "
+                                "Use existing tool results and verify the current workspace state before "
+                                "repeating any action."
+                            ),
+                        })
+                    if self._conversation_repo:
+                        self._conversation_repo.append_trace(
+                            session_id, "HANDOFF",
+                            f"{model_id}: context limit reached; continuing with the next enabled model",
+                        )
+                    logger.info(
+                        "[AgentCoordinator] CONTEXT HANDOFF session=%s from=%s partial_chars=%s",
+                        session_id, model_id, len(iteration_text),
+                    )
+                    iteration_text = ""
+                    final_text = ""
+                    active_specialist_index += 1
+                    continue
+
                 if partial_output_failure:
                     err_msg = "The selected model failed after response output began. Automatic fallback was stopped to avoid mixing answers."
                     logger.warning("[AgentCoordinator] %s (%s)", err_msg, model_id)
+                    self._persist_failed_task_message(
+                        session_id=session_id, user_id=user_id, project_id=project_id,
+                        error_text=err_msg,
+                    )
                     yield {"status": "error", "error_code": "PARTIAL_RESPONSE_FAILURE", "error": err_msg}
                     yield {"status": "done"}
                     return
@@ -743,6 +1530,17 @@ class AgentLoopCoordinator:
                     if parsed_tools:
                         tool_calls = parsed_tools
                         iteration_text = clean_text
+
+                if error_code == "UNSUPPORTED_TOOL_CALLING":
+                    if model_metadata is not None:
+                        model_metadata.supports_function_calling = False
+                    logger.info("[AgentCoordinator] Model %s does not support tools; trying next enabled model.", model_id)
+                    if self._conversation_repo:
+                        self._conversation_repo.append_trace(
+                            session_id, "SKIP", f"{model_id}: provider rejected tool calling"
+                        )
+                    active_specialist_index += 1
+                    continue
 
                 if error_code in ("PROVIDER_COOLDOWN", "PROVIDER_AUTH_FAILURE"):
                     cooldown_providers.add(provider)
@@ -785,14 +1583,16 @@ class AgentLoopCoordinator:
                 active_specialist_index += 1
 
             if not iteration_success:
-                if provider_failures and all(
-                    str(model.get("provider", "unknown")).lower() in provider_failures
-                    for model in active_candidates
-                ):
+                if provider_failures and attempted_providers and attempted_providers.issubset(provider_failures):
                     provider_summary = "; ".join(
                         f"{provider}: {message}" for provider, message in sorted(provider_failures.items())
                     )
-                    err_msg = f"No enabled provider is currently available. {provider_summary}"
+                    err_msg = (
+                        "No selected provider is currently available. "
+                        f"{provider_summary} "
+                        "AUTO can fall back only to other enabled and selected models. "
+                        "Wait for the provider cooldown or enable another provider/model in Settings -> Providers."
+                    )
                 else:
                     err_msg = f"All candidate models failed: {error_details or 'No model returned a response.'}"
                 logger.error(
@@ -801,6 +1601,10 @@ class AgentLoopCoordinator:
                 )
                 if self._conversation_repo:
                     self._conversation_repo.append_trace(session_id, "ERROR", err_msg)
+                    self._persist_failed_task_message(
+                        session_id=session_id, user_id=user_id, project_id=project_id,
+                        error_text=err_msg,
+                    )
                 yield {"status": "error", "error": err_msg}
                 yield {"status": "done"}
                 return
@@ -823,15 +1627,40 @@ class AgentLoopCoordinator:
                     continue
 
             if not tool_calls:
+                if browser_vision_task_requested:
+                    missing_steps = self._browser_task_missing_steps(completed_browser_tools)
+                    if missing_steps:
+                        if iteration < MAX_AGENT_ITERATIONS - 1:
+                            agent_messages.append({"role": "assistant", "content": iteration_text})
+                            agent_messages.append({
+                                "role": "user",
+                                "content": (
+                                    "Задача ещё не завершена. Выполни недостающие подтверждённые шаги: "
+                                    + ", ".join(missing_steps)
+                                    + ". Не повторяй уже успешно выполненные действия. "
+                                    "После проверки интерфейса и JavaScript-ошибок сделай финальный скриншот."
+                                ),
+                            })
+                            continue
+                        error_text = "Браузерная задача не завершена. Не подтверждены шаги: " + ", ".join(missing_steps)
+                        self._persist_failed_task_message(
+                            session_id=session_id, user_id=user_id, project_id=project_id,
+                            error_text=error_text,
+                        )
+                        yield {"status": "error", "error_code": "BROWSER_TASK_INCOMPLETE", "error": error_text}
+                        yield {"status": "done"}
+                        return
                 break
 
             tool_loop_err = loop_detector.check_tool_loop(tool_calls)
             if tool_loop_err:
+                agent_messages.append({"role": "assistant", "content": iteration_text})
                 agent_messages.append({
                     "role": "system",
-                    "content": "SYSTEM DIRECTIVE: Repeated tool calls detected. Stop repeating tools and synthesize final output now.",
+                    "content": "Repeated identical tool calls were detected. Do not call tools again. Explain the observed result or limitation and provide the best supported final response.",
                 })
                 force_no_tools = True
+                continue
 
             formatted_tool_calls = []
             for c in tool_calls:
@@ -870,8 +1699,47 @@ class AgentLoopCoordinator:
                 tool_name = str(call.get("name") or "").strip()
                 if not tool_name:
                     continue
-
+                total_tool_executions += 1
+                tool_execution_counts[tool_name] = tool_execution_counts.get(tool_name, 0) + 1
                 args_raw = call.get("arguments", {})
+                if isinstance(args_raw, str):
+                    try:
+                        guard_args = json.loads(args_raw)
+                    except Exception:
+                        guard_args = {"raw": args_raw}
+                else:
+                    guard_args = args_raw if isinstance(args_raw, dict) else {}
+                if tool_name == "execute_command":
+                    command_text = str(guard_args.get("command") or "").strip()
+                    command_signature = hashlib.sha256(command_text.encode("utf-8")).hexdigest()
+                    if command_signature in executed_command_signatures:
+                        error_text = "Остановка: агент повторно запросил уже выполненную команду. Используй сохранённый результат и выбери другой шаг."
+                        self._persist_failed_task_message(
+                            session_id=session_id, user_id=user_id, project_id=project_id,
+                            error_text=error_text,
+                        )
+                        yield {"status": "error", "error_code": "REPEATED_COMMAND", "error": error_text}
+                        yield {"status": "done"}
+                        return
+                    executed_command_signatures.add(command_signature)
+                    if tool_execution_counts[tool_name] > 5:
+                        error_text = "Остановка: достигнут лимит 5 shell-команд за один запуск. Результаты сохранены; продолжение возможно с последнего подтверждённого шага."
+                        self._persist_failed_task_message(
+                            session_id=session_id, user_id=user_id, project_id=project_id,
+                            error_text=error_text,
+                        )
+                        yield {"status": "error", "error_code": "TOOL_BUDGET_EXCEEDED", "error": error_text}
+                        yield {"status": "done"}
+                        return
+                if total_tool_executions > 16:
+                    error_text = "Остановка: достигнут лимит 16 вызовов инструментов за один запуск. Результаты сохранены; продолжи с последнего подтверждённого шага."
+                    self._persist_failed_task_message(
+                        session_id=session_id, user_id=user_id, project_id=project_id,
+                        error_text=error_text,
+                    )
+                    yield {"status": "error", "error_code": "TOOL_BUDGET_EXCEEDED", "error": error_text}
+                    yield {"status": "done"}
+                    return
                 arguments_json = json.dumps(args_raw, ensure_ascii=False) if isinstance(args_raw, dict) else str(args_raw)
 
                 if self._conversation_repo:
@@ -907,7 +1775,51 @@ class AgentLoopCoordinator:
                     yield {"status": "done"}
                     return
                 else:
-                    result = await ToolDispatcherService.dispatch(tool_name, arguments_json, driver)
+                    tool_timeout = (
+                        45.0 if tool_name == "execute_command"
+                        else 45.0 if tool_name in ("desktop_screenshot", "desktop_record_start", "desktop_record_stop", "browser_launch", "browser_navigate", "browser_screenshot")
+                        else 30.0
+                    )
+                    tool_task = asyncio.create_task(
+                        ToolDispatcherService.dispatch(
+                            tool_name, arguments_json, driver, user_id=user_id
+                        )
+                    )
+                    tool_started_at = asyncio.get_running_loop().time()
+                    result = None
+                    while result is None:
+                        elapsed = asyncio.get_running_loop().time() - tool_started_at
+                        remaining = tool_timeout - elapsed
+                        if remaining <= 0:
+                            tool_task.cancel()
+                            await asyncio.gather(tool_task, return_exceptions=True)
+                            result = {
+                                "success": False,
+                                "error_code": "TOOL_TIMEOUT",
+                                "error": f"Tool '{tool_name}' timed out after {int(tool_timeout)} seconds.",
+                            }
+                            break
+                        done, _ = await asyncio.wait({tool_task}, timeout=min(8.0, remaining))
+                        if done:
+                            try:
+                                result = tool_task.result()
+                            except asyncio.CancelledError:
+                                result = {
+                                    "success": False,
+                                    "error_code": "TOOL_CANCELLED",
+                                    "error": f"Tool '{tool_name}' was cancelled.",
+                                }
+                            except Exception as exc:
+                                result = {"success": False, "error": str(exc)}
+                            break
+                        elapsed = int(asyncio.get_running_loop().time() - tool_started_at)
+                        yield {
+                            "status": "tool_progress",
+                            "tool_id": tool_id,
+                            "tool_name": tool_name,
+                            "elapsed_seconds": elapsed,
+                            "label": f"Tool {tool_name} is still running ({elapsed}s)...",
+                        }
 
                 cmd_str = args_raw.get("command", "") if isinstance(args_raw, dict) else ""
                 out_text = result.get("stdout") or result.get("stderr") or result.get("message") or ""
@@ -927,29 +1839,70 @@ class AgentLoopCoordinator:
                     if result.get("stderr"):
                         self._conversation_repo.append_terminal(session_id, "stderr", result["stderr"])
 
+                succeeded = result.get("success") is True or (
+                    "success" not in result and result.get("exit_code", 0) == 0 and not result.get("error")
+                )
+                if succeeded and browser_vision_task_requested:
+                    completed_browser_tools.add(tool_name)
                 if self._conversation_repo:
-                    self._conversation_repo.append_trace(session_id, "DONE", f"Completed: {tool_name}")
+                    trace_status = "DONE" if succeeded else "ERROR"
+                    trace_message = (
+                        f"Completed: {tool_name}" if succeeded
+                        else f"Failed: {tool_name} — {result.get('error') or result.get('stderr') or 'tool returned an error'}"
+                    )
+                    self._conversation_repo.append_trace(session_id, trace_status, trace_message)
                     self._conversation_repo.save_tool_execution(
-                        session_id, tool_id, tool_name,
-                        "success" if result.get("exit_code", 0) == 0 else "error",
+                        session_id, tool_id, tool_name, "success" if succeeded else "error",
                     )
 
+                # Keep screenshots out of trace/UI JSON payloads. Attach the image
+                # as a native multimodal tool result so vision-capable models can inspect it.
+                image_data_url = result.get("image_data_url") if tool_name in ("desktop_screenshot", "browser_screenshot") else None
+                public_result = {key: value for key, value in result.items() if key != "image_data_url"}
+                self._persist_tool_result_memory(
+                    session_id=session_id, user_id=user_id, project_id=project_id,
+                    tool_id=str(tool_id), tool_name=tool_name,
+                    arguments=arguments_json, result=public_result,
+                )
                 yield {
                     "status": "tool_end",
                     "tool_id": tool_id,
                     "tool_name": tool_name,
-                    "result": json.dumps(result, ensure_ascii=False)
+                    "result": json.dumps(public_result, ensure_ascii=False)
                 }
 
                 agent_messages.append({
                     "role": "tool", "tool_call_id": tool_id,
-                    "content": json.dumps(result, ensure_ascii=False),
+                    "content": json.dumps(public_result, ensure_ascii=False),
                 })
+                if not succeeded:
+                    agent_messages.append({
+                        "role": "system",
+                        "content": (
+                            "The previous tool call failed. Do not repeat the same command or "
+                            "the same tool arguments. Inspect the exact error and choose a smaller, "
+                            "different recovery step. If recovery is unsafe or blocked, stop and "
+                            "report only the verified state in Russian."
+                        ),
+                    })
+                if image_data_url:
+                    agent_messages.append({
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": "Inspect this current screenshot and use it to choose the next safe action. If this is a browser screenshot, evaluate the rendered application UI and report visible defects."},
+                            {"type": "image_url", "image_url": {"url": image_data_url}},
+                        ],
+                    })
 
         if self._conversation_repo and final_text.strip():
-            self._conversation_repo.append_message(
+            assistant_message_id = self._conversation_repo.append_message(
                 session_id=session_id, role="assistant", content=final_text,
                 user_id=user_id, project_id=project_id,
+            )
+            self._persist_chat_message_memory(
+                message_id=assistant_message_id, session_id=session_id,
+                user_id=user_id, project_id=project_id,
+                role="assistant", content=final_text,
             )
 
         yield {"status": "done"}

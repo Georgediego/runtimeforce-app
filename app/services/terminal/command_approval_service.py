@@ -11,6 +11,7 @@ class CommandApprovalService:
         self.db = db
         self._pending: Dict[str, Dict[str, Any]] = {}
         self._session_grants = set()
+        self._project_grants = set()
         self._lock = asyncio.Lock()
         self._context = ContextVar("rf_command_approval_context", default={})
         conn = self.db.get_connection()
@@ -63,6 +64,9 @@ class CommandApprovalService:
         target = str(details.get("target") or "local")
         digest = self._hash(command)
 
+        if project_id and (user_id, project_id) in self._project_grants:
+            return
+
         if self._has_persistent_grant(user_id, digest, target, workspace_id, project_id):
             return
         session_key = (user_id, session_id, digest, target)
@@ -90,7 +94,7 @@ class CommandApprovalService:
                 raise PermissionError("This exact command is already awaiting approval.")
             self._pending[pending_id] = record
         try:
-            approved = await asyncio.wait_for(future, timeout=300)
+            approved = await asyncio.wait_for(future, timeout=60)
         except asyncio.TimeoutError:
             async with self._lock:
                 self._pending.pop(pending_id, None)
@@ -110,7 +114,7 @@ class CommandApprovalService:
             } for item in self._pending.values() if item["user_id"] == user_id]
 
     async def decide(self, pending_id: str, user_id: str, choice: str):
-        allowed = {"once", "session", "workspace", "project", "always", "deny"}
+        allowed = {"once", "session", "workspace", "project", "project_all", "always", "deny"}
         if choice not in allowed:
             raise ValueError("Invalid approval choice.")
         async with self._lock:
@@ -128,6 +132,10 @@ class CommandApprovalService:
                 if not item["session_id"]:
                     raise ValueError("Session scope is unavailable for this command.")
                 self._session_grants.add((user_id, item["session_id"], item["command_hash"], item["target"]))
+            elif choice == "project_all":
+                if not item["project_id"]:
+                    raise ValueError("Project scope is unavailable for this command.")
+                self._project_grants.add((user_id, item["project_id"]))
             elif choice in ("workspace", "project", "always"):
                 scope_id = item["workspace_id"] if choice == "workspace" else item["project_id"] if choice == "project" else ""
                 if choice != "always" and not scope_id:
@@ -158,3 +166,4 @@ class CommandApprovalService:
                     item["future"].set_result(False)
             self._pending.clear()
             self._session_grants.clear()
+            self._project_grants.clear()

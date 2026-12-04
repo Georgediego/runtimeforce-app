@@ -2,13 +2,17 @@
 Graph Traversal Service implementing Breadth-First Search (BFS) over SQLite Graph Edges.
 """
 import logging
+import json
 from collections import deque
 from typing import List, Dict, Any, Optional, Set
 from app.repository.graph_db_repository import GraphDBRepository
 
 logger = logging.getLogger("runtimeforce.service.memory.graph_traversal")
 
-DEFAULT_RELATIONS = ["DEPENDS_ON", "CALLS", "CONTAINS", "USES", "RESOLVED_BY", "MODIFIED"]
+DEFAULT_RELATIONS = [
+    "DEPENDS_ON", "CALLS", "CONTAINS", "CONTAINS_QUERY", "RETRIEVED",
+    "USES", "RESOLVED_BY", "MODIFIED", "RELATED_TO", "MENTIONS",
+]
 
 class GraphTraversalService:
     def __init__(self, graph_repo: GraphDBRepository):
@@ -21,9 +25,10 @@ class GraphTraversalService:
         user_id: str,
         depth: int = 2,
         relation_types: Optional[List[str]] = None,
-        depth_decay: float = 0.7
+        depth_decay: float = 0.7,
+        session_id: str = "",
     ) -> Dict[str, Any]:
-        if not start_node_ids:
+        if not start_node_ids or not session_id:
             return {"nodes": [], "edges": []}
 
         allowed_relations = set(relation_types) if relation_types else set(DEFAULT_RELATIONS)
@@ -51,11 +56,17 @@ class GraphTraversalService:
 
             cur.execute(
                 """
-                SELECT id, source_id, target_id, relation_type, weight 
-                FROM graph_edges 
-                WHERE source_id = ? OR target_id = ?
+                SELECT edge.id, edge.source_id, edge.target_id, edge.relation_type, edge.weight
+                FROM graph_edges AS edge
+                JOIN graph_nodes AS source ON source.id = edge.source_id
+                JOIN graph_nodes AS target ON target.id = edge.target_id
+                WHERE (edge.source_id = ? OR edge.target_id = ?)
+                  AND source.project_id = ? AND source.user_id = ?
+                  AND target.project_id = ? AND target.user_id = ?
+                  AND json_extract(source.attributes_json, '$.session_id') = ?
+                  AND json_extract(target.attributes_json, '$.session_id') = ?
                 """,
-                (current_id, current_id)
+                (current_id, current_id, project_id, user_id, project_id, user_id, session_id, session_id)
             )
             edges = [dict(r) for r in cur.fetchall()]
 
@@ -83,12 +94,24 @@ class GraphTraversalService:
         if traversed_node_ids:
             placeholders = ",".join("?" for _ in traversed_node_ids)
             cur.execute(
-                f"SELECT * FROM graph_nodes WHERE id IN ({placeholders}) AND project_id = ? AND user_id = ?",
-                (*traversed_node_ids, project_id, user_id)
+                f"""
+                SELECT node.*, embedding.text_content, embedding.vector_json
+                FROM graph_nodes AS node
+                LEFT JOIN node_embeddings AS embedding ON embedding.node_id = node.id
+                WHERE node.id IN ({placeholders})
+                  AND node.project_id = ? AND node.user_id = ?
+                  AND json_extract(node.attributes_json, '$.session_id') = ?
+                """,
+                (*traversed_node_ids, project_id, user_id, session_id)
             )
             for r in cur.fetchall():
                 node_dict = dict(r)
                 node_id = node_dict["id"]
+                try:
+                    node_dict["vector"] = json.loads(node_dict.get("vector_json") or "[]")
+                except (TypeError, ValueError):
+                    node_dict["vector"] = []
+                node_dict.pop("vector_json", None)
                 node_dict["traversal_weight"] = visited_nodes.get(node_id, 1.0)
                 node_records.append(node_dict)
 

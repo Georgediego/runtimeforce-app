@@ -78,18 +78,29 @@ class ToolFileExecutors:
             return {"error": str(e), "path": filepath}
 
     @staticmethod
-    async def scan_workspace(driver: IWorkspaceDriver, pattern: str = "**/*") -> Dict[str, Any]:
-        cmd = f"find . -type f -not -path '*/.*' -not -path './node_modules/*' -not -path './.venv/*' | head -300"
-        res = await driver.execute_command(cmd)
+    async def scan_workspace(driver: IWorkspaceDriver, pattern: str = "**/*", path: Optional[str] = None) -> Dict[str, Any]:
+        # A local workspace may intentionally be rooted at "/" to grant the
+        # agent system-wide access. Keep that access, but never crawl virtual
+        # kernel filesystems or transient mount points during a project scan.
+        cmd = (
+            "find . "
+            "\\( -path './proc' -o -path './sys' -o -path './dev' "
+            "-o -path './run' -o -path './var/run' -o -path './var/lock' "
+            "-o -path './.git' -o -path './node_modules' -o -path './.venv' "
+            "-o -path './venv' -o -path './__pycache__' -o -path './.cache' "
+            "-o -path './lost+found' \\) -prune -o "
+            "-type f -not -path '*/.*' -not -path './swapfile' -print | head -300"
+        )
+        res = await driver.execute_command(cmd, cwd=path)
         stdout = res.get("stdout", "")
         files = [f.lstrip("./") for f in stdout.splitlines() if f.strip()]
-        return {"files": files, "count": len(files), "pattern": pattern}
+        return {"files": files, "count": len(files), "pattern": pattern, "path": path or getattr(driver, "root", ".")}
 
     @staticmethod
-    async def search_grep(driver: IWorkspaceDriver, query: str, file_pattern: str = "**/*") -> Dict[str, Any]:
+    async def search_grep(driver: IWorkspaceDriver, query: str, file_pattern: str = "**/*", path: Optional[str] = None) -> Dict[str, Any]:
         safe_query = query.replace("'", "'\\''")
         cmd = f"grep -rn --exclude-dir='.git' --exclude-dir='.venv' --exclude-dir='node_modules' '{safe_query}' . 2>/dev/null | head -100"
-        res = await driver.execute_command(cmd)
+        res = await driver.execute_command(cmd, cwd=path)
         stdout = res.get("stdout", "")
         matches = []
         for line in stdout.splitlines():
@@ -102,4 +113,4 @@ class ToolFileExecutors:
                     "line": parts[1],
                     "content": parts[2].strip()[:200],
                 })
-        return {"matches": matches[:100], "count": len(matches), "query": query}
+        return {"matches": matches[:100], "count": len(matches), "query": query, "path": path or getattr(driver, "root", ".")}

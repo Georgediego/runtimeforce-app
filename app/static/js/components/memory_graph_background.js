@@ -17,6 +17,7 @@ if (canvas && widget && widgetToggle && widgetRestore) {
     const token = () => String(authFrontendService.getToken?.() || "").replace(/^Bearer\\s+/i, "");
 
     let nodes = [], edges = [], activeIds = new Set();
+    let currentSessionId = "";
     let eventActiveIds = new Set(), eventActiveEdgeIds = new Set();
     let busy = false, memoryQueryActive = false, rotation = 0, rotationSpeed = .00115, raf = 0, lastFetch = 0, activityUntil = 0;
     let width = 0, height = 0, dpr = 1, lastFrameAt = 0, backgroundGlow = null;
@@ -159,7 +160,9 @@ if (canvas && widget && widgetToggle && widgetRestore) {
         busy = true; lastFetch = Date.now();
         try {
             const auth = token();
-            const response = await fetch(`/api/v1/memory/graph-status/${encodeURIComponent(pid)}`, {
+            if (!currentSessionId) { normalize({ nodes: [], edges: [], active_node_ids: [] }); return; }
+            const query = new URLSearchParams({ session_id: currentSessionId });
+            const response = await fetch(`/api/v1/memory/graph-status/${encodeURIComponent(pid)}?${query}`, {
                 headers: auth ? { Authorization: `Bearer ${auth}` } : {}
             });
             if (response.ok) normalize(await response.json());
@@ -352,7 +355,13 @@ if (canvas && widget && widgetToggle && widgetRestore) {
             if (isVisible()) loadGraph(true);
         }
     });
-    eventBus.on("session:selected", () => { activeIds.clear(); if (isVisible()) loadGraph(true); });
+    eventBus.on("session:selected", sessionId => {
+        currentSessionId = String(sessionId || "");
+        activeIds.clear();
+        eventActiveIds.clear();
+        eventActiveEdgeIds.clear();
+        if (isVisible()) loadGraph(true);
+    });
     window.addEventListener("storage", e => { if(e.key==="rf_active_project_id" && isVisible()) loadGraph(true); });
     document.addEventListener("visibilitychange", () => {
         if (document.hidden) stopRendering();

@@ -80,8 +80,9 @@ Respond in structured JSON format when creating plans."""
             f"[ArchitectAgent] Generating action plan for project {project_id}, plan={user_plan}"
         )
 
-        # Use override model or default to auto-selection by orchestrator
-        model_id = override_model if override_model and override_model != "auto" else "auto"
+        # This service contributes a deterministic checklist; all model reasoning
+        # and execution are handled by the main agent's strictly filtered pool.
+        model_id = "deterministic-checklist"
 
         # Build context for architectural decision
         context = await self._context_builder.build_optimal_context(
@@ -91,17 +92,22 @@ Respond in structured JSON format when creating plans."""
             project_id=project_id
         )
         
-        # Decompose task if no user plan provided
+        # Keep the architect checklist deterministic. The main ATM agent performs
+        # task reasoning and implementation using only the enabled model pool.
         if not user_plan:
-            decomposition = await self.decompose_task(user_prompt, context)
-            user_plan = decomposition.get("plan", "")
+            user_plan = (
+                "1. Inspect the connected workspace and relevant existing files.\n"
+                "2. Implement the requested change with the smallest safe scope.\n"
+                "3. Run focused tests and inspect every failure.\n"
+                "4. Verify the final behavior and report only confirmed results."
+            )
 
         recommendation = (
             "EXECUTION PLAN:\n"
             "1. Tool `read_workspace_file` / `search_grep`: Inspect target files and locate requirements.\n"
             "2. Tool `write_workspace_file`: Write or update implementation code directly to disk.\n"
             "3. Tool `execute_command`: Run tests or environment validation commands to verify correctness.\n"
-            "4. Tool `git_status` / `git_commit`: Verify changed files and finalize task."
+            "4. Git is optional: use Git tools only when the workspace is a Git repository and the user requests Git operations. Never require Git to finish a coding task."
         )
 
         if self._event_bus:

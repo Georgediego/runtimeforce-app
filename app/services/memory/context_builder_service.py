@@ -3,6 +3,7 @@ Builds the project memory context and records a compact trace of real SQLite ope
 """
 import asyncio
 import hashlib
+import json
 import logging
 import time
 from typing import Dict, Any, List, Optional, Callable
@@ -76,35 +77,23 @@ class ContextBuilderService(IContextBuilder):
         logger.info(f"Pipeline start: Building context for session={session_id}, project={project_id}")
         budget = self.calculate_token_budget(max_token_budget)
 
-        # Persist a compact, real project/session footprint so every active project
-        # develops a graph even before file/decision indexers have populated it.
-        # Stable IDs keep storage bounded to one project and one rolling node per session.
+        # Persist only the current chat session footprint. No project-wide bridge is
+        # created, so graph traversal cannot jump into another chat session.
         persist_started = await begin(
             "graph_persist", "Persisting project memory graph",
-            "Updating the project node and current conversation node",
+            "Updating the current conversation and query nodes",
         )
         graph_persisted = False
-        project_node_id = ""
         session_node_id = ""
         query_key = None
         query_node_id = None
         try:
-            project_key = hashlib.sha256(f"{user_id}:{project_id}".encode("utf-8")).hexdigest()[:24]
             session_key = hashlib.sha256(f"{user_id}:{project_id}:{session_id}".encode("utf-8")).hexdigest()[:24]
-            project_node_id = f"project-{project_key}"
             session_node_id = f"session-{session_key}"
             query_key = hashlib.sha256(
                 f"{user_id}:{project_id}:{session_id}:{time.time_ns()}".encode("utf-8")
             ).hexdigest()[:24]
             query_node_id = f"memory-query-{query_key}"
-            self.graph_memory.record_entity(
-                node_id=project_node_id,
-                user_id=user_id,
-                project_id=project_id,
-                node_type="Project",
-                label="Project memory",
-                attributes={"source": "orchestrator_context"},
-            )
             self.graph_memory.record_entity(
                 node_id=session_node_id,
                 user_id=user_id,
@@ -117,14 +106,6 @@ class ContextBuilderService(IContextBuilder):
                     "last_prompt": (user_prompt or "")[:2000],
                     "selected_memory_nodes": 0,
                 },
-            )
-            edge_key = hashlib.sha256(f"{project_node_id}:{session_node_id}".encode("utf-8")).hexdigest()[:24]
-            self.graph_memory.graph_repo.add_edge(
-                edge_id=f"edge-{edge_key}",
-                source_id=project_node_id,
-                target_id=session_node_id,
-                relation_type="CONTAINS",
-                weight=1.0,
             )
             self.graph_memory.record_entity(
                 node_id=query_node_id,
@@ -150,11 +131,11 @@ class ContextBuilderService(IContextBuilder):
             logger.exception("Failed to persist project/session graph footprint")
         await record(
             "graph_persist", "Persisting project memory graph",
-            "Project and conversation nodes saved" if graph_persisted else "Graph persistence failed; see local service log",
+            "Session conversation nodes saved" if graph_persisted else "Graph persistence failed; see local service log",
             persist_started,
-            active_node_ids=[value for value in (project_node_id, session_node_id, query_node_id) if value] if graph_persisted else [],
-            node_count=3 if graph_persisted else 0,
-            edge_count=2 if graph_persisted else 0,
+            active_node_ids=[value for value in (session_node_id, query_node_id) if value] if graph_persisted else [],
+            node_count=2 if graph_persisted else 0,
+            edge_count=1 if graph_persisted else 0,
         )
 
         stage_started = await begin("intent", "Intent analysis", "Extracting search terms from the prompt")
@@ -162,7 +143,9 @@ class ContextBuilderService(IContextBuilder):
         await record("intent", "Intent analysis", f"{len(intent.get('keywords', []))} search terms extracted", stage_started)
 
         stage_started = await begin("hybrid_search", "Hybrid memory search", "Querying SQLite and vector index")
-        quick_nodes = self.embeddings_repo.hybrid_search(user_prompt, project_id, top_k=5)
+        quick_nodes = self.embeddings_repo.hybrid_search(
+            user_prompt, project_id, top_k=20, user_id=user_id, session_id=session_id
+        )
         quick_ids = [str(n.get("node_id") or n.get("id")) for n in quick_nodes if n.get("node_id") or n.get("id")]
         await record(
             "hybrid_search", "Hybrid memory search",
@@ -170,13 +153,15 @@ class ContextBuilderService(IContextBuilder):
             stage_started, candidate_count=len(quick_nodes), active_node_ids=quick_ids,
         )
 
-        stage_started = await begin("context_cache", "Context cache", "Checking reusable memory context")
-        cache_hit, candidate_nodes = self.context_cache.get_delta_context(user_prompt, session_id, quick_nodes)
+        stage_started = await begin("context_cache", "Context cache", "Bypassing volatile cache for authoritative graph retrieval")
+        # Memory correctness takes priority over a process-local cache: it can be stale
+        # after new messages, file indexing, edits, or an application restart.
+        cache_hit, candidate_nodes = False, quick_nodes
         cached_ids = [str(n.get("node_id") or n.get("id")) for n in candidate_nodes if n.get("node_id") or n.get("id")]
         await record(
-            "context_cache", "Context cache " + ("HIT" if cache_hit else "MISS"),
-            f"{len(candidate_nodes)} cached/delta nodes reused" if cache_hit else "Full graph traversal required",
-            stage_started, cache_hit=bool(cache_hit), candidate_count=len(candidate_nodes),
+            "context_cache", "Context cache BYPASSED",
+            f"{len(candidate_nodes)} live candidates loaded from SQLite",
+            stage_started, cache_hit=False, candidate_count=len(candidate_nodes),
             active_node_ids=cached_ids,
         )
 
@@ -204,8 +189,14 @@ class ContextBuilderService(IContextBuilder):
                     conn = self.graph_memory.graph_repo.db.get_connection()
                     cur = conn.cursor()
                     cur.execute(
-                        "SELECT id FROM graph_nodes WHERE project_id=? AND user_id=? AND (label LIKE ? OR attributes_json LIKE ?) LIMIT 5",
-                        (project_id, user_id, f"%{kw}%", f"%{kw}%")
+                        """
+                        SELECT id FROM graph_nodes
+                        WHERE project_id=? AND user_id=?
+                          AND json_extract(attributes_json, '$.session_id') = ?
+                          AND (label LIKE ? OR attributes_json LIKE ?)
+                        LIMIT 5
+                        """,
+                        (project_id, user_id, session_id, f"%{kw}%", f"%{kw}%")
                     )
                     rows = cur.fetchall()
                     keyword_matches += len(rows)
@@ -217,13 +208,22 @@ class ContextBuilderService(IContextBuilder):
                 project_id=project_id,
                 user_id=user_id,
                 depth=2,
-                depth_decay=0.7
+                depth_decay=0.7,
+                session_id=session_id,
             )
             traversed_nodes = subgraph.get("nodes", [])
             traversed_edges = subgraph.get("edges", [])
             traversal_node_count = len(traversed_nodes)
             traversal_edge_count = len(traversed_edges)
-            selected_nodes = MemoryRankingService.rank_nodes(traversed_nodes, user_prompt)
+            try:
+                # Use the same 384-dimensional local engine that indexed graph nodes.
+                query_vector = self.embeddings_repo.embedding_engine.get_embedding(user_prompt)
+            except Exception as exc:
+                logger.warning("Memory ranking embedding unavailable; using lexical relevance: %s", exc)
+                query_vector = []
+            selected_nodes = MemoryRankingService.rank_nodes(
+                traversed_nodes, user_prompt, query_vector=query_vector
+            )
             await record(
                 "graph_traversal", "SQLite graph traversal (BFS)",
                 f"{len(start_node_ids)} seeds · {traversal_node_count} nodes · {traversal_edge_count} edges",
@@ -233,11 +233,13 @@ class ContextBuilderService(IContextBuilder):
                 active_edge_ids=[str(edge.get("id")) for edge in traversed_edges if edge.get("id")],
             )
 
-        stage_started = await begin("decision_lookup", "Decision memory lookup", "Loading saved project decisions")
-        decisions = self.decision_repo.get_decisions(project_id, user_id, limit=5)
+        stage_started = await begin("decision_lookup", "Decision memory lookup", "Excluding legacy project-wide decisions from this session")
+        # Legacy decisions are project-wide and have no chat-session ownership.
+        # Exclude them rather than leak another chat's decisions into this session.
+        decisions = []
         await record(
             "decision_lookup", "Decision memory lookup",
-            f"{len(decisions)} project decisions loaded",
+            "No cross-session decisions loaded",
             stage_started, decision_count=len(decisions),
         )
 
@@ -251,8 +253,24 @@ class ContextBuilderService(IContextBuilder):
             dec_lines = [f"- [{d['topic']}]: {d['decision']} (Rationale: {d['rationale']})" for d in decisions]
             parts.append("### ARCHITECTURAL DECISION MEMORY:\n" + "\n".join(dec_lines))
         if selected_nodes:
-            top_nodes = selected_nodes[:12]
-            node_lines = [f"- [{n['node_type'].upper()}] {n['label']} (Rank: {n.get('final_score', 0):.2f})" for n in top_nodes]
+            top_nodes = selected_nodes[:20]
+            node_ids = [str(node.get("id") or node.get("node_id") or "") for node in top_nodes]
+            indexed_text = self.embeddings_repo.get_text_for_nodes(
+                node_ids, project_id, user_id, session_id=session_id
+            )
+            node_lines = []
+            for node in top_nodes:
+                node_id = str(node.get("id") or node.get("node_id") or "")
+                try:
+                    attributes = json.loads(node.get("attributes_json") or "{}")
+                except (TypeError, ValueError):
+                    attributes = {}
+                detail = indexed_text.get(node_id) or attributes.get("summary") or attributes.get("content") or ""
+                label = str(node.get("label") or "Untitled memory")
+                node_lines.append(
+                    f"- [{str(node.get('node_type') or 'MEMORY').upper()}] {label}\n"
+                    f"  Details: {str(detail).strip()[:900]}"
+                )
             parts.append("### RELEVANT KNOWLEDGE GRAPH NODES:\n" + "\n".join(node_lines))
 
         compiled_context = "\n".join(parts)
@@ -296,7 +314,7 @@ class ContextBuilderService(IContextBuilder):
                 active_edge_ids = [str(row["id"]) for row in rows]
             except Exception:
                 logger.exception("Failed to resolve active SQLite graph edges")
-        self.context_cache.update_cache(session_id, user_prompt, selected_nodes[:12])
+        # Volatile context cache intentionally not updated; SQLite remains authoritative.
         await record(
             "context_ready", "Memory context assembled",
             f"{len(active_node_ids)} nodes selected · {initial_tokens} estimated tokens",

@@ -73,3 +73,31 @@ def test_approval_cannot_be_decided_by_another_user():
             await service.decide("pending-2", "other@example.com", "once")
 
     asyncio.run(decide_as_other_user())
+
+
+
+def test_project_wide_grant_skips_future_command_prompts_until_restart():
+    service = CommandApprovalService(SQLiteDB())
+
+    async def approve_project_and_check():
+        pending_task = asyncio.create_task(service.require_approval(
+            "sudo apt update",
+            metadata={"user_id": "user@example.com", "project_id": "project-1", "target": "local"},
+        ))
+        await asyncio.sleep(0)
+        pending = await service.list_pending("user@example.com")
+        assert len(pending) == 1
+        decision = await service.decide(pending[0]["pending_id"], "user@example.com", "project_all")
+        assert decision == {"status": "approved"}
+        await pending_task
+
+        # A different command in the same project no longer asks for approval.
+        await service.require_approval(
+            "rm -rf build",
+            metadata={"user_id": "user@example.com", "project_id": "project-1", "target": "local"},
+        )
+
+        await service.close_all()
+        assert ("user@example.com", "project-1") not in service._project_grants
+
+    asyncio.run(approve_project_and_check())

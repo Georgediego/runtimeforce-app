@@ -30,6 +30,7 @@ from fastapi.responses import HTMLResponse
 from app.container import container
 from app.api import register_all
 from app.core.version_utils import is_newer_version
+from app.tools.browser_vision_service import browser_vision_service
 
 # Suppress noisy third-party loggers completely
 logging.getLogger("litellm").setLevel(logging.ERROR)
@@ -69,6 +70,10 @@ async def lifespan(app: FastAPI):
         await container.ssh_pool.close_all()
     except Exception as e:
         logger.warning(f"SSH cleanup failed: {e}")
+    try:
+        await browser_vision_service.close_all()
+    except Exception as e:
+        logger.warning(f"Browser cleanup failed: {e}")
 
 app = FastAPI(
     title="RuntimeForce IDE",

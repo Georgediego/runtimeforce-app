@@ -1,5 +1,5 @@
 """
-Tool Dispatcher Service with Safe Argument Unpacking and Sudo Password Forwarding.
+Tool Dispatcher Service with workspace and local desktop execution.
 """
 import json
 import logging
@@ -10,8 +10,23 @@ from app.tools.tool_file_executors import ToolFileExecutors
 from app.tools.tool_shell_executors import ToolShellExecutors
 from app.tools.tool_patch_executor import ToolPatchExecutor
 from app.tools.tool_git_executors import ToolGitExecutors
+from app.tools.desktop_control_service import desktop_control_service
+from app.tools.browser_vision_service import browser_vision_service
 
 logger = logging.getLogger("runtimeforce.tools.dispatcher")
+
+BROWSER_TOOLS = {
+    "browser_launch", "browser_navigate", "browser_screenshot", "browser_inspect",
+    "browser_click", "browser_fill", "browser_type", "browser_press",
+    "browser_scroll", "browser_close",
+}
+
+DESKTOP_TOOLS = {
+    "desktop_control_status", "desktop_screenshot", "desktop_click",
+    "desktop_move", "desktop_type", "desktop_keypress", "desktop_scroll",
+    "desktop_windows", "desktop_launch", "desktop_record_start",
+    "desktop_record_stop", "desktop_record_status",
+}
 
 class ToolDispatcherService(IToolExecutor):
     def __init__(self, command_filter: Optional[Any] = None):
@@ -23,50 +38,54 @@ class ToolDispatcherService(IToolExecutor):
         name: str,
         arguments_json: str,
         driver: IWorkspaceDriver,
+        user_id: str = "default_user",
     ) -> Dict[str, Any]:
         instance = cls()
-        return await instance.execute(name, arguments_json, driver)
+        return await instance.execute(name, arguments_json, driver, user_id=user_id)
 
     async def execute(
         self,
         tool_name: str,
         arguments_json: str,
-        driver: IWorkspaceDriver
+        driver: IWorkspaceDriver,
+        user_id: str = "default_user",
     ) -> Dict[str, Any]:
         try:
             args = json.loads(arguments_json) if arguments_json else {}
-        except Exception as e:
-            return {"error": f"JSON decode error: {e}"}
+            if not isinstance(args, dict):
+                return {"error": "Tool arguments must be a JSON object."}
+        except Exception as exc:
+            return {"error": f"JSON decode error: {exc}"}
 
         try:
+            if tool_name in BROWSER_TOOLS:
+                return await browser_vision_service.execute(tool_name, args, user_id)
+            if tool_name in DESKTOP_TOOLS:
+                return await desktop_control_service.execute(tool_name, args, user_id)
             if tool_name == "execute_command":
                 return await ToolShellExecutors.execute_command(
-                    driver,
-                    command=args.get("command", ""),
-                    cwd=args.get("cwd"),
-                    password=args.get("password"),
-                    command_filter=self.command_filter
+                    driver, command=args.get("command", ""), cwd=args.get("cwd"),
+                    password=args.get("password"), command_filter=self.command_filter
                 )
-            elif tool_name == "read_workspace_file":
+            if tool_name == "read_workspace_file":
                 return await ToolFileExecutors.read_file(driver, args.get("filepath"))
-            elif tool_name == "write_workspace_file":
+            if tool_name == "write_workspace_file":
                 return await ToolFileExecutors.write_file(driver, args.get("filepath"), args.get("content", ""))
-            elif tool_name == "scan_workspace":
-                return await ToolFileExecutors.scan_workspace(driver, args.get("pattern", "**/*"))
-            elif tool_name == "search_grep":
-                return await ToolFileExecutors.search_grep(driver, args.get("query", ""), args.get("file_pattern", "**/*"))
-            elif tool_name == "apply_code_patch":
+            if tool_name == "scan_workspace":
+                return await ToolFileExecutors.scan_workspace(driver, args.get("pattern", "**/*"), args.get("path"))
+            if tool_name == "search_grep":
+                return await ToolFileExecutors.search_grep(driver, args.get("query", ""), args.get("file_pattern", "**/*"), args.get("path"))
+            if tool_name == "apply_code_patch":
                 return await ToolPatchExecutor.apply_code_patch(driver, args.get("filepath"), args.get("patch_content", ""))
-            elif tool_name == "git_status":
+            if tool_name == "git_status":
                 return await ToolGitExecutors.git_status(driver)
-            elif tool_name == "git_diff":
+            if tool_name == "git_diff":
                 return await ToolGitExecutors.git_diff(driver, path=args.get("path"), staged=args.get("staged", False))
-            elif tool_name == "git_commit":
+            if tool_name == "git_commit":
                 return await ToolGitExecutors.git_commit(driver, message=args.get("message", ""), paths=args.get("paths"))
-            elif tool_name == "git_log":
+            if tool_name == "git_log":
                 return await ToolGitExecutors.git_log(driver, n=args.get("n", 10))
-            else:
-                return {"error": f"Tool '{tool_name}' not found."}
-        except Exception as e:
-            logger.error(f"Tool execution exception for '{tool_name}': {e}")
-            return {"error": str(e)}
+            return {"error": f"Tool '{tool_name}' not found."}
+        except Exception as exc:
+            logger.exception("Tool execution exception for '%s'", tool_name)
+            return {"error": str(exc)}

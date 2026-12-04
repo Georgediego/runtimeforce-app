@@ -13,6 +13,9 @@ class DiscoveryError(Exception):
     pass
 
 FREE_PROVIDERS = {"groq", "gemini"}
+NO_TOOL_CALLING_MODEL_MARKERS = {
+    "groq": ("allam-2-7b",),
+}
 
 NON_CHAT_MODEL_MARKERS = (
     "whisper", "transcribe", "transcription", "diarize", "audio", "tts",
@@ -254,7 +257,10 @@ class LLMDiscoveryService:
 
             model_id = mid if mid.startswith(f"{provider}/") else f"{provider}/{mid}"
             caps = ["chat_completion", "text", "code"]
-            if any(x in mid_lower for x in ["reason", "think", "r1", "o1", "o3", "70b"]):
+            if any(x in mid_lower for x in [
+                "reason", "think", "r1", "o1", "o3", "70b", "gpt-oss",
+                "qwen3", "gemini-2.5", "gemini-3", "grok-3",
+            ]):
                 caps.append("reasoning")
 
             reported_context = (
@@ -270,7 +276,15 @@ class LLMDiscoveryService:
                 max_input_tokens=safe_input,
                 tier=("free" if provider in FREE_PROVIDERS else "pro" if provider in {"sambanova", "cerebras"} else "standard"),
                 capabilities=caps,
-                supports_function_calling=True
+                supports_function_calling=bool(
+                    item.get("supports_function_calling")
+                    if item.get("supports_function_calling") is not None
+                    else (
+                        "tools" in (item.get("supported_parameters") or [])
+                        if isinstance(item.get("supported_parameters"), list)
+                        else not any(marker in mid_lower for marker in NO_TOOL_CALLING_MODEL_MARKERS.get(provider, ()))
+                    )
+                )
             )
             self.registry.register_model(meta)
 
@@ -331,6 +345,8 @@ class LLMDiscoveryService:
             caps = ["chat_completion", "text", "code"]
             if "pro" in mid_lower or "2.5" in mid_lower:
                 caps.append("reasoning")
+            if any(marker in mid_lower for marker in ("gemini-1.5", "gemini-2.0", "gemini-2.5")):
+                caps.append("vision")
 
             meta = ModelMetadata(
                 id=model_id, provider=provider, name=mid,

@@ -2,17 +2,18 @@
  * Main Application Bootstrap Script.
  */
 import { eventBus } from "./core/event_bus.js";
-import { keysApi } from "./core/api_http_client.js";
+import { keysApi } from "./core/api_http_client.js?v=chat-timeout-2";
 import { authFrontendService } from "./services/auth_frontend_service.js";
 import { fileTreeUIController } from "./components/file_tree_ui_controller.js";
 import { editorUIController } from "./components/editor_ui_controller.js";
 import { workspaceUIController } from "./components/workspace_ui_controller.js";
 import { providersUIController } from "./components/providers_ui_controller.js";
 import { settingsUIController } from "./components/settings_ui_controller.js?v=updates-check-diagnostics-2";
-import { chatUIController } from "./components/chat_ui_controller.js";
+import { chatUIController } from "./components/chat_ui_controller.js?v=chat-session-restore-1";
 import { gitUIController } from "./components/git_ui_controller.js";
 import { orchestratorUIController } from "./components/orchestrator_ui.js";
 import { terminalUIController } from "./components/terminal.js";
+import { browserUIController } from "./components/browser_ui_controller.js";
 import { projectsUIController } from "./components/projects_ui_controller.js";
 import { traceUIController } from "./components/trace_ui_controller.js";
 import { setupWizardUIController } from "./components/setup_wizard_ui_controller.js";
@@ -20,31 +21,6 @@ import { updateNotificationService } from "./services/update_notification_servic
 
 document.addEventListener("DOMContentLoaded", async () => {
     console.log("🚀 Initializing RuntimeForce IDE...");
-
-    // One-time migration from localStorage rf_selected_models_*
-    try {
-        const data = await keysApi.getSelectedModels();
-        const serverSelected = data.selected_models || {};
-        for (let i = 0; i < localStorage.length; i++) {
-            const key = localStorage.key(i);
-            if (key && key.startsWith("rf_selected_models_")) {
-                const providerId = key.replace("rf_selected_models_", "").toLowerCase();
-                const rawVal = localStorage.getItem(key);
-                if (rawVal) {
-                    const modelIds = JSON.parse(rawVal);
-                    if (Array.isArray(modelIds) && modelIds.length > 0) {
-                        if (!serverSelected[providerId] || serverSelected[providerId].length === 0) {
-                            await keysApi.saveSelectedModels(providerId, modelIds);
-                            console.log(`[Migration] Migrated selected models for provider '${providerId}' from localStorage to server.`);
-                        }
-                    }
-                }
-                localStorage.removeItem(key);
-            }
-        }
-    } catch (e) {
-        console.warn("[Migration] Failed to migrate localStorage selected models:", e);
-    }
 
     const controllers = [
         { name: "editorUIController", instance: editorUIController },
@@ -54,6 +30,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         { name: "chatUIController", instance: chatUIController },
         { name: "orchestratorUIController", instance: orchestratorUIController },
         { name: "terminalUIController", instance: terminalUIController },
+        { name: "browserUIController", instance: browserUIController },
         { name: "gitUIController", instance: gitUIController },
         { name: "projectsUIController", instance: projectsUIController },
         { name: "traceUIController", instance: traceUIController },
@@ -69,6 +46,36 @@ document.addEventListener("DOMContentLoaded", async () => {
             console.error(`[Bootstrap] Failed to initialize ${name}:`, err);
         }
     });
+
+    // Run legacy model migration in the background; it must never block IDE startup.
+    void (async () => {
+        try {
+            const data = await keysApi.getSelectedModels();
+            const serverSelected = data.selected_models || {};
+            const legacyKeys = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && key.startsWith("rf_selected_models_")) legacyKeys.push(key);
+            }
+
+            for (const key of legacyKeys) {
+                const providerId = key.replace("rf_selected_models_", "").toLowerCase();
+                const rawVal = localStorage.getItem(key);
+                if (rawVal) {
+                    const modelIds = JSON.parse(rawVal);
+                    if (Array.isArray(modelIds) && modelIds.length > 0) {
+                        if (!serverSelected[providerId] || serverSelected[providerId].length === 0) {
+                            await keysApi.saveSelectedModels(providerId, modelIds);
+                            console.log(`[Migration] Migrated selected models for provider '${providerId}' from localStorage to server.`);
+                        }
+                    }
+                }
+                localStorage.removeItem(key);
+            }
+        } catch (e) {
+            console.warn("[Migration] Failed to migrate localStorage selected models:", e);
+        }
+    })();
 
     const explorerCol = document.getElementById("file-explorer-col");
     const rightSidebar = document.getElementById("right-sidebar-col");

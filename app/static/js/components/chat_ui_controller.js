@@ -1,9 +1,9 @@
 /**
  * Chat UI Controller with Interactive Section 15.5 Dangerous Command Approval & Terminal Stream.
  */
-import { ChatWSClient } from "../core/chat_ws_client.js";
-import { sessionsApi, keysApi, projectsApi, modelsApi } from "../core/api_http_client.js";
-import { showToast, showConfirm, showPrompt, showMultiLinePrompt, showCommandApprovalModal } from "./toast_ui_controller.js";
+import { ChatWSClient } from "../core/chat_ws_client.js?v=chat-timeout-2";
+import { sessionsApi, keysApi, projectsApi, modelsApi } from "../core/api_http_client.js?v=chat-timeout-2";
+import { showToast, showConfirm, showPrompt, showMultiLinePrompt } from "./toast_ui_controller.js";
 import { terminalUIController } from "./terminal.js";
 import { eventBus } from "../core/event_bus.js";
 import { fileTreeUIController } from "./file_tree_ui_controller.js";
@@ -31,10 +31,9 @@ let pendingFeatureUpgrade = null;
 let generationFinalized = false;
 let userAbortedGeneration = false;
 const traceMilestones = new Set();
-const approvedCommandsCache = new Set();
 
 const ALL_PROVIDERS = ["gemini", "openrouter", "groq", "sambanova", "cerebras", "ollama", "lm_studio", "openai", "anthropic", "deepseek", "xai"];
-const FREE_PROVIDERS_SET = new Set(["gemini", "groq", "ollama", "lm_studio"]);
+const FREE_PROVIDERS_SET = new Set(["gemini", "groq"]);
 
 function debouncedTreeReload() {
     if (treeReloadTimer) clearTimeout(treeReloadTimer);
@@ -44,16 +43,20 @@ function debouncedTreeReload() {
     }, 300);
 }
 
-function isDangerousCommand(cmd) {
-    if (!cmd) return false;
-    const c = cmd.toLowerCase().trim();
-    const risky = [
-        "rm -", "rm --", "chmod 777", "git reset --hard", 
-        "git clean -f", "sudo ", "apt install", "apt-get install", 
-        "pip install", "npm install", "dd if=", "mkfs"
-    ];
-    return risky.some(pattern => c.includes(pattern));
+function normalizeErrorText(value) {
+    if (value instanceof Error) return value.message || value.name || "Unknown error";
+    if (typeof value === "string") return value.trim() || "Unknown error";
+    if (value && typeof value === "object") {
+        for (const key of ["message", "detail", "error", "reason", "description"]) {
+            const nested = value[key];
+            if (typeof nested === "string" && nested.trim()) return nested.trim();
+            if (nested && typeof nested === "object") return normalizeErrorText(nested);
+        }
+        try { return JSON.stringify(value); } catch (_) { return "Unknown application error"; }
+    }
+    return String(value ?? "Unknown error");
 }
+
 
 export const chatUIController = {
     init() {
@@ -189,8 +192,9 @@ export const chatUIController = {
     async getEnabledModelsList() {
         const allowFree = localStorage.getItem("rf_filter_tier_free") !== "false";
         const allowPro = localStorage.getItem("rf_filter_tier_pro") !== "false";
-        const freeProviders = new Set(["gemini", "groq", "ollama", "lm_studio"]);
-        const localProviders = new Set(["ollama", "lm_studio"]);
+        const allowLocal = localStorage.getItem("rf_filter_tier_local") !== "false";
+        const freeProviders = new Set(["gemini", "groq"]);
+        const localProviders = new Set(["ollama", "lm_studio", "local", "bitnet"]);
         const enabled = [];
         let hasAnySavedConfig = false;
 
@@ -228,11 +232,11 @@ export const chatUIController = {
                     const metadata = modelMetadata.get(modelId);
                     const provider = metadata?.provider || String(providerId).toLowerCase();
                     const tier = metadata?.tier || "";
+                    const isLocal = tier === "local" || localProviders.has(provider);
                     const isFree = tier === "free"
                         || modelId.toLowerCase().endsWith(":free")
-                        || freeProviders.has(provider)
-                        || localProviders.has(provider);
-                    if (isFree ? !allowFree : !allowPro) return;
+                        || freeProviders.has(provider);
+                    if (isLocal ? !allowLocal : isFree ? !allowFree : !allowPro) return;
                     if (!enabled.includes(modelId)) enabled.push(modelId);
                 });
             });
@@ -240,13 +244,9 @@ export const chatUIController = {
             console.warn("Failed to get enabled models list:", e);
         }
         if (hasAnySavedConfig) return enabled;
-        // If API keys exist but every provider is disconnected, send an explicit
-        // empty allow-list instead of allowing the server to auto-route a provider.
-        try {
-            const status = await keysApi.status();
-            if (Object.keys(status.providers || {}).length) return enabled;
-        } catch (e) {}
-        return null;
+        // AUTO and ATM are strictly limited to models explicitly enabled in Settings.
+        // An empty selection must never turn into an unrestricted provider fallback.
+        return [];
     },
 
     getATMModels() {
@@ -380,7 +380,7 @@ export const chatUIController = {
             let sessions = data.sessions || [];
             if (!sessions.length) {
                 container.innerHTML = '<div class="text-center text-xs text-[var(--ide-text-muted)] py-4">No sessions for this project</div>';
-                this.resetProjectChatView();
+                if (!currentSessionId) this.resetProjectChatView();
                 return;
             }
 
@@ -445,7 +445,7 @@ export const chatUIController = {
                 const savedSessionId = localStorage.getItem(`rf_last_session_${activeProjectId}`);
                 const targetSession = sessions.find(s => s.id === savedSessionId) || sessions[0];
                 if (targetSession) {
-                    this.openSession(targetSession.id);
+                    await this.openSession(targetSession.id);
                 }
             }
 
@@ -592,8 +592,21 @@ export const chatUIController = {
             return;
         }
 
-        // Projects with no previous chats create a persistent session before any
-        // message is rendered or sent to the WebSocket.
+        // Restore the last persisted chat after a page reload before creating anything.
+        if (!currentSessionId) {
+            try {
+                const data = await sessionsApi.list(activeProjectId);
+                const sessions = data.sessions || [];
+                const savedSessionId = localStorage.getItem(`rf_last_session_${activeProjectId}`);
+                const targetSession = sessions.find((session) => session.id === savedSessionId) || sessions[0];
+                if (targetSession) await this.openSession(targetSession.id);
+            } catch (error) {
+                showToast("Could not restore the previous chat. Message was not sent: " + (error.message || error), "error", 7000);
+                return;
+            }
+        }
+
+        // Create a session only if this project has no existing chats.
         if (!currentSessionId) {
             const newSessionId = `session-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
             try {
@@ -662,7 +675,7 @@ export const chatUIController = {
             onError: (err) => {
                 if (requestPendingId !== currentPendingMessageId) return;
                 // Wait for the terminal close/error outcome; transient transport errors are not final.
-                pendingStreamError = err?.message || "WebSocket transport error.";
+                pendingStreamError = normalizeErrorText(err?.message ?? err ?? "WebSocket transport error.");
             },
             onClose: (closeEvent) => {
                 if (requestPendingId !== currentPendingMessageId || generationFinalized || userAbortedGeneration) return;
@@ -691,7 +704,7 @@ export const chatUIController = {
             const modelLock = strategy === "manual" ? (document.getElementById("model-lock-select")?.value || null) : null;
             const explicitEnabled = await this.getEnabledModelsList();
             const atmModels = this.getATMModels();
-            wsClient.send(agentPayloadPrompt, {
+            const sent = wsClient.send(agentPayloadPrompt, {
                 strategy,
                 model_lock: modelLock,
                 enabled_models: explicitEnabled,
@@ -702,6 +715,7 @@ export const chatUIController = {
                 atm_critic_model: atmModels.critic,
                 existing_message_id: isEditing ? Number(existingMessageId) : null,
             });
+            if (!sent) throw new Error("WebSocket is not open. The message was not sent.");
         } catch (err) {
             if (requestPendingId !== currentPendingMessageId || generationFinalized) return;
             generationFinalized = true;
@@ -838,10 +852,12 @@ export const chatUIController = {
             if (assistantDiv) this.renderAssistantBubble(assistantDiv, fullResponseText, fullReasoningText);
             this.setOrchestratorProgress(40);
         } else if (event.status === "reasoning" && event.reasoning) {
-            currentPhaseLabel = "Model is processing the request...";
+            currentPhaseLabel = "Model reasoning is active...";
+            if (event.role) currentAgentRole = event.role;
+            this.updateActiveRoleUI();
             if (!traceMilestones.has("think")) {
                 traceMilestones.add("think");
-                this.appendTrace("THINK", "Model reasoning started");
+                this.appendTrace("THINK", "Model reasoning activity detected");
             }
             if (assistantDiv) {
                 this.renderAssistantBubble(assistantDiv, fullResponseText, fullReasoningText);
@@ -872,22 +888,8 @@ export const chatUIController = {
             try {
                 const args = JSON.parse(event.arguments || "{}");
                 if (event.tool_name === "execute_command" && args.command) {
-                    const cmd = args.command;
-                    if (isDangerousCommand(cmd) && !approvedCommandsCache.has(cmd)) {
-                        const approvalRes = await showCommandApprovalModal(cmd, "Elevated / Destructive Operation");
-                        if (!approvalRes.approved) {
-                            showToast("Execution denied by user", "warning");
-                            this.abortGeneration();
-                            return;
-                        }
-                        if (approvalRes.duration === "always" || approvalRes.duration === "today") {
-                            approvedCommandsCache.add(cmd);
-                        }
-                        if (approvalRes.password) {
-                            args.password = approvalRes.password;
-                            event.arguments = JSON.stringify(args);
-                        }
-                    }
+                    // Terminal UI owns the single approval flow and submits the
+                    // decision to /api/v1/approvals. Never open a second modal here.
                     terminalUIController.appendPromptLine(args.command, true);
                 } else if (event.tool_name === "read_workspace_file") {
                     terminalUIController.appendPromptLine(`cat ${args.filepath || ''}`, true);
@@ -904,12 +906,24 @@ export const chatUIController = {
 
             if (assistantDiv) this.renderAssistantBubble(assistantDiv, fullResponseText, fullReasoningText);
             this.setOrchestratorProgress(60);
+        } else if (event.status === "heartbeat") {
+            currentPhaseLabel = event.label || "Waiting for model response...";
+            if (assistantDiv) this.renderAssistantBubble(assistantDiv, fullResponseText, fullReasoningText);
+        } else if (event.status === "tool_progress") {
+            currentPhaseLabel = event.label || `Running tool: ${event.tool_name}...`;
+            if (assistantDiv) this.renderAssistantBubble(assistantDiv, fullResponseText, fullReasoningText);
+            this.updateActiveToolStatus(event.tool_id, event.tool_name, "running");
         } else if (event.status === "tool_end") {
-            this.appendTrace("DONE", `Completed: ${event.tool_name}`);
-            this.updateActiveToolStatus(event.tool_id, event.tool_name, "success");
-
             try {
                 const result = JSON.parse(event.result || "{}");
+                const toolFailed = Boolean(result.error || result.success === false);
+                if (toolFailed) {
+                    this.appendTrace("ERROR", `Failed: ${event.tool_name} — ${result.error || "Tool returned an error"}`);
+                    this.updateActiveToolStatus(event.tool_id, event.tool_name, "error");
+                } else {
+                    this.appendTrace("DONE", `Completed: ${event.tool_name}`);
+                    this.updateActiveToolStatus(event.tool_id, event.tool_name, "success");
+                }
                 if (event.tool_name === "execute_command") {
                     if (result.stdout) terminalUIController.appendOutput(result.stdout, "text-slate-200", true);
                     if (result.stderr) terminalUIController.appendOutput(result.stderr, "text-red-400", true);
@@ -944,7 +958,7 @@ export const chatUIController = {
             this.setGeneratingState(false);
         } else if (event.status === "error" || event.status === "failed") {
             currentPhaseLabel = "Request failed";
-            pendingStreamError = event.error || "Execution error";
+            pendingStreamError = normalizeErrorText(event.error || "Execution error");
             if (event.code === "feature_not_enabled" || event.error_code === "FEATURE_NOT_ENABLED") {
                 pendingFeatureUpgrade = {
                     feature: event.feature || "",

@@ -13,7 +13,27 @@ async function request(path, options = {}, allowAuthRetry = true) {
         headers["Authorization"] = `Bearer ${cleanToken}`;
     }
 
-    const res = await fetch(path, { ...options, headers });
+    const { timeoutMs = 30000, signal: externalSignal, ...fetchOptions } = options;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    const abortFromCaller = () => controller.abort();
+    if (externalSignal) {
+        if (externalSignal.aborted) controller.abort();
+        else externalSignal.addEventListener("abort", abortFromCaller, { once: true });
+    }
+
+    let res;
+    try {
+        res = await fetch(path, { ...fetchOptions, headers, signal: controller.signal });
+    } catch (error) {
+        if (controller.signal.aborted && !externalSignal?.aborted) {
+            throw new Error("Request timed out after " + Math.ceil(timeoutMs / 1000) + " seconds: " + path);
+        }
+        throw error;
+    } finally {
+        clearTimeout(timeout);
+        externalSignal?.removeEventListener("abort", abortFromCaller);
+    }
     if (res.status === 401) {
         if (allowAuthRetry) {
             // Collapse concurrent 401 responses into one refresh attempt.
@@ -113,6 +133,7 @@ export const workspacesApi = {
         const pid = resolveProjectId(projectId);
         return request("/api/v1/workspaces/execute", {
             method: "POST",
+            timeoutMs: 120000,
             body: JSON.stringify({ command, cwd, password, project_id: pid, session_id: sessionId }),
         });
     },
@@ -257,4 +278,11 @@ export const approvalsApi = {
         method: "POST",
         body: JSON.stringify({ choice }),
     }),
+};
+
+
+export const desktopControlApi = {
+    status: () => request("/api/v1/desktop-control/status"),
+    arm: () => request("/api/v1/desktop-control/arm", { method: "POST" }),
+    disarm: () => request("/api/v1/desktop-control/disarm", { method: "POST" }),
 };

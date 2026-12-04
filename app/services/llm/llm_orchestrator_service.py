@@ -17,9 +17,11 @@ from app.services.llm.bitnet_provider import BitNetProvider
 
 logger = logging.getLogger("runtimeforce.service.llm.orchestrator")
 
-STREAM_CLOUD_TIMEOUT = 30.0
-STREAM_LOCAL_TIMEOUT = 900.0
-MAX_EMPTY_ATTEMPTS = 2
+STREAM_CLOUD_TIMEOUT = 45.0
+STREAM_LOCAL_TIMEOUT = 180.0
+STREAM_CLOUD_IDLE_TIMEOUT = 45.0
+STREAM_LOCAL_IDLE_TIMEOUT = 180.0
+MAX_EMPTY_ATTEMPTS = 1
 
 def _is_midstream_error(error_str: str) -> bool:
     if not error_str:
@@ -60,6 +62,8 @@ class LLMOrchestratorService:
                 "num_ctx": 8192
             }
         }
+        if any(marker in model_name.lower() for marker in ("deepseek-r1", "deepseek-v3.1", "qwen3", "gpt-oss")):
+            payload["think"] = True
         if tools:
             payload["tools"] = tools
 
@@ -76,6 +80,13 @@ class LLMOrchestratorService:
                     try:
                         chunk_json = json.loads(line)
                         msg_chunk = chunk_json.get("message", {})
+                        thinking = msg_chunk.get("thinking", "")
+                        if thinking:
+                            yield {
+                                "status": "reasoning",
+                                "reasoning": "Local model reasoning activity detected.",
+                                "role": "Agent",
+                            }
                         content = msg_chunk.get("content", "")
                         if content:
                             yield {"status": "streaming", "content": content}
@@ -114,10 +125,11 @@ class LLMOrchestratorService:
     ) -> AsyncGenerator[Dict[str, Any], None]:
         provider = (provider or "unknown").lower()
 
-        # Sanitize Gemini model identifiers
+        # Only rewrite known synthetic tool aliases. Gemini preview and 3.x IDs
+        # are valid model identifiers and must retain their actual capabilities.
         model_lower = model_id.lower()
-        if "gemini" in model_lower and ("3." in model_lower or "customtools" in model_lower or "preview" in model_lower):
-            logger.info(f"[Orchestrator] Normalizing non-standard Gemini model '{model_id}' -> 'gemini/gemini-2.0-flash'")
+        if "gemini" in model_lower and "customtools" in model_lower:
+            logger.info(f"[Orchestrator] Normalizing synthetic Gemini alias '{model_id}' -> 'gemini/gemini-2.0-flash'")
             model_id = "gemini/gemini-2.0-flash"
             provider = "gemini"
 
@@ -268,7 +280,11 @@ class LLMOrchestratorService:
                     "stream": True,
                     "timeout": active_timeout,
                     "max_tokens": effective_max_tokens,
+                    "num_retries": 0,
                 }
+                if "gemini-3." in model_id.lower():
+                    # Gemini 3 recommends using its native temperature default for reasoning.
+                    kwargs.pop("temperature", None)
                 if api_key:
                     kwargs["api_key"] = api_key
                 if api_base:
@@ -276,19 +292,73 @@ class LLMOrchestratorService:
                 if tools:
                     kwargs["tools"] = tools
 
+                model_metadata = self.llm_registry.get_model(model_id)
+                raw_capabilities = getattr(model_metadata, "capabilities", [])
+                model_capabilities = (
+                    set(raw_capabilities)
+                    if isinstance(raw_capabilities, (list, tuple, set))
+                    else set()
+                )
+                model_lower = model_id.lower()
+                supports_reasoning = (
+                    "reasoning" in model_capabilities
+                    or any(marker in model_lower for marker in (
+                        "gemini-2.5", "gemini-3.", "deepseek-r1", "deepseek-reasoner",
+                        "o1", "o3", "o4", "grok-3", "qwen3", "gpt-oss",
+                    ))
+                )
+                if supports_reasoning and provider not in ("ollama", "bitnet"):
+                    # LiteLLM maps this to each supported upstream provider's native control.
+                    kwargs["reasoning_effort"] = "medium"
+
                 completion_coro = litellm.acompletion(**kwargs)
                 stream_obj = await asyncio.wait_for(completion_coro, timeout=active_timeout)
 
-                async for chunk in stream_obj:
+                stream_iterator = stream_obj.__aiter__()
+                idle_timeout = STREAM_LOCAL_IDLE_TIMEOUT if is_local_model else STREAM_CLOUD_IDLE_TIMEOUT
+                while True:
+                    next_chunk_task = asyncio.create_task(stream_iterator.__anext__())
+                    try:
+                        idle_started = time.monotonic()
+                        while True:
+                            remaining_idle = idle_timeout - (time.monotonic() - idle_started)
+                            if remaining_idle <= 0:
+                                raise asyncio.TimeoutError
+                            done, _ = await asyncio.wait(
+                                {next_chunk_task}, timeout=min(8.0, remaining_idle)
+                            )
+                            if done:
+                                break
+                            yield {
+                                "status": "heartbeat",
+                                "label": "Waiting for the model to produce the next token...",
+                                "role": "Agent",
+                            }
+                        chunk = next_chunk_task.result()
+                    except StopAsyncIteration:
+                        break
+                    finally:
+                        if not next_chunk_task.done():
+                            next_chunk_task.cancel()
+                            await asyncio.gather(next_chunk_task, return_exceptions=True)
                     if not chunk or not hasattr(chunk, "choices") or not chunk.choices:
                         continue
                     choice = chunk.choices[0]
 
                     if hasattr(choice, "delta") and choice.delta:
-                        reasoning_content = getattr(choice.delta, "reasoning_content", None) or getattr(choice.delta, "thinking", None)
+                        reasoning_content = (
+                            getattr(choice.delta, "reasoning_content", None)
+                            or getattr(choice.delta, "thinking", None)
+                            or getattr(choice.delta, "reasoning", None)
+                        )
                         if reasoning_content and not reasoning_status_sent:
                             reasoning_status_sent = True
-                            yield {"status": "phase", "label": "Model is processing the request...", "role": "Agent"}
+                            # Emit activity only; never expose private chain-of-thought content.
+                            yield {
+                                "status": "reasoning",
+                                "reasoning": "Model reasoning activity detected.",
+                                "role": "Agent",
+                            }
 
                     if hasattr(choice, "delta") and choice.delta:
                         tc_list = getattr(choice.delta, "tool_calls", None)
@@ -353,6 +423,17 @@ class LLMOrchestratorService:
 
             except Exception as e:
                 error_str = str(e)
+
+                if re.search(r"tool.?calling.{0,100}not supported|does not support.{0,40}tool.?calling", error_str, re.IGNORECASE):
+                    logger.info("[Orchestrator] Model does not support tool calling: %s", model_id)
+                    yield {
+                        "status": "error",
+                        "error_code": "UNSUPPORTED_TOOL_CALLING",
+                        "error": f"Model '{model_id}' does not support tool calling; trying the next enabled model.",
+                        "permanent": True,
+                        "retry_after": 0,
+                    }
+                    return
 
                 if _is_midstream_error(error_str):
                     logger.warning(f"[Orchestrator] STREAM DROPPED provider={provider} model={model_id}: {error_str[:500]}")

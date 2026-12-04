@@ -63,6 +63,15 @@ class GraphDBRepository(IGraphMemory):
         attr_str = json.dumps(attributes, ensure_ascii=False) if attributes else "{}"
         try:
             conn = self.db.get_connection()
+            existing = conn.execute(
+                "SELECT user_id, project_id FROM graph_nodes WHERE id=?",
+                (node_id,),
+            ).fetchone()
+            if existing and (
+                existing["user_id"] != user_id or existing["project_id"] != project_id
+            ):
+                logger.error("Rejected graph node ID collision across ownership scopes: %s", node_id)
+                return False
             conn.execute(
                 """
                 INSERT INTO graph_nodes (id, user_id, project_id, node_type, label, attributes_json, score_importance)
@@ -223,6 +232,12 @@ class GraphDBRepository(IGraphMemory):
         query = "SELECT * FROM graph_nodes WHERE 1=1"
         params: list = []
 
+        # Apply ownership filters in SQL; never scan other users' graph rows.
+        for scope_key in ("project_id", "user_id"):
+            if scope_key in properties:
+                query += f" AND {scope_key} = ?"
+                params.append(properties[scope_key])
+
         if label:
             query += " AND node_type = ?"
             params.append(label)
@@ -240,14 +255,8 @@ class GraphDBRepository(IGraphMemory):
 
             match = True
             for key, value in properties.items():
-                if key == "project_id":
-                    if node.get("project_id") != value:
-                        match = False
-                        break
-                elif key == "user_id":
-                    if node.get("user_id") != value:
-                        match = False
-                        break
+                if key in ("project_id", "user_id"):
+                    continue
                 else:
                     if attrs.get(key) != value:
                         match = False

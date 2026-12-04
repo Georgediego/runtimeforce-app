@@ -52,7 +52,7 @@ class GitIntelligenceService:
                         files_changed.append(file_path)
 
             message = " ".join(message_lines)
-            commit_node_id = f"commit-{commit_hash[:8]}"
+            commit_node_id = self.graph_memory.scoped_node_id(user_id, project_id, "commit", commit_hash)
 
             self.graph_memory.record_entity(
                 node_id=commit_node_id,
@@ -65,7 +65,7 @@ class GitIntelligenceService:
             )
 
             for fp in files_changed:
-                file_node_id = f"file-{fp}"
+                file_node_id = self.graph_memory.scoped_node_id(user_id, project_id, "file", fp)
                 self.graph_memory.link_entities(commit_node_id, file_node_id, "MODIFIED")
 
             commits.append({"hash": commit_hash, "author": author, "message": message, "files": files_changed})

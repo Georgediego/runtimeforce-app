@@ -58,3 +58,14 @@ def test_every_agent_tool_has_a_plan_feature_mapping():
     for entry in AGENT_TOOLS_MANIFEST:
         tool_name = entry["function"]["name"]
         assert tool_feature_key(tool_name), f"Missing plan feature mapping for {tool_name}"
+
+
+def test_desktop_tools_require_atm_entitlement():
+    desktop_tools = (
+        "desktop_control_status", "desktop_screenshot", "desktop_click",
+        "desktop_move", "desktop_type", "desktop_keypress", "desktop_scroll",
+        "desktop_windows", "desktop_launch", "desktop_record_start",
+        "desktop_record_stop", "desktop_record_status",
+    )
+    for tool_name in desktop_tools:
+        assert tool_feature_key(tool_name) == "atm"
