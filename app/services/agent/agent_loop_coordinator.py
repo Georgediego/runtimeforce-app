@@ -565,7 +565,7 @@ class AgentLoopCoordinator:
                 content = message.get("content")
                 if not isinstance(content, str) or len(content) <= 500:
                     continue
-                message["content"] = content[:180] + "\\n[Tool result compacted.]\\n" + content[-180:]
+                message["content"] = content[:180] + "\\n[Earlier tool result compacted.]\\n" + content[-180:]
                 removed += 1
                 estimate = self._estimate_request_tokens(prepared, tools)
 
