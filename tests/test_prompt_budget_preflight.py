@@ -100,6 +100,25 @@ def test_preflight_compacts_oversized_current_tool_output_and_preserves_edges():
     assert len(compacted) < 1300
 
 
+
+def test_context_compaction_reduces_many_small_tool_results():
+    coordinator = _coordinator(max_input_tokens=5000)
+    messages = [
+        {"role": "system", "content": "Core rules"},
+        {"role": "user", "content": "Create app and verify it"},
+        *[
+            {"role": "tool", "tool_call_id": f"tool-{i}", "content": f"RESULT-{i}-START " + ("output " * 500) + f" RESULT-{i}-END"}
+            for i in range(5)
+        ],
+    ]
+    prepared, estimate, limit, removed = coordinator._prepare_messages_for_model(
+        messages, "groq/test-model", "groq", []
+    )
+    assert estimate <= limit - max(1024, int(limit * 0.15))
+    assert removed >= 1
+    assert any("Earlier tool result compacted" in str(item.get("content")) for item in prepared)
+
+
 def test_groq_tpm_error_limit_is_parsed_for_future_preflight():
     limit, requested = AgentLoopCoordinator._reported_request_limit(
         'Request too large for model: Limit 8000, Requested 11649'
@@ -202,12 +221,12 @@ def test_prompt_compaction_reserves_minimum_output_tokens():
         {"role": "user", "content": "current task"},
     ]
     initial_estimate = coordinator._estimate_request_tokens(messages, [])
-    assert 24000 - 512 < initial_estimate <= 24000
+    assert 24000 - max(1024, int(24000 * 0.15)) < initial_estimate <= 24000
     prepared, estimate, limit, removed = coordinator._prepare_messages_for_model(
         messages, "groq/test-model", "groq", []
     )
     assert limit == 24000
-    assert estimate <= limit - 512
+    assert estimate <= limit - max(1024, int(limit * 0.15))
     assert removed >= 1
     assert "KNOWLEDGE GRAPH & DECISION MEMORY" not in prepared[0]["content"]
 
