@@ -283,12 +283,12 @@ class AgentLoopCoordinator:
         """Return whether a short prompt refers to the preceding task or its result."""
         normalized = str(prompt or "").strip()
         return len(normalized) <= 220 and bool(re.search(
-            r"^(повтори(?:ть)?|предыдущ(?:ую|ая|ее|ей|ий) (?:операц\\w*|задач\\w*|действ\\w*)|"
+            r"^(повтори(?:ть)?|предыдущ(?:ую|ая|ее|ей|ий) (?:операц\w*|задач\w*|действ\w*)|"
             r"попробуй(?:те)? (?:еще|ещё) раз|(?:еще|ещё) раз|продолжай|давай дальше|сделай снова|"
             r"(?:выдай|покажи|составь|напиши) (?:отч[её]т|результат|статус)|"
             r"(?:что|как) (?:сделано|получилось|выполнено|произошло)|"
-            r"что\\??|почему\\??|статус\\??|отч[её]т\\??|результат\\??|"
-            r"отвечай по[- ]русски|ответь по[- ]русски|try again|retry|go ahead|continue|status|report|what\\??|why\\??)\\b",
+            r"что\??|почему\??|статус\??|отч[её]т\??|результат\??|"
+            r"отвечай по[- ]русски|ответь по[- ]русски|try again|retry|go ahead|continue|status|report|what\??|why\??)(?:\b|[!?.,])",
             normalized, re.IGNORECASE,
         ))
 
