@@ -767,7 +767,7 @@ class AgentLoopCoordinator:
                         )
         workspace_task_requested = (not read_only_followup_requested) and bool(re.search(
             r"\b(scan|inspect|read|open|search|find|edit|modify|write|run|execute|test|check|debug|build|deploy|browser|playwright|frontend|website|webpage|localhost|браузер|веб-прилож|сайт|интерфейс)\b|"
-            r"(проскан|проверь|провер|прочитай|открой|найди|ищи|измени|исправ|создай|запусти|выполни|команд(у|ы|ой|ами)?|собери|протестир|отлад|рабоч(ем|ее) пространств|workspace|перемести|перенеси|переимен|удал|скопир|организ|разлож|рассортир|создай папк)|"
+            r"(проскан|проверь|провер|прочитай|открой|найди|ищи|измени|исправ|создай|запусти|выполни|команд(у|ы|ой|ами)?|собери|протестир|отлад|рабоч(ем|ее) пространств|workspace|перемести|перенеси|переимен|удал|скопир|организ|разлож|рассортир|создай папк|исследуй|изучи|проанализируй|разберись|аудит)|"
             r"\b(move|rename|delete|remove|copy|organize|sort|folder|directory|file)\b",
             task_intent_prompt,
             re.IGNORECASE,
