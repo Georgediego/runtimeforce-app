@@ -367,10 +367,30 @@ class LLMOrchestratorService:
                                 idx = getattr(tc_delta, "index", 0)
                                 if idx not in tool_calls_dict:
                                     tool_calls_dict[idx] = {"id": "", "name": "", "arguments": ""}
-                                
+
                                 if getattr(tc_delta, "id", None):
+                                    # Keep the provider's call ID verbatim. Some LiteLLM
+                                    # versions carry Gemini thought signatures in this ID.
                                     tool_calls_dict[idx]["id"] = tc_delta.id
-                                    
+
+                                # LiteLLM exposes Gemini/Vertex signatures as
+                                # provider_specific_fields.thought_signature. Some
+                                # compatible transports use extra_content.google instead.
+                                for metadata_key in ("provider_specific_fields", "extra_content"):
+                                    metadata_value = getattr(tc_delta, metadata_key, None)
+                                    if metadata_value is not None:
+                                        if hasattr(metadata_value, "model_dump"):
+                                            metadata_value = metadata_value.model_dump(exclude_none=True)
+                                        elif hasattr(metadata_value, "dict") and callable(metadata_value.dict):
+                                            metadata_value = metadata_value.dict(exclude_none=True)
+                                        tool_calls_dict[idx][metadata_key] = metadata_value
+
+                                direct_signature = getattr(tc_delta, "thought_signature", None)
+                                if direct_signature:
+                                    provider_fields = tool_calls_dict[idx].setdefault("provider_specific_fields", {})
+                                    if isinstance(provider_fields, dict):
+                                        provider_fields.setdefault("thought_signature", direct_signature)
+
                                 fn = getattr(tc_delta, "function", None)
                                 if fn:
                                     if getattr(fn, "name", None):
