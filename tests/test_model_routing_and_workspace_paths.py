@@ -169,6 +169,12 @@ def test_workspace_file_operations_are_advertised_in_auto_mode():
     assert "git_commit" not in names
 
 
+def test_russian_execute_followups_resume_the_previous_task():
+    assert AgentLoopCoordinator._is_short_followup_request("Выполняй") is True
+    assert AgentLoopCoordinator._is_resume_followup_request("Выполняй") is True
+    assert AgentLoopCoordinator._is_resume_followup_request("Приступай") is True
+
+
 def test_filesystem_requests_never_trigger_desktop_control():
     assert AgentLoopCoordinator._is_desktop_interaction_request(
         "Создай папку SK и помести туда файлы на грузинском языке"
