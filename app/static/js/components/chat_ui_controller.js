@@ -205,9 +205,8 @@ export const chatUIController = {
             );
             hasAnySavedConfig = selectedEntries.length > 0;
 
-            // Use the same registry metadata as the model picker so AUTO obeys
-            // the visible Free/Pro filters. Unknown cloud tiers are treated as
-            // Pro by default; they must never silently enter a Free-only route.
+            // Use the registry's model-level tier metadata. Unknown cloud tiers
+            // are excluded until their pricing category is verified.
             const modelMetadata = new Map();
             try {
                 const catalog = await modelsApi.list();
@@ -222,7 +221,7 @@ export const chatUIController = {
                     });
                 });
             } catch (catalogError) {
-                console.warn("Model tier catalog unavailable; using conservative provider fallback:", catalogError);
+                console.warn("Model tier catalog unavailable; unverified models will be excluded:", catalogError);
             }
 
             selectedEntries.forEach(([providerId, modelIds]) => {

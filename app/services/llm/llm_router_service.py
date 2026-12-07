@@ -134,15 +134,16 @@ class LLMRouterService:
         all_models = self.registry.get_available_models(required_capability=required_capability)
         candidates = []
         enabled_set = set(enabled_models) if enabled_models is not None else None
-        allowed_tiers = (
-            {str(t).strip().lower() for t in allowed_model_tiers if str(t).strip()}
-            if allowed_model_tiers is not None else {"free", "pro", "local"}
-        )
-        allowed_tiers.intersection_update({"free", "pro", "local"})
-        if not allowed_tiers:
-            raise ValueError("No model tiers are enabled. Select Free, Pro, or Local.")
         if strategy_clean == "local":
             allowed_tiers = {"local"}
+        else:
+            allowed_tiers = (
+                {str(t).strip().lower() for t in allowed_model_tiers if str(t).strip()}
+                if allowed_model_tiers is not None else {"free", "pro", "local"}
+            )
+            allowed_tiers.intersection_update({"free", "pro", "local"})
+            if not allowed_tiers:
+                raise ValueError("No model tiers are enabled. Select Free, Pro, or Local.")
         prompt_tokens_est = len(user_prompt) // 4 if user_prompt else 0
         preferred = {
             str(capability).strip().lower()

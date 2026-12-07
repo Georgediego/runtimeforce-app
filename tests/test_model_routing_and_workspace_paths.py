@@ -283,3 +283,24 @@ def test_router_enforces_tier_filters_for_auto_and_atm():
             provider_keys={"openai": "key"}, scores={},
             enabled_models=["openai/gpt-paid"], allowed_model_tiers=[],
         )
+
+
+
+def test_local_mode_is_local_only_even_when_tier_filters_are_disabled():
+    registry = LLMRegistryService()
+    registry.clear_all()
+    registry.register_model(ModelMetadata(
+        id="ollama/qwen3:8b", provider="ollama",
+        name="qwen3:8b", tier="local",
+    ))
+    registry.register_model(ModelMetadata(
+        id="openai/gpt-paid", provider="openai",
+        name="gpt-paid", tier="pro",
+    ))
+    routed = LLMRouterService(registry).build_route(
+        strategy="local", model_lock=None, plan="pro",
+        provider_keys={"ollama": "http://localhost:11434", "openai": "key"},
+        scores={}, enabled_models=["ollama/qwen3:8b", "openai/gpt-paid"],
+        allowed_model_tiers=[],
+    )
+    assert routed == ["ollama/qwen3:8b"]
