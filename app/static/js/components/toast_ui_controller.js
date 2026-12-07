@@ -254,11 +254,20 @@ export function showCommandApprovalModal(command, reason = "", options = {}) {
         const contextBox = document.getElementById("approval-context-box");
         const choiceButtons = document.querySelectorAll("#approval-choice-buttons [data-approval-choice]");
         const denyBtn = document.getElementById("approval-deny-btn");
+        const titleEl = document.getElementById("approval-modal-title");
+        const scopeNote = document.getElementById("approval-scope-note");
+        const isAction = options.kind === "action";
 
+        // Non-shell actions (out-of-workspace access, git commits, sensitive
+        // writes) can be approved once or for this session only.
+        if (titleEl) titleEl.textContent = isAction ? "Action Approval" : "Command Execution Approval";
+        if (scopeNote) scopeNote.classList.toggle("hidden", isAction);
         if (cmdBox) cmdBox.textContent = command || "";
         if (contextBox) {
             contextBox.replaceChildren();
-            const contextText = reason || "This command is awaiting your approval. It will not run until you decide.";
+            const contextText = reason || (isAction
+                ? "This action is awaiting your approval. It will not be performed until you decide."
+                : "This command is awaiting your approval. It will not run until you decide.");
             contextText.split(" · ").forEach((part, index) => {
                 if (index) contextBox.appendChild(document.createTextNode(" · "));
                 const separator = part.indexOf(":");
@@ -294,7 +303,10 @@ export function showCommandApprovalModal(command, reason = "", options = {}) {
         const cancelApproval = () => close("cancelled");
         choiceButtons.forEach((button) => {
             const choice = button.dataset.approvalChoice;
-            const available = choice === "session" ? !!options.sessionAvailable
+            const allowedForKind = !isAction || ["once", "session"].includes(choice);
+            button.classList.toggle("hidden", !allowedForKind);
+            const available = !allowedForKind ? false
+                : choice === "session" ? !!options.sessionAvailable
                 : choice === "workspace" ? !!options.workspaceAvailable
                 : ["project", "project_all"].includes(choice) ? !!options.projectAvailable
                 : true;

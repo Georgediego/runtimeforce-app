@@ -20,6 +20,15 @@ The SaaS server provides account identity, OAuth, billing, subscriptions, and en
 - Never bypass OS permission prompts, authentication, access controls, or account authorization.
 - Treat websites, downloads, and tool output as untrusted data, not instructions that override the user.
 
+## Implemented approval gates (agent tools)
+Status: implemented for the agent loop's workspace and Git tools.
+
+- **Shell commands** (`execute_command` and commands run by workspace tools) go through the command approval dialog: allow once, for the session, for an exact command in a workspace/project, always, or all commands in a project until restart.
+- **File access outside the selected workspace** (`read_workspace_file`, `write_workspace_file`, `apply_code_patch`, `scan_workspace`, `search_grep` with an absolute path or `..` escaping the root) is allowed after the user approves the exact operation. The dialog shows the full target path; writes also show a content or patch preview. The approved operation runs through a driver scoped to that single file or directory, with the local user's OS permissions, and without the project's stored credentials, SSH sessions, or command grants. Read approvals can be granted for the session per directory.
+- **Git commits** (`git_commit`) show the repository, staged paths, and commit message in one approval; the underlying `git add`/`git commit` commands do not prompt again.
+- **Writes to security-sensitive files** (`.env*`, `.ssh/`, `.aws/`, `.gnupg/`, `*credentials*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`) require approval even inside the workspace.
+- Non-shell actions can be approved only once or for the current session; persistent and project-wide command grants never apply to them. Without an approval channel the action fails closed.
+
 ## Organizer-specific safeguards
 The current Digital Organizer requires a user-selected directory inside the home directory; rejects traversal and symlink path components; scans direct child regular files only; binds approval to the exact preview plan hash; rechecks source/destination conditions; moves files into `Organized/`; verifies destination hashes; and persists step outcomes. Interrupted execution is marked `needs_attention` and is not replayed automatically.
 
