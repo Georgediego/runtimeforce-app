@@ -797,8 +797,9 @@ class AgentLoopCoordinator:
 
         loop_detector = AgentLoopDetector(max_empty_responses=2, max_repeated_tools=3, max_iterations=25)
         allowed_tools = [] if read_only_followup_requested else self._select_tools_for_request(
-            AGENT_TOOLS_MANIFEST, task_intent_prompt, strategy_upper,
-            workspace_task_requested, desktop_task_requested,
+            AGENT_TOOLS_MANIFEST,
+            desktop_intent_prompt if desktop_task_requested else task_intent_prompt,
+            strategy_upper, workspace_task_requested, desktop_task_requested,
         )
         requires_tool_calling = bool(allowed_tools)
 
