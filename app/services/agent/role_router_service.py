@@ -101,7 +101,7 @@ class RoleRouterService:
             "suggested_capabilities": capabilities,
             "system_prompt": profile.get("system_prompt", ""),
             "requires_tool_calling": task_type in {
-                "workspace_management", "ui_design", "architecture", "coding"
+                "workspace_management", "ui_design", "architecture", "coding", "research"
             },
             "project_id": project_id,
             "user_plan": user_plan,
