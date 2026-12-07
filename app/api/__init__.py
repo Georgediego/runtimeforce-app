@@ -16,6 +16,7 @@ from app.api.http.support_http_router import router as support_router
 from app.api.http.memory_http_router import router as memory_router
 from app.api.http.approval_http_router import router as approval_router
 from app.api.http.desktop_control_http_router import router as desktop_control_router
+from app.api.http.operator_http_router import router as operator_router
 from app.api.http.browser_http_router import router as browser_router
 from app.api.websocket.chat_ws_router import router as chat_ws_router
 
@@ -35,6 +36,7 @@ ALL_ROUTERS = [
     memory_router,
     approval_router,
     desktop_control_router,
+    operator_router,
     browser_router,
     chat_ws_router,
 ]
