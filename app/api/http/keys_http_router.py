@@ -69,7 +69,7 @@ async def update_keys(
             continue
         if plain_key and plain_key.strip():
             encrypted = AESCryptoService.encrypt(plain_key)
-            repo.save_provider_key(provider, encrypted, user_id)
+            repo.save_provider_key(provider.lower().strip(), encrypted, user_id)
             saved_count += 1
 
     return {"status": "success", "message": f"Saved {saved_count} keys"}
@@ -87,9 +87,9 @@ async def get_keys_status(
     keys = repo.get_all_provider_keys(user_id)
     return {
         "providers": {
-            provider: True
+            provider.lower().strip(): True
             for provider in keys
-            if provider.lower() != "perplexity"
+            if provider.lower().strip() != "perplexity"
         }
     }
 
