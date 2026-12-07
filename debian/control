@@ -29,8 +29,8 @@ Depends:
  python3-gi,
  gir1.2-gtk-3.0,
  gir1.2-webkit2-4.1
-Description: Local-first AI development environment
- RuntimeForce IDE is a local-first AI development environment with local
- workspaces, SSH, Git, AI model integrations, and project memory.
+Description: Universal Personal AI Operator
+ RuntimeForce is a local-first personal AI operator for desktop tasks, files,
+ browser workflows, and authorized local automation.
  The application runs as the logged-in desktop user. Each Linux account
  has its own configuration, encryption key, database, cache, and service.
