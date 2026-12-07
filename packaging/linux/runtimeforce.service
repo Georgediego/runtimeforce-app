@@ -1,5 +1,5 @@
 [Unit]
-Description=RuntimeForce IDE (per-user)
+Description=RuntimeForce Operator (per-user)
 
 [Service]
 Type=simple
