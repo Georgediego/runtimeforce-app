@@ -1,6 +1,6 @@
 """
 Role profiles (system prompts and tool permissions) for Agent Loop Coordinator roles:
-Engineer, Implementer, Designer, Architect.
+Engineer, Implementer, Designer, Operator, Researcher, Writer, Architect.
 """
 from typing import Dict, Any
 
