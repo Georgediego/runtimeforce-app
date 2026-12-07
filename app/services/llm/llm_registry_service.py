@@ -10,6 +10,7 @@ logger = logging.getLogger("runtimeforce.service.llm.registry")
 
 DEFAULT_CAPABILITIES = ["chat_completion", "code", "text"]
 LOCAL_MODEL_PROVIDERS = {"ollama", "lm_studio", "local", "bitnet"}
+FREE_API_PROVIDERS = {"gemini", "groq"}
 
 
 def classify_model_tier(model) -> str:
@@ -19,7 +20,9 @@ def classify_model_tier(model) -> str:
     tier = str(getattr(model, "tier", "") or "").strip().lower()
     if tier == "local" or provider in LOCAL_MODEL_PROVIDERS or model_id.startswith(("local/", "bitnet/")):
         return "local"
-    if tier == "free" or model_id.endswith(":free"):
+    # Gemini and Groq are the IDE's Free Providers; OpenRouter is free only
+    # when the selected model explicitly carries its :free suffix.
+    if tier == "free" or model_id.endswith(":free") or provider in FREE_API_PROVIDERS:
         return "free"
     if tier in {"pro", "standard", "paid"}:
         return "pro"
