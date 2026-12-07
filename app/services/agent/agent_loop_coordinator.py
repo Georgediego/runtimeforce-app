@@ -230,6 +230,17 @@ class AgentLoopCoordinator:
             logger.exception("Failed to persist tool result in Graph Memory: tool=%s", tool_name)
 
     @staticmethod
+    def _resolve_candidate_stream_output(
+        chunks: List[Dict[str, Any]], discard: bool = False,
+    ) -> tuple[str, List[Dict[str, Any]]]:
+        """Commit a candidate's buffered text only when its attempt is safe to expose."""
+        if discard:
+            return "", []
+        committed = list(chunks)
+        text = "".join(str(chunk.get("content") or "") for chunk in committed)
+        return text, committed
+
+    @staticmethod
     def _format_tool_call_for_history(call: Dict[str, Any], fallback_id: str) -> Dict[str, Any]:
         """Build an OpenAI-compatible assistant tool call without dropping provider metadata."""
         c_id = str(call.get("id") or fallback_id)
@@ -1562,7 +1573,7 @@ class AgentLoopCoordinator:
                 error_code = ""
                 error_retry_after = 0
                 is_stream_dropped = False
-                partial_output_failure = False
+                candidate_output_chunks: List[Dict[str, Any]] = []
 
                 stream_kwargs = {
                     "messages": request_messages,
@@ -1577,9 +1588,10 @@ class AgentLoopCoordinator:
                 async for chunk in self._orchestrator.stream_completion(**stream_kwargs):
                     status = chunk.get("status")
                     if status == "streaming":
-                        iteration_text += chunk.get("content", "")
-                        final_text += chunk.get("content", "")
-                        yield chunk
+                        # Do not expose text until this model attempt completes.
+                        # If the provider fails mid-stream, its partial answer is
+                        # discarded before another candidate is allowed to respond.
+                        candidate_output_chunks.append(chunk)
                     elif status == "reasoning":
                         yield chunk
                     elif status in ("model_try", "phase"):
@@ -1606,15 +1618,19 @@ class AgentLoopCoordinator:
                             session_id, model_id, provider, chunk.get("error_code", "unknown"), str(error_details)[:500]
                         )
                         context_limit_error = self._is_context_limit_error(error_details)
-                        partial_output_failure = bool(iteration_text or tool_calls) and not context_limit_error
                         if chunk.get("error_code") in ("STREAM_DROPPED", "TIMEOUT", "LOCAL_TIMEOUT", "LOCAL_UNREACHABLE"):
                             is_stream_dropped = True
                         break
 
-                if has_chunk_error and self._is_context_limit_error(error_details):
-                    # A context-limit rejection is a recoverable model-capacity
-                    # failure. Preserve any partial text as an explicit handoff
-                    # checkpoint and continue with the next enabled candidate.
+                context_limit_error = has_chunk_error and self._is_context_limit_error(error_details)
+                candidate_text, committed_output_chunks = self._resolve_candidate_stream_output(
+                    candidate_output_chunks,
+                    discard=has_chunk_error and not context_limit_error,
+                )
+                if context_limit_error:
+                    # Preserve partial context-limit output only as an internal
+                    # handoff checkpoint; never expose it as a user-facing answer.
+                    iteration_text = candidate_text
                     if tool_calls:
                         iteration_success = True
                         break
@@ -1647,16 +1663,11 @@ class AgentLoopCoordinator:
                     active_specialist_index += 1
                     continue
 
-                if partial_output_failure:
-                    err_msg = "The selected model failed after response output began. Automatic fallback was stopped to avoid mixing answers."
-                    logger.warning("[AgentCoordinator] %s (%s)", err_msg, model_id)
-                    self._persist_failed_task_message(
-                        session_id=session_id, user_id=user_id, project_id=project_id,
-                        error_text=err_msg,
-                    )
-                    yield {"status": "error", "error_code": "PARTIAL_RESPONSE_FAILURE", "error": err_msg}
-                    yield {"status": "done"}
-                    return
+                if not has_chunk_error:
+                    iteration_text = candidate_text
+                    final_text += candidate_text
+                    for output_chunk in committed_output_chunks:
+                        yield output_chunk
 
                 # Parse tool calls from markdown blocks if model emitted text
                 if not tool_calls and iteration_text:
