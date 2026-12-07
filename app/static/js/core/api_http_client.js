@@ -283,6 +283,8 @@ export const approvalsApi = {
 
 export const desktopControlApi = {
     status: () => request("/api/v1/desktop-control/status"),
+    permissionRequest: () => request("/api/v1/desktop-control/permission-request"),
     arm: () => request("/api/v1/desktop-control/arm", { method: "POST" }),
+    deny: () => request("/api/v1/desktop-control/permission-deny", { method: "POST" }),
     disarm: () => request("/api/v1/desktop-control/disarm", { method: "POST" }),
 };
