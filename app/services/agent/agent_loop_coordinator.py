@@ -1330,14 +1330,8 @@ class AgentLoopCoordinator:
                     else:
                         del self._cooldown_models[model_id]
 
-                current_step_role = "Engineer"
-                if strategy_upper in ("ATM", "CODING"):
-                    if any(kw in user_prompt.lower() for kw in ["design", "ui", "css", "tailwind", "layout"]):
-                        current_step_role = "Designer"
-                    else:
-                        current_step_role = "Engineer"
-                else:
-                    current_step_role = "Agent"
+                # The role selected for this task is used consistently in trace/UI events.
+                current_step_role = routing_role
 
                 request_messages, request_tokens, request_limit, removed_history = self._prepare_messages_for_model(
                     agent_messages, model_id, provider, model_tools
