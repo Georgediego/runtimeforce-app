@@ -87,10 +87,12 @@ def main() -> int:
         gi.require_version("Gtk", "3.0")
         gi.require_version("WebKit2", "4.1")
         from gi.repository import Gtk, WebKit2
+        Gtk.init(None)
 
         window = Gtk.Window(title="RuntimeForce Operator")
         window.set_default_size(1440, 920)
         window.set_position(Gtk.WindowPosition.CENTER)
+        window.maximize()
         window.connect("destroy", lambda *_: Gtk.main_quit())
 
         view = WebKit2.WebView()
