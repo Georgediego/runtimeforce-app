@@ -18,7 +18,7 @@ NO_TOOL_CALLING_MODEL_MARKERS = {
 }
 
 NON_CHAT_MODEL_MARKERS = (
-    "whisper", "transcribe", "transcription", "diarize", "audio", "tts",
+    "whisper", "transcribe", "transcription", "diarize", "audio", "tts", "orpheus", "canopylabs",
     "realtime", "embedding", "moderation", "dall-e", "gpt-image", "sora",
 )
 
