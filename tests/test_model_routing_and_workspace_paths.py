@@ -145,6 +145,30 @@ def test_role_router_classifies_workspace_operations_and_general_tasks():
     assert general["task_type"] == "general"
 
 
+def test_workspace_file_operations_are_advertised_in_auto_mode():
+    manifest = [
+        {"function": {"name": name}}
+        for name in (
+            "execute_command", "read_workspace_file", "write_workspace_file",
+            "scan_workspace", "search_grep", "apply_code_patch",
+            "git_status", "git_diff", "git_commit", "git_log",
+        )
+    ]
+    selected = AgentLoopCoordinator._select_tools_for_request(
+        manifest,
+        "Перемести документы в папку Archive и переименуй их",
+        "AUTO",
+        workspace_task=True,
+        desktop_task=False,
+    )
+    names = {item["function"]["name"] for item in selected}
+    assert {
+        "execute_command", "read_workspace_file", "write_workspace_file",
+        "scan_workspace", "search_grep", "apply_code_patch",
+    } <= names
+    assert "git_commit" not in names
+
+
 def test_workspace_task_routing_prefers_enabled_tool_capable_models():
     registry = LLMRegistryService()
     registry.clear_provider_models("groq")
