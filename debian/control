@@ -25,7 +25,10 @@ Depends:
  libsqlcipher1,
  git,
  systemd,
- xdg-utils
+ xdg-utils,
+ python3-gi,
+ gir1.2-gtk-3.0,
+ gir1.2-webkit2-4.1
 Description: Local-first AI development environment
  RuntimeForce IDE is a local-first AI development environment with local
  workspaces, SSH, Git, AI model integrations, and project memory.
