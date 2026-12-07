@@ -241,28 +241,66 @@ export const orchestratorUIController = {
             .replace(/'/g, "&#39;");
     },
 
-    async _filterModelsByTier(models) {
-        const allowFree = localStorage.getItem("rf_filter_tier_free") !== "false";
-        const allowPro = localStorage.getItem("rf_filter_tier_pro") !== "false";
-        const allowLocal = localStorage.getItem("rf_filter_tier_local") !== "false";
-        const localProviders = new Set(["ollama", "lm_studio", "local", "bitnet"]);
+    // Tier as the router classifies it; the server already sends the classified tier.
+    _modelTier(m) {
+        const provider = String(m.provider || "").toLowerCase();
+        const tier = String(m.tier || "").toLowerCase();
+        if (tier === "local" || ["ollama", "lm_studio", "local", "bitnet"].includes(provider)) return "local";
+        if (tier === "free" || String(m.id || "").toLowerCase().endsWith(":free")) return "free";
+        if (["pro", "standard", "paid"].includes(tier)) return "pro";
+        return "unknown";
+    },
 
-        return models.filter((m) => {
-            const provider = String(m.provider || "").toLowerCase();
-            const tier = String(m.tier || "").toLowerCase();
-            const isLocal = tier === "local" || localProviders.has(provider);
-            const modelTier = isLocal ? "local"
-                : tier === "free" || String(m.id || "").toLowerCase().endsWith(":free") ? "free"
-                : ["pro", "standard", "paid"].includes(tier) ? "pro"
-                : "unknown";
-            if (modelTier === "unknown") return false;
-            if (modelTier === "local" && !allowLocal) return false;
-            if (modelTier === "free" && !allowFree) return false;
-            if (modelTier === "pro" && !allowPro) return false;
-            const providerFeature = isLocal ? "local_models" : ["openai", "anthropic", "deepseek", "xai", "sambanova", "cerebras"].includes(provider) ? "full_pro_byok" : "local_byok";
-            if (this._features[providerFeature] !== true) return false;
-            return true;
+    _providerFeature(m) {
+        const provider = String(m.provider || "").toLowerCase();
+        if (this._modelTier(m) === "local") return "local_models";
+        return ["openai", "anthropic", "deepseek", "xai", "sambanova", "cerebras"].includes(provider) ? "full_pro_byok" : "local_byok";
+    },
+
+    // Why a model is hidden from the manual list, or null when it is shown.
+    _modelHiddenReason(m) {
+        const tier = this._modelTier(m);
+        if (tier === "unknown") return "pricing is unknown, so it is not listed as Free or Pro";
+        const filterKey = { free: "rf_filter_tier_free", pro: "rf_filter_tier_pro", local: "rf_filter_tier_local" }[tier];
+        if (localStorage.getItem(filterKey) === "false") return `it is a ${tier} model and the ${tier} filter is off`;
+        if (this._features[this._providerFeature(m)] !== true) return "it is not included in your current plan";
+        return null;
+    },
+
+    async _filterModelsByTier(models) {
+        return models.filter((m) => this._modelHiddenReason(m) === null);
+    },
+
+    // Human-readable reasons for an empty manual model list.
+    _emptyManualListReasons(allModels, enabledSet, catalog) {
+        const reasons = [];
+        const status = catalog.provider_status || {};
+        const withKeys = new Set((catalog.providers_with_keys || []).map((p) => String(p).toLowerCase()));
+        if (!enabledSet.size) {
+            reasons.push("No models are selected. Open Settings → Providers and tick the models to use.");
+        }
+        const byId = new Map(allModels.map((m) => [m.id, m]));
+        const reported = new Set();
+        enabledSet.forEach((modelId) => {
+            const provider = String(modelId).split("/")[0].toLowerCase();
+            const model = byId.get(modelId);
+            if (!model) {
+                if (reported.has(provider)) return;
+                reported.add(provider);
+                if (!withKeys.has(provider)) reasons.push(`${provider}: no API key. Add it in Settings → Providers.`);
+                else if (status[provider]) reasons.push(`${provider}: ${status[provider]}.`);
+                else reasons.push(`${provider}: the selected models were not returned by the provider. Refresh the list in Settings → Providers.`);
+                return;
+            }
+            const hidden = this._modelHiddenReason(model);
+            if (hidden) reasons.push(`${modelId}: hidden because ${hidden}.`);
         });
+        Object.entries(status).forEach(([provider, reason]) => {
+            if (!reported.has(provider) && [...enabledSet].some((id) => String(id).startsWith(`${provider}/`))) {
+                reasons.push(`${provider}: ${reason}.`);
+            }
+        });
+        return reasons.slice(0, 6);
     },
 
     async populateATMDropdowns() {
@@ -301,6 +339,10 @@ export const orchestratorUIController = {
                 return { models: {} };
             });
             const modelsByProvider = localResult.models || {};
+            this._catalogStatus = {
+                provider_status: localResult.provider_status || {},
+                providers_with_keys: localResult.providers_with_keys || [],
+            };
             Object.entries(modelsByProvider).forEach(([provider, models]) => {
                 (models || []).forEach((model) => {
                     allModels.push({ ...model, provider });
@@ -318,13 +360,16 @@ export const orchestratorUIController = {
                 if (!container) return;
                 let optionsHTML = `<div data-value="" class="option-item px-2 py-1 hover:bg-[var(--ide-accent)] hover:text-black cursor-pointer rounded bg-[var(--ide-elevated-2)] font-bold">Auto (recommended)</div>`;
                 if (!manualModels.length) {
-                    optionsHTML += `<div class="option-item px-2 py-1 text-[var(--ide-text-muted)] cursor-not-allowed rounded" style="pointer-events: none;">Select a model in Providers to use Manual mode.</div>`;
+                    const reasons = this._emptyManualListReasons(allModels, enabledSet, this._catalogStatus);
+                    const lines = reasons.length ? reasons : ["Select a model in Settings → Providers to use Manual mode."];
+                    optionsHTML += `<div class="option-item px-2 py-1 text-[var(--ide-text-muted)] cursor-not-allowed rounded whitespace-normal text-[11px] leading-snug" style="pointer-events: none;" data-empty-reason="true"><div class="font-semibold mb-1">No models to show:</div>${lines.map((line) => `<div>• ${this._escapeHtml(line)}</div>`).join("")}</div>`;
                 } else {
                     manualModels.forEach((m) => {
                         const modelId = this._escapeHtml(m.id);
                         const modelName = this._escapeHtml(m.name);
                         const provider = this._escapeHtml(m.provider);
-                        optionsHTML += `<div data-value="${modelId}" class="option-item px-2 py-1 hover:bg-[var(--ide-accent)] hover:text-black cursor-pointer rounded truncate" title="${modelName}">${modelName} (${provider})</div>`;
+                        const paused = m.unavailable_reason ? ` — paused: ${this._escapeHtml(m.unavailable_reason)}` : "";
+                        optionsHTML += `<div data-value="${modelId}" class="option-item px-2 py-1 hover:bg-[var(--ide-accent)] hover:text-black cursor-pointer rounded truncate" title="${modelName}${paused}">${modelName} (${provider})${m.unavailable_reason ? " ⏸" : ""}</div>`;
                     });
                 }
                 container.innerHTML = optionsHTML;
