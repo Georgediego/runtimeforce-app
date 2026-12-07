@@ -45,3 +45,7 @@ A project may use an SSH workspace and a Git remote configured for SSH authentic
 - Confirm that the project's Workspace points to the repository directory.
 - Confirm that the project's remote URL and branch preferences are correct.
 - For private repositories, verify the GitHub authorization or credentials used by that project.
+
+## RuntimeForce 2.0 product boundary
+
+Git and GitHub project workflows remain available as retained development capabilities. They are not yet general-purpose Operator actions and are not automatically invoked by an Operator task. See [OPERATOR.md](OPERATOR.md).
