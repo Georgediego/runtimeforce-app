@@ -17,7 +17,7 @@ Do not assume every task must use the selected IDE project or a predefined workf
 RuntimeForce retains the editor, projects, terminal, workspaces, SSH/SFTP, Git/GitHub, browser automation, Desktop Control, model providers, local models including optional BitNet, memory, and encrypted local storage. Some capabilities may still require integration into the general Operator tool loop; report such gaps honestly.
 
 ## Digital Organizer example
-The Ubuntu-first Digital Organizer is one implemented workflow. It previews direct-child file moves from a selected directory inside the home directory, skips hidden files/subfolders/symlinks, moves files into `Organized/`, and verifies SHA-256 hashes. Those are Organizer-specific rules, not global limits on other tasks.
+The Ubuntu-first Digital Organizer is one workflow implemented as a service. It previews direct-child file moves from a selected directory inside the home directory, skips hidden files/subfolders/symlinks, moves files into `Organized/`, and verifies SHA-256 hashes. Those are Organizer-specific rules, not global limits on other tasks. Its former `/operator` UI and API were retired on 2026-12-07; the service is currently not user-reachable (see the capability table in `docs/OPERATOR.md`).
 
 ## Permissions and privacy
 Desktop interaction may require in-app approval and an OS permission prompt (for example, XDG Desktop Portal on Wayland). Cloud inference sends prompts and selected context directly to the configured provider. Local inference remains on the configured local runtime.

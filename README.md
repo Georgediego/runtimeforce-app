@@ -13,7 +13,7 @@ RuntimeForce is not limited to an IDE, file organizer, browser assistant, or a p
 - OS permissions, authentication, provider capabilities, network access, and security controls are real execution constraints—not product restrictions on what users may ask.
 
 ## Current implementation
-RuntimeForce 2.0 includes an Ubuntu-first Digital Organizer as one concrete Operator workflow. Its current file-scanning and move restrictions describe that implementation only; they do not define the Operator's overall scope. Browser automation, Desktop Control, terminal, editor, workspaces, SSH/SFTP, Git/GitHub, LLM providers, local models, memory, and encrypted storage are existing capabilities with varying levels of integration into general Operator execution. Documentation must distinguish shipped behavior from planned or incomplete orchestration.
+RuntimeForce 2.0 contains an Ubuntu-first Digital Organizer service as one concrete Operator workflow; its UI and API are currently retired. Its current file-scanning and move restrictions describe that implementation only; they do not define the Operator's overall scope. Browser automation, Desktop Control, terminal, editor, workspaces, SSH/SFTP, Git/GitHub, LLM providers, local models, memory, and encrypted storage are existing capabilities with varying levels of integration into general Operator execution (see the status table in `docs/OPERATOR.md`). Documentation must distinguish shipped behavior from planned or incomplete orchestration.
 
 ## Runtime boundary
 - `runtimeforce-app` is the local runtime and owns local execution, files, browser and desktop interaction, task state, memory, provider settings, and encrypted local storage.
