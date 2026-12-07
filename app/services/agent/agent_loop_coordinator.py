@@ -121,6 +121,7 @@ REFUSAL_PATTERNS = [
 ]
 
 from app.services.agent.role_router_service import RoleRouterService
+from app.services.agent.agent_role_profiles import ROLE_PROFILES
 
 class AgentLoopCoordinator:
     def __init__(
@@ -766,7 +767,8 @@ class AgentLoopCoordinator:
                         )
         workspace_task_requested = (not read_only_followup_requested) and bool(re.search(
             r"\b(scan|inspect|read|open|search|find|edit|modify|write|run|execute|test|check|debug|build|deploy|browser|playwright|frontend|website|webpage|localhost|браузер|веб-прилож|сайт|интерфейс)\b|"
-            r"(проскан|проверь|провер|прочитай|открой|найди|ищи|измени|исправ|создай|запусти|выполни|команд(у|ы|ой|ами)?|собери|протестир|отлад|рабоч(ем|ее) пространств|workspace)",
+            r"(проскан|проверь|провер|прочитай|открой|найди|ищи|измени|исправ|создай|запусти|выполни|команд(у|ы|ой|ами)?|собери|протестир|отлад|рабоч(ем|ее) пространств|workspace|перемести|перенеси|переимен|удал|скопир|организ|разлож|рассортир|создай папк)|"
+            r"\b(move|rename|delete|remove|copy|organize|sort|folder|directory|file)\b",
             task_intent_prompt,
             re.IGNORECASE,
         ))
@@ -1020,18 +1022,32 @@ class AgentLoopCoordinator:
 
 
         yield {"status": "phase", "label": "Routing task...", "role": "Router"}
-        routing = await self._role_router.classify_and_route(
-            user_prompt=user_prompt, project_id=project_id,
-            user_id=user_id, user_plan=plan, mode=strategy_upper,
-            enabled_models=strict_enabled,
-        )
+        routing = {}
+        if self._role_router:
+            routing = await self._role_router.classify_and_route(
+                user_prompt=user_prompt, project_id=project_id,
+                user_id=user_id, user_plan=plan, mode=strategy_upper,
+                enabled_models=strict_enabled,
+            )
+        routing = routing if isinstance(routing, dict) else {}
+        routing_role = str(routing.get("role") or "Engineer")
+        routing_task_type = str(routing.get("task_type") or "general")
+        role_profile = ROLE_PROFILES.get(routing_role, ROLE_PROFILES["Engineer"])
+        routing_capabilities = routing.get("suggested_capabilities")
+        if not isinstance(routing_capabilities, list):
+            routing_capabilities = []
 
         architect_guidance = ""
         architect_has_entitled_models = (
             bool(strict_enabled) if strict_enabled is not None
             else plan_features.get("local_byok") is True and plan_features.get("local_models") is True
         )
-        if strategy_upper in ("CODING", "ATM") and not browser_vision_task_requested and self._architect_agent and architect_has_entitled_models:
+        if (
+            (strategy_upper in ("CODING", "ATM") or routing_role == "Architect")
+            and not browser_vision_task_requested
+            and self._architect_agent
+            and architect_has_entitled_models
+        ): 
             yield {
                 "status": "phase",
                 "label": "ATM Planning: Preparing execution checklist...",
@@ -1065,7 +1081,9 @@ class AgentLoopCoordinator:
                     scores={},
                     user_prompt=user_prompt,
                     enabled_models=strict_enabled,
-                    required_capability="vision" if desktop_task_requested else "chat_completion"
+                    required_capability="vision" if desktop_task_requested else "chat_completion",
+                    preferred_capabilities=routing_capabilities,
+                    task_type=routing_task_type,
                 )
                 for mid in routed_model_ids:
                     prov = mid.split("/", 1)[0] if "/" in mid else "unknown"
@@ -1197,6 +1215,17 @@ class AgentLoopCoordinator:
             system_prompt_blocks = [BROWSER_TEST_SYSTEM_DIRECTIVE]
         else:
             system_prompt_blocks = [RUNTIMEFORCE_ATM_SYSTEM_DIRECTIVE.strip()]
+            role_instructions = str(
+                routing.get("system_prompt") or role_profile.get("system_prompt") or ""
+            ).strip()
+            system_prompt_blocks.append(
+                "### ACTIVE TASK ROUTING:\n"
+                + f"Execution role: {routing_role}\n"
+                + f"Task type: {routing_task_type}\n"
+                + "Use the existing connected Workspace and project context. "
+                  "Do not create a parallel workspace, project, chat, or tool system.\n"
+                + role_instructions
+            )
             if proj_context:
                 system_prompt_blocks.append(f"### PROJECT CONTEXT:\\n{proj_context}")
             if proj_rules:
