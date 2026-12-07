@@ -317,7 +317,8 @@ class AgentLoopCoordinator:
             "ratelimiterror", "rate limit", "rate_limit_exceeded",
             "too many requests", "http 429", "status code 429",
             "error code: 429", "input tokens per minute",
-            "tokens per minute (itpm)", "requests per minute",
+            "tokens per minute (itpm)", "(itpm)", "itpm",
+            "requests per minute",
             "requests per day", "quota exceeded",
         ))
 
