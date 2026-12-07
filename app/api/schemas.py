@@ -24,7 +24,7 @@ class ChatCompletionPayload(BaseModel):
 class KeysUpdatePayload(BaseModel):
     """Request body for hot-reloading provider API keys."""
     keys: Dict[str, str]
-    force_allow: Optional[bool] = False  # Разрешить подключение слабых/устаревших моделей
+    force_allow: Optional[bool] = False  # Allow connecting weak or legacy models
 
 
 class SessionCreatePayload(BaseModel):

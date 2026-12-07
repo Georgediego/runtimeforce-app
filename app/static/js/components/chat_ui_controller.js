@@ -833,7 +833,7 @@ export const chatUIController = {
         } catch (error) {
             button.disabled = false;
             button.textContent = originalLabel || "Send to developer";
-            if (status) status.textContent = "Не удалось отправить: " + error.message;
+            if (status) status.textContent = "Failed to send: " + error.message;
         }
     },
 

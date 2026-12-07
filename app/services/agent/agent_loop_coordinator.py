@@ -314,11 +314,11 @@ class AgentLoopCoordinator:
     def _browser_task_missing_steps(completed_tools: set[str]) -> List[str]:
         """Required evidence for a browser test task; tool names are verified on success."""
         requirements = {
-            "write_workspace_file": "создание файлов приложения",
-            "execute_command": "запуск локального сервера",
-            "browser_launch": "открытие Chromium",
-            "browser_screenshot": "финальный скриншот",
-            "browser_inspect": "проверка интерфейса и ошибок JavaScript",
+            "write_workspace_file": "create the app files",
+            "execute_command": "start the local server",
+            "browser_launch": "open Chromium",
+            "browser_screenshot": "final screenshot",
+            "browser_inspect": "inspect the UI and JavaScript errors",
         }
         return [label for name, label in requirements.items() if name not in completed_tools]
 
@@ -771,8 +771,8 @@ class AgentLoopCoordinator:
         desktop_intent_prompt = user_prompt
         if is_short_followup and not self._has_current_session_context(recent_history):
             clarification = (
-                "В этом чате ещё нет предыдущей задачи, которую можно повторить. "
-                "Напишите, пожалуйста, что именно нужно выполнить."
+                "There is no previous task in this chat to repeat. "
+                "Please describe what you want to do."
             )
             if self._conversation_repo:
                 saved_user_id = self._conversation_repo.append_message(
@@ -979,7 +979,7 @@ class AgentLoopCoordinator:
             )
             if not desktop_preflight.get("supported"):
                 reason = desktop_preflight.get("reason") or "Desktop Control reported unavailable without a reason."
-                yield {"status": "error", "error_code": "DESKTOP_CONTROL_UNAVAILABLE", "error": f"Desktop Control недоступен: {reason}"}
+                yield {"status": "error", "error_code": "DESKTOP_CONTROL_UNAVAILABLE", "error": f"Desktop Control is unavailable: {reason}"}
                 yield {"status": "done"}
                 return
             if not desktop_preflight.get("armed"):
@@ -1858,14 +1858,14 @@ class AgentLoopCoordinator:
                             agent_messages.append({
                                 "role": "user",
                                 "content": (
-                                    "Задача ещё не завершена. Выполни недостающие подтверждённые шаги: "
+                                    "The task is not complete yet. Perform the missing verified steps: "
                                     + ", ".join(missing_steps)
-                                    + ". Не повторяй уже успешно выполненные действия. "
-                                    "После проверки интерфейса и JavaScript-ошибок сделай финальный скриншот."
+                                    + ". Do not repeat actions that already succeeded. "
+                                    "After checking the UI and JavaScript errors, take a final screenshot."
                                 ),
                             })
                             continue
-                        error_text = "Браузерная задача не завершена. Не подтверждены шаги: " + ", ".join(missing_steps)
+                        error_text = "Browser task incomplete. Unverified steps: " + ", ".join(missing_steps)
                         self._persist_failed_task_message(
                             session_id=session_id, user_id=user_id, project_id=project_id,
                             error_text=error_text,
@@ -1964,7 +1964,7 @@ class AgentLoopCoordinator:
                         })
                         continue
                     if tool_execution_counts[tool_name] > 5:
-                        error_text = "Остановка: достигнут лимит 5 shell-команд за один запуск. Результаты сохранены; продолжение возможно с последнего подтверждённого шага."
+                        error_text = "Stopped: reached the limit of 5 shell commands per run. Results are saved; you can continue from the last verified step."
                         self._persist_failed_task_message(
                             session_id=session_id, user_id=user_id, project_id=project_id,
                             error_text=error_text,
@@ -1973,7 +1973,7 @@ class AgentLoopCoordinator:
                         yield {"status": "done"}
                         return
                 if total_tool_executions > 16:
-                    error_text = "Остановка: достигнут лимит 16 вызовов инструментов за один запуск. Результаты сохранены; продолжи с последнего подтверждённого шага."
+                    error_text = "Stopped: reached the limit of 16 tool calls per run. Results are saved; you can continue from the last verified step."
                     self._persist_failed_task_message(
                         session_id=session_id, user_id=user_id, project_id=project_id,
                         error_text=error_text,
