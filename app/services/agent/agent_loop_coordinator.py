@@ -1377,6 +1377,8 @@ class AgentLoopCoordinator:
                 "### CONNECTED WORKSPACE ROOT:\n"
                 + str(workspace_root)
                 + "\nUse this exact project root. Use relative paths or '.' for cwd; do not assume a '/workspace' mount."
+                + "\nThe task is not limited to this root. To access files elsewhere, pass their absolute path; "
+                  "the user is asked to approve that exact operation first. If approval is denied, do not retry it."
             )
 
         if desktop_preflight is not None:

@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+### Added
+- Confirmation-based action policy for agent tools: file access outside the selected workspace runs after the user approves the exact operation, through a driver scoped to that location without project credentials; `git_commit` shows repository, staged paths, and message in one approval; writes to security-sensitive files require approval inside the workspace too.
+- The approval dialog distinguishes non-shell actions, which can be approved once or for the session only.
+
+### Removed
+- Remove the unused `AgentSafetyGuardService`, whose protected-directory list blocked every absolute path and whose workspace check rejected all out-of-workspace access.
+
+### Security
+- Stop silently re-rooting absolute paths outside the workspace into the workspace (`/etc/hosts` became `<root>/etc/hosts`); such paths now go through the approval policy.
+
 ### Changed
 - Run the GitHub Actions test workflow only on manual dispatch; tests run locally with `PYTHONPATH=. python -m pytest tests -q`.
 

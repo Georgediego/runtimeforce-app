@@ -12,6 +12,7 @@ from app.tools.tool_patch_executor import ToolPatchExecutor
 from app.tools.tool_git_executors import ToolGitExecutors
 from app.tools.desktop_control_service import desktop_control_service
 from app.tools.browser_vision_service import browser_vision_service
+from app.tools.tool_action_policy import ToolActionPolicy
 
 logger = logging.getLogger("runtimeforce.tools.dispatcher")
 
@@ -58,6 +59,11 @@ class ToolDispatcherService(IToolExecutor):
             return {"error": f"JSON decode error: {exc}"}
 
         try:
+            # Consequential actions (out-of-workspace access, git commits,
+            # security-sensitive writes) require the user's explicit approval.
+            policy_result = await ToolActionPolicy.handle(tool_name, args, driver)
+            if policy_result is not None:
+                return policy_result
             if tool_name in BROWSER_TOOLS:
                 return await browser_vision_service.execute(tool_name, args, user_id)
             if tool_name in DESKTOP_TOOLS:

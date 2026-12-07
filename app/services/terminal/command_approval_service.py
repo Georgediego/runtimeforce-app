@@ -57,6 +57,10 @@ class CommandApprovalService:
         if not isinstance(command, str) or not command.strip():
             raise PermissionError("Empty shell command is not allowed.")
         details = {**(metadata or {}), **self._context.get()}
+        if details.get("preapproved_action"):
+            # The user already approved the enclosing tool-level action
+            # (for example a git commit) with its exact operation shown.
+            return
         user_id = str(details.get("user_id") or "anonymous")
         session_id = str(details.get("session_id") or "")
         project_id = str(details.get("project_id") or "")
@@ -80,7 +84,7 @@ class CommandApprovalService:
             "pending_id": pending_id, "user_id": user_id, "session_id": session_id,
             "project_id": project_id, "workspace_id": workspace_id, "target": target,
             "command": command, "command_hash": digest, "cwd": cwd or details.get("cwd") or "",
-            "future": future,
+            "kind": "command", "future": future,
         }
         async with self._lock:
             duplicate = any(
@@ -106,6 +110,58 @@ class CommandApprovalService:
         if not approved:
             raise PermissionError("Command execution was denied by the user.")
 
+    async def require_action_approval(
+        self, action: str, description: str,
+        metadata: Optional[dict] = None, grant_key: Optional[str] = None,
+    ):
+        """Gate a consequential non-shell action behind the same approval dialog.
+
+        The exact operation is shown to the user as ``description``. Actions can be
+        approved once or for the current session only; persistent and project-wide
+        command grants never apply to them.
+        """
+        if not action or not isinstance(description, str) or not description.strip():
+            raise PermissionError("An action approval request must describe the exact operation.")
+        details = {**(metadata or {}), **self._context.get()}
+        user_id = str(details.get("user_id") or "anonymous")
+        session_id = str(details.get("session_id") or "")
+        target = str(details.get("target") or "local")
+        digest = self._hash(f"action:{action}:{grant_key or description}")
+        session_key = (user_id, session_id, digest, target)
+        if session_id and session_key in self._session_grants:
+            return
+
+        loop = asyncio.get_running_loop()
+        pending_id = secrets.token_urlsafe(18)
+        future = loop.create_future()
+        record = {
+            "pending_id": pending_id, "user_id": user_id, "session_id": session_id,
+            "project_id": str(details.get("project_id") or ""),
+            "workspace_id": str(details.get("workspace_id") or ""), "target": target,
+            "command": description, "command_hash": digest, "cwd": "",
+            "kind": "action", "action": action, "future": future,
+        }
+        async with self._lock:
+            if any(
+                item["user_id"] == user_id and item["session_id"] == session_id
+                and item["command_hash"] == digest and item["target"] == target
+                for item in self._pending.values()
+            ):
+                raise PermissionError("This exact action is already awaiting approval.")
+            self._pending[pending_id] = record
+        try:
+            approved = await asyncio.wait_for(future, timeout=120)
+        except asyncio.TimeoutError:
+            async with self._lock:
+                self._pending.pop(pending_id, None)
+            raise PermissionError("Action approval timed out. The action was not performed.")
+        except asyncio.CancelledError:
+            async with self._lock:
+                self._pending.pop(pending_id, None)
+            raise
+        if not approved:
+            raise PermissionError("The action was denied by the user.")
+
     async def list_pending(self, user_id: str):
         async with self._lock:
             return [{
@@ -128,6 +184,8 @@ class CommandApprovalService:
             if item["future"].done():
                 self._pending.pop(pending_id, None)
                 return {"status": "expired"}
+            if item.get("kind") == "action" and choice not in ("once", "session", "deny"):
+                raise ValueError("Actions can be approved once or for this session only.")
             if choice == "session":
                 if not item["session_id"]:
                     raise ValueError("Session scope is unavailable for this command.")

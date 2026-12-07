@@ -124,14 +124,21 @@ export const terminalUIController = {
                             sessionAvailable: !!item.session_id,
                             workspaceAvailable: !!item.workspace_id,
                             projectAvailable: !!item.project_id,
+                            kind: item.kind || "command",
                         });
                         if (choice === "cancelled") return;
                         const decision = await approvalsApi.decide(item.pending_id, choice || "deny");
                         if (decision?.status === "expired") {
-                            showToast("This approval request expired. The command was not executed.", "warning");
+                            showToast(item.kind === "action"
+                                ? "This approval request expired. The action was not performed."
+                                : "This approval request expired. The command was not executed.", "warning");
                             return;
                         }
-                        if (choice === "deny") showToast("Command denied. It was not executed.", "warning");
+                        if (choice === "deny") {
+                            showToast(item.kind === "action"
+                                ? "Action denied. It was not performed."
+                                : "Command denied. It was not executed.", "warning");
+                        }
                     } catch (error) {
                         console.error("Command approval decision failed:", error);
                         const detail = error instanceof Error ? error.message : (typeof error === "string" ? error : JSON.stringify(error ?? "Unknown approval error"));
