@@ -28,6 +28,8 @@ class DesktopControlService:
         self._record_stop = threading.Event()
         self._record_path: Optional[str] = None
         self._wayland_backend = None
+        self._permission_requests: Dict[str, Dict[str, Any]] = {}
+        self._permission_events: Dict[str, asyncio.Event] = {}
 
     @staticmethod
     def _prepare_wayland_environment() -> None:
@@ -76,14 +78,69 @@ class DesktopControlService:
             return {"supported": False, "reason": "No graphical X11 or Wayland desktop session is attached to RuntimeForce."}
         return {"supported": True, "backend": "PyAutoGUI + MSS"}
 
+    def permission_request(self, user_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            request = self._permission_requests.get(str(user_id))
+            return dict(request) if request else None
+
+    def deny_permission(self, user_id: str, reason: str = "The user declined Desktop Control.") -> Dict[str, Any]:
+        user_id = str(user_id)
+        with self._lock:
+            request = self._permission_requests.get(user_id)
+            event = self._permission_events.get(user_id)
+            if request:
+                request["decision"] = "denied"
+                request["message"] = reason
+            if event:
+                event.set()
+        return {"success": True, "pending": False, "decision": "denied"}
+
+    async def _wait_for_permission(self, user_id: str, tool_name: str) -> None:
+        user_id = str(user_id)
+        with self._lock:
+            if self._armed_user == user_id:
+                return
+            event = self._permission_events.get(user_id)
+            if event is None:
+                event = asyncio.Event()
+                self._permission_events[user_id] = event
+                self._permission_requests[user_id] = {
+                    "id": f"{user_id}:{time.time_ns()}",
+                    "action": str(tool_name)[:80],
+                    "created_at": time.time(),
+                    "decision": "pending",
+                    "message": "RuntimeForce needs permission to interact with your desktop.",
+                }
+            else:
+                request = self._permission_requests.get(user_id)
+                if request and request.get("action") != tool_name:
+                    request["additional_actions"] = list(dict.fromkeys(
+                        [*request.get("additional_actions", []), str(tool_name)[:80]
+                    ))[:10]
+        try:
+            await asyncio.wait_for(event.wait(), timeout=180)
+        except asyncio.TimeoutError as exc:
+            with self._lock:
+                self._permission_requests.pop(user_id, None)
+                self._permission_events.pop(user_id, None)
+            raise PermissionError("Desktop Control approval timed out. Submit the task again when ready.") from exc
+        with self._lock:
+            request = self._permission_requests.pop(user_id, {})
+            self._permission_events.pop(user_id, None)
+            armed = self._armed_user == user_id
+        if not armed:
+            raise PermissionError(request.get("message") or "Desktop Control permission was declined.")
+
     def status(self, user_id: Optional[str] = None) -> Dict[str, Any]:
         status = self._platform_status()
         with self._lock:
             armed = bool(self._armed_user and (user_id is None or self._armed_user == str(user_id)))
+            permission_request = dict(self._permission_requests.get(str(user_id))) if user_id is not None and self._permission_requests.get(str(user_id)) else None
             return {
                 **status,
                 "platform": platform.system(),
                 "armed": armed,
+                "permission_request": permission_request,
                 "recording": (self._wayland_backend.record_process is not None and self._wayland_backend.record_process.poll() is None) if self._wayland_backend else (self._record_process is not None and self._record_process.poll() is None),
             }
 
@@ -111,6 +168,13 @@ class DesktopControlService:
                 return {"success": False, "error": f"Desktop dependencies are unavailable: {exc}"}
         with self._lock:
             self._armed_user = str(user_id)
+            pending = self._permission_events.get(str(user_id))
+            if pending:
+                request = self._permission_requests.get(str(user_id))
+                if request:
+                    request["decision"] = "approved"
+                    request["message"] = "Desktop Control is enabled for this session."
+                pending.set()
         return {"success": True, "message": "Desktop control armed for this local session.", **self.status(user_id)}
 
     async def disarm(self, user_id: str) -> Dict[str, Any]:
@@ -143,6 +207,8 @@ class DesktopControlService:
     async def execute(self, name: str, args: Dict[str, Any], user_id: str) -> Dict[str, Any]:
         if name == "desktop_control_status":
             return self.status(user_id)
+        if self.status(user_id).get("armed") is not True:
+            await self._wait_for_permission(user_id, name)
         self._require_armed(user_id)
         if self._wayland_backend:
             return await self._execute_wayland(name, args)
