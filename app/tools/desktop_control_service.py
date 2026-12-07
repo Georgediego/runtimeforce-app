@@ -150,7 +150,7 @@ class DesktopControlService:
                 "platform": platform.system(),
                 "armed": armed,
                 "permission_request": permission_request,
-                "recording": (self._wayland_backend.record_process is not None and self._wayland_backend.record_process.poll() is None) if self._wayland_backend else (self._record_process is not None and self._record_process.poll() is None),
+                "recording": (getattr(self._wayland_backend, "record_process", None) is not None and getattr(self._wayland_backend, "record_process").poll() is None) if self._wayland_backend else (self._record_process is not None and self._record_process.poll() is None),
             }
 
     async def arm(self, user_id: str) -> Dict[str, Any]:
