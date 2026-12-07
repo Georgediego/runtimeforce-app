@@ -44,6 +44,21 @@ def _get_license_service() -> LicenseService:
     return get_license_service()
 
 
+def limit_reached(limit, current: int) -> bool:
+    """Return whether a plan limit blocks one more item.
+
+    Server plan limits use -1 for unlimited and 0 for not included; missing or
+    malformed values are treated as 0 so access is never granted by accident.
+    """
+    try:
+        value = int(limit)
+    except (TypeError, ValueError):
+        value = 0
+    if value < 0:
+        return False
+    return current >= value
+
+
 def tool_feature_key(tool_name: str) -> str | None:
     return TOOL_FEATURES.get(str(tool_name or "").strip())
 

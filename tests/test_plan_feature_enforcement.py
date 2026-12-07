@@ -78,3 +78,34 @@ def test_desktop_tools_use_explicit_local_approval_not_atm_entitlement():
     )
     for tool_name in desktop_tools:
         assert tool_feature_key(tool_name) is None
+
+
+def test_plan_limits_support_unlimited_and_fail_closed():
+    from app.core.security.entitlements import limit_reached
+
+    assert limit_reached(1, 1) is True
+    assert limit_reached(5, 4) is False
+    assert limit_reached(-1, 10_000) is False  # -1 = unlimited (Enterprise)
+    assert limit_reached(0, 0) is True  # 0 = not included
+    assert limit_reached(None, 0) is True  # missing limits never grant access
+    assert limit_reached("bogus", 0) is True
+
+
+def test_project_service_still_enforces_finite_project_limits():
+    from app.services.project.project_service import ProjectService
+
+    class Repo:
+        def list_projects(self, user_id):
+            return [{"id": str(i)} for i in range(50)]
+
+        def create_project(self, **kwargs):
+            return True
+
+        def get_project(self, project_id, user_id):
+            return {"id": project_id}
+
+    service = ProjectService.__new__(ProjectService)
+    service.repo = Repo()
+    service.workspace_repo = None
+    blocked = ProjectService.create_project(service, "u", {"name": "x"}, plan="studio", max_projects=20)
+    assert blocked.get("status") == "limit_reached"

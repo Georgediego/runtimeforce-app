@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Plans
+- Treat a negative plan limit (`-1`) as unlimited for projects, SSH hosts, and Git repositories, matching the server's four-tier catalog (Enterprise); `0` and missing limits still block.
+
 ### Documentation
 - Align README, Project_Context, docs, and in-app text with the claims audit: Operator identity in the app title and setup assistant, no credits or settings sync in sign-in copy, LOCAL mode no longer called "100% offline", current Organizer reachability, Git agent-tool scope, Gemini round-trip test coverage, and the fact that the app needs runtimeforce.dev to verify accounts (offline use is planned).
 - Add a source-verified capability status table for the agent loop (implemented, partially integrated, not exposed, planned) to `docs/OPERATOR.md` and `docs/ROADMAP.md`.
