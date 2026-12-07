@@ -230,6 +230,39 @@ class AgentLoopCoordinator:
             logger.exception("Failed to persist tool result in Graph Memory: tool=%s", tool_name)
 
     @staticmethod
+    def _format_tool_call_for_history(call: Dict[str, Any], fallback_id: str) -> Dict[str, Any]:
+        """Build an OpenAI-compatible assistant tool call without dropping provider metadata."""
+        c_id = str(call.get("id") or fallback_id)
+        c_name = str(call.get("name") or "").strip()
+        args = call.get("arguments", {})
+        if isinstance(args, str):
+            try:
+                args_dict = json.loads(args)
+            except Exception:
+                args_dict = {"raw": args}
+        else:
+            args_dict = args or {}
+
+        formatted = {
+            "id": c_id,
+            "type": "function",
+            "function": {
+                "name": c_name,
+                "arguments": json.dumps(args_dict, ensure_ascii=False),
+            },
+        }
+        for metadata_key in ("provider_specific_fields", "extra_content"):
+            metadata_value = call.get(metadata_key)
+            if metadata_value is not None:
+                formatted[metadata_key] = metadata_value
+        direct_signature = call.get("thought_signature")
+        if direct_signature:
+            provider_fields = formatted.setdefault("provider_specific_fields", {})
+            if isinstance(provider_fields, dict):
+                provider_fields.setdefault("thought_signature", direct_signature)
+        return formatted
+
+    @staticmethod
     def _is_short_followup_request(prompt: str) -> bool:
         """Return whether a short prompt refers to the preceding task or its result."""
         normalized = str(prompt or "").strip()
@@ -1836,41 +1869,14 @@ class AgentLoopCoordinator:
 
             formatted_tool_calls = []
             for c in tool_calls:
-                c_id = str(c.get("id") or f"call_{int(time.time())}")
                 c_name = str(c.get("name") or "").strip()
                 if not c_name:
                     continue
-
-                args = c.get("arguments", {})
-                if isinstance(args, str):
-                    try:
-                        args_dict = json.loads(args)
-                    except Exception:
-                        args_dict = {"raw": args}
-                else:
-                    args_dict = args or {}
-
-                formatted_call = {
-                    "id": c_id,
-                    "type": "function",
-                    "function": {
-                        "name": c_name,
-                        "arguments": json.dumps(args_dict, ensure_ascii=False)
-                    }
-                }
-                # Gemini/Vertex requires thought_signature to be replayed unchanged
-                # on the assistant tool call in the next request. Do not normalize,
-                # reconstruct, or drop provider-specific metadata here.
-                for metadata_key in ("provider_specific_fields", "extra_content"):
-                    metadata_value = c.get(metadata_key)
-                    if metadata_value is not None:
-                        formatted_call[metadata_key] = metadata_value
-                direct_signature = c.get("thought_signature")
-                if direct_signature:
-                    provider_fields = formatted_call.setdefault("provider_specific_fields", {})
-                    if isinstance(provider_fields, dict):
-                        provider_fields.setdefault("thought_signature", direct_signature)
-                formatted_tool_calls.append(formatted_call)
+                formatted_tool_calls.append(
+                    self._format_tool_call_for_history(
+                        c, f"call_{int(time.time())}"
+                    )
+                )
 
             if formatted_tool_calls:
                 agent_messages.append({
