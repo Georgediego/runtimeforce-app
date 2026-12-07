@@ -1,4 +1,5 @@
 import uuid
+from app.core.security.entitlements import limit_reached
 import logging
 from typing import List, Dict, Any, Optional
 from app.repository.project_db_repository import ProjectDBRepository
@@ -42,9 +43,10 @@ class ProjectService:
 
     def create_project(self, user_id: str, payload: Dict[str, Any], plan: str = "free", max_projects: int = 1) -> Dict[str, Any]:
         existing = self.repo.list_projects(user_id)
-        max_allowed = max(0, int(1 if max_projects is None else max_projects))
-        
-        if len(existing) >= max_allowed:
+        max_allowed = 1 if max_projects is None else max_projects
+
+        # -1 (any negative value) means unlimited projects for this plan.
+        if limit_reached(max_allowed, len(existing)):
             return {
                 "error": f"Project limit reached for {plan.upper()} tier ({len(existing)}/{max_allowed}). Please upgrade your plan.",
                 "status": "limit_reached"
