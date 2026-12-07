@@ -24,7 +24,7 @@ class LLMRouterService:
             return False
             
         blacklisted_substrings = [
-            "whisper", "transcribe", "transcription", "diarize", "tts", "dall-e", "dalle",
+            "whisper", "transcribe", "transcription", "diarize", "tts", "orpheus", "canopylabs", "dall-e", "dalle",
             "embedding", "embed", "audio", "speech", "realtime", "guard", "moderation",
             "music", "video", "gpt-image", "sora", "sdxl", "stable-diffusion",
             ":batch", "customtools", "robotics", "bidi"
@@ -125,6 +125,8 @@ class LLMRouterService:
                 logger.info("[LLMRouter] MANUAL selector is auto; using automatic model routing.")
                 strategy_clean = "auto"
             else:
+                if not self.is_text_model(model_lock):
+                    raise ValueError(f"Selected model '{model_lock}' is not a supported text-generation model.")
                 if enabled_models is not None and model_lock not in enabled_models:
                     raise ValueError(f"Selected model '{model_lock}' is not enabled in Settings -> Providers.")
                 logger.info(f"[LLMRouter] MANUAL strategy active: locked strictly to '{model_lock}'")
