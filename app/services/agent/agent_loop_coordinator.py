@@ -18,7 +18,7 @@ from app.services.llm.llm_router_service import LLMRouterService
 from app.services.llm.llm_registry_service import classify_model_tier
 from app.tools.tool_registry_manifest import AGENT_TOOLS_MANIFEST
 from app.tools.tool_dispatcher_service import ToolDispatcherService
-from app.core.security.entitlements import tool_feature_key
+from app.core.security.entitlements import tool_feature_key, provider_feature_key
 from app.tools.desktop_control_service import desktop_control_service
 
 logger = logging.getLogger("runtimeforce.service.agent.coordinator")
@@ -1063,6 +1063,10 @@ class AgentLoopCoordinator:
         # providers (especially OpenRouter) as paid BYOK models.
         eligible_models = []
         blocked_feature_key = None
+        allowed_tier_set = (
+            {str(tier).strip().lower() for tier in allowed_model_tiers if str(tier).strip()}
+            if allowed_model_tiers is not None else None
+        )
         for model in candidate_models:
             model_id = model.get("model_id", "")
             metadata = (
@@ -1085,13 +1089,20 @@ class AgentLoopCoordinator:
                 continue
 
             provider_id = (metadata.provider or "").lower()
-            tier = (metadata.tier or "").lower()
-            if provider_id in ("ollama", "lm_studio", "local", "bitnet") or tier == "local":
+            model_tier = classify_model_tier(metadata)
+            if allowed_tier_set is not None and model_tier not in allowed_tier_set:
+                logger.info(
+                    "[AgentCoordinator] Model excluded by active tier filter: model=%s tier=%s allowed=%s",
+                    model_id, model_tier, sorted(allowed_tier_set),
+                )
+                continue
+
+            if model_tier == "local":
                 required_feature = "local_models"
-            elif tier == "free" or model_id.lower().endswith(":free"):
+            elif model_tier == "free":
                 required_feature = None
             else:
-                required_feature = "local_byok"
+                required_feature = provider_feature_key(provider_id)
 
             if required_feature and plan_features.get(required_feature) is not True:
                 logger.info(
@@ -1148,8 +1159,18 @@ class AgentLoopCoordinator:
                 cooldown_status = self._rotation_service.get_status() if self._rotation_service else {}
             except Exception:
                 cooldown_status = {}
-            model_cooldowns = cooldown_status.get("model_cooldowns") or {}
-            provider_cooldowns = cooldown_status.get("provider_cooldowns") or {}
+            candidate_ids = {str(item.get("model_id") or "") for item in candidate_models}
+            candidate_providers = {str(item.get("provider") or "").lower() for item in candidate_models}
+            model_cooldowns = {
+                model_id: seconds
+                for model_id, seconds in (cooldown_status.get("model_cooldowns") or {}).items()
+                if model_id in candidate_ids
+            }
+            provider_cooldowns = {
+                provider: seconds
+                for provider, seconds in (cooldown_status.get("provider_cooldowns") or {}).items()
+                if str(provider).lower() in candidate_providers
+            }
             cooldown_parts = []
             for provider, seconds in sorted(provider_cooldowns.items()):
                 cooldown_parts.append(f"{provider} ({int(seconds)}s)")
