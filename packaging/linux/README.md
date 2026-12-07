@@ -26,7 +26,7 @@ The resulting `.deb` is created in the parent directory.
 ## Install and launch
 
 ```bash
-sudo apt install ./runtimeforce_1.1.22_amd64.deb
+sudo apt install ./runtimeforce_2.0.1_amd64.deb
 ```
 
 Launch **RuntimeForce Operator** from the desktop application menu. The launcher starts the per-user service and opens the local UI inside a native GTK/WebKitGTK window. Authentication popups open in a separate native window.
