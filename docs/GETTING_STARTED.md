@@ -1,29 +1,25 @@
-# Getting Started — RuntimeForce 2.0
+# Getting Started — RuntimeForce
 
-RuntimeForce 2.0 introduces the local-first Operator experience while preserving the existing development workspace. The first executable outcome workflow is Digital Organizer on Ubuntu.
+RuntimeForce is a Universal Personal AI Operator. Delegate tasks involving your local computer, installed applications, terminal, browser, websites, development tools, remote systems, or authorized services. Describe the outcome; the Operator should determine a practical way to achieve it using available capabilities.
 
-## Run the first task
-1. Start the local app and sign in.
-2. Open **Operator** from the left sidebar or navigate to `/operator`.
-3. Select a disposable test folder inside your home directory.
-4. Click **Preview organization** and inspect every source, destination, duplicate label, and file size.
-5. Click **Approve and organize** only after reviewing the full plan.
-6. Confirm the result summary and SHA-256 verification count.
-7. Inspect `Organized/`. Move files back manually if you want to reverse the test.
+## Start with a task
+1. Start RuntimeForce and sign in.
+2. Open the Operator workspace.
+3. Describe the desired outcome and important constraints in natural language.
+4. Review the plan when one is presented.
+5. Grant specific permissions or confirm consequential actions when requested.
+6. Let the Operator execute the workflow.
+7. Review the result and verification evidence.
 
-The organizer scans direct child files only. It skips hidden files, subfolders, and symbolic links. It never permanently deletes files.
+Do not assume every task must use the selected IDE project or a predefined workflow.
 
-## Ubuntu desktop notes
-The file organizer does not require screenshot or keyboard permissions. Existing Desktop Control is a separate capability. On Wayland, the compositor must grant XDG Desktop Portal access; RuntimeForce does not bypass that consent.
+## Existing development capabilities
+RuntimeForce retains the editor, projects, terminal, workspaces, SSH/SFTP, Git/GitHub, browser automation, Desktop Control, model providers, local models including optional BitNet, memory, and encrypted local storage. Some capabilities may still require integration into the general Operator tool loop; report such gaps honestly.
 
-## Models and privacy
-The Digital Organizer uses deterministic local metadata and hashing; it does not send file contents to a cloud model. For other existing AI features, prompts and selected context go directly to the configured provider or local runtime.
+## Digital Organizer example
+The Ubuntu-first Digital Organizer is one implemented workflow. It previews direct-child file moves from a selected directory inside the home directory, skips hidden files/subfolders/symlinks, moves files into `Organized/`, and verifies SHA-256 hashes. Those are Organizer-specific rules, not global limits on other tasks.
 
-See [Operator](OPERATOR.md), [Architecture](ARCHITECTURE.md), and [Security](SECURITY.md).
+## Permissions and privacy
+Desktop interaction may require in-app approval and an OS permission prompt (for example, XDG Desktop Portal on Wayland). Cloud inference sends prompts and selected context directly to the configured provider. Local inference remains on the configured local runtime.
 
-
-## Ubuntu Operator desktop window
-
-The Ubuntu package opens the Operator workspace in a native GTK/WebKitGTK window. Install through the DEB package so the GTK/WebKit runtime dependencies are installed automatically. Start RuntimeForce from the desktop application menu; do not run the launcher with sudo.
-
-When a task needs Desktop Control, RuntimeForce displays an in-app allow/deny dialog automatically. On Wayland, approving the in-app request is followed by the compositor's system permission prompt. Denying either request prevents the pending desktop action.
+See [Product Principles](PRODUCT_PRINCIPLES.md), [Operator](OPERATOR.md), [Architecture](ARCHITECTURE.md), and [Security](SECURITY.md).
