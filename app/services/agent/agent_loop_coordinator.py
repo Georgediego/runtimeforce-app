@@ -895,14 +895,9 @@ class AgentLoopCoordinator:
                 yield {"status": "done"}
                 return
             if not desktop_preflight.get("armed"):
-                backend = desktop_preflight.get("backend") or "local desktop"
-                yield {
-                    "status": "error",
-                    "error_code": "DESKTOP_CONTROL_NOT_ARMED",
-                    "error": f"Desktop Control доступен ({backend}), но не активирован. Включи Desktop Control в Settings и повтори запрос.",
-                }
-                yield {"status": "done"}
-                return
+                logger.info(
+                    "[AgentCoordinator] Desktop Control is disarmed; the first desktop tool call will request user approval."
+                )
 
         logger.info(
             f"[AgentCoordinator] Loop start session='{session_id}', "
