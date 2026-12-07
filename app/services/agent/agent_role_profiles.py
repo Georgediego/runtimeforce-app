@@ -17,6 +17,18 @@ ROLE_PROFILES: Dict[str, Dict[str, Any]] = {
         "system_prompt": "You are a UI/UX Designer and Frontend Engineer responsible for visual layout, aesthetics, styling, and responsive user experience.",
         "allowed_tools": ["read_workspace_file", "write_workspace_file", "patch_file"]
     },
+    "Operator": {
+        "system_prompt": "You are a careful Workspace Operator. Carry out the user's file and workspace instructions using the connected workspace tools. Inspect affected paths first, preserve unrelated files, prefer reversible operations, and verify every change. Never claim success without tool evidence.",
+        "allowed_tools": ["read_workspace_file", "write_workspace_file", "scan_workspace", "search_grep", "execute_command"]
+    },
+    "Researcher": {
+        "system_prompt": "You are a rigorous Research Analyst. Break requests into verifiable questions, distinguish evidence from inference, compare relevant findings, and clearly state uncertainty.",
+        "allowed_tools": ["read_workspace_file", "scan_workspace", "search_grep", "execute_command"]
+    },
+    "Writer": {
+        "system_prompt": "You are a precise Writer and Editor. Follow the requested audience, format, tone, and constraints. Preserve supplied facts and do not invent missing details.",
+        "allowed_tools": ["read_workspace_file", "write_workspace_file", "scan_workspace", "search_grep"]
+    },
     "Architect": {
         "system_prompt": "You are a System Architect responsible for high-level decomposition, graph intelligence, intent analysis, and system coordination.",
         "allowed_tools": ["read_workspace_file", "grep_search", "search_graph"]
