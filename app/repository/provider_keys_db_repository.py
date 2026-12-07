@@ -30,6 +30,7 @@ class ProviderKeysDBRepository:
             logger.debug(f"Synthetic models cleanup skipped: {e}")
 
     def save_provider_key(self, provider: str, key_enc: str, user_id: str):
+        provider = str(provider or "").strip().lower()
         conn = self.db.get_connection()
         conn.execute(
             """
@@ -56,9 +57,10 @@ class ProviderKeysDBRepository:
         )
         result = {}
         for r in cur.fetchall():
-            p = r["provider"]
-            if p not in result:
-                result[p] = r["key_enc"]
+            p = str(r["provider"] or "").strip().lower()
+            key_enc = str(r["key_enc"] or "").strip()
+            if p and key_enc and p not in result:
+                result[p] = key_enc
         return result
 
     def delete_provider_key(self, provider: str, user_id: str):
