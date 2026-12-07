@@ -13,11 +13,25 @@ def test_desktop_control_is_disarmed_by_default(monkeypatch):
     assert status["armed"] is False
 
 
-def test_desktop_actions_require_explicit_local_arming(monkeypatch):
+def test_desktop_actions_create_an_approval_request_and_wait(monkeypatch):
     service = DesktopControlService()
     monkeypatch.setattr(service, "_platform_status", lambda: {"supported": True})
-    with pytest.raises(PermissionError, match="not armed"):
-        asyncio.run(service.execute("desktop_click", {"x": 10, "y": 10}, "user-1"))
+
+    async def scenario():
+        task = asyncio.create_task(service.execute("desktop_click", {"x": 10, "y": 10}, "user-1"))
+        request = None
+        for _ in range(20):
+            request = service.permission_request("user-1")
+            if request:
+                break
+            await asyncio.sleep(0)
+        assert request["action"] == "desktop_click"
+        assert request["decision"] == "pending"
+        service.deny_permission("user-1")
+        with pytest.raises(PermissionError, match="declined"):
+            await task
+
+    asyncio.run(scenario())
 
 def test_wayland_session_selects_portal_backend(monkeypatch):
     import platform
