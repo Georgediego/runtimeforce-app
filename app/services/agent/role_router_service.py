@@ -84,8 +84,10 @@ class RoleRouterService:
                 break
 
         if not matched and re.search(
-            r"\b(review|inspect|audit|explain|understand|analyze|объясни|разбери|"
-            r"проверь код|проведи ревью|аудит|изучи код)\b",
+            r"\b(review|inspect|audit|analyze code|explain code|understand code|"
+            r"code review|security audit)\b|"
+            r"(проверь код|проведи ревью|аудит кода|изучи код|объясни.{0,40}(?:код|функци|класс|метод|ошибк)|"
+            r"разбери.{0,40}(?:код|функци|класс|метод|ошибк))",
             prompt,
             re.IGNORECASE,
         ):
