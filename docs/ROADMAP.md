@@ -1,27 +1,25 @@
-# RuntimeForce Roadmap
+# RuntimeForce Roadmap — 2.0
 
-This roadmap separates the product's current direction from features that should not be presented as already shipped. Priorities may change as feedback and implementation capacity evolve.
+## Product direction
+RuntimeForce is a Universal Personal AI Operator: it accepts an outcome, prepares an inspectable plan, checks policy, executes approved actions, verifies postconditions, and reports evidence. The first 2.0 vertical slice is the Ubuntu-first Digital Organizer.
 
-## Current product focus
+## Implemented in 2.0.0
+- Dedicated Operator task workspace.
+- Authenticated task preview, listing, inspection, approval, and cancellation APIs.
+- Durable task and per-file step journal in the existing encrypted database.
+- Deterministic file classification and exact duplicate detection by SHA-256.
+- Approval bound to the preview hash.
+- Reversible moves into `Organized/` with source revalidation and destination hash verification.
+- Home-directory path restrictions and symlink rejection.
 
-- Reliable project-scoped Workspace and SSH resolution.
-- Project-scoped Git status, diff, commit, branches, push and pull.
-- Clear project switching with no cross-project workspace fallback.
-- Stable installation and update flows for Linux, macOS and Windows.
-- Accurate plan entitlements and transparent plan limits.
-- Better onboarding for local models and direct BYOK providers.
-- Documentation for architecture, security, workspace setup and GitHub workflows.
+## Next priorities
+1. Add explicit startup reconciliation and a user-visible recovery report for interrupted operations.
+2. Add Local-only / Hybrid / Cloud-allowed policy at the inference boundary.
+3. Add cross-platform capability contracts and honest Windows/macOS adapter status.
+4. Integrate browser tasks with approved URL scope, untrusted-page handling, and artifact verification.
+5. Add desktop semantic perception and action adapters with per-action approvals.
+6. Add inspectable, editable, disableable, and deletable workflow memory.
+7. Add remote-node pairing; SSH must not be presented as remote GUI control.
 
-## Planned improvements
-
-- Complete and validate restart-safe offline entitlement grace, including account verification while disconnected.
-- Stronger protection for local application secrets and master-key lifecycle.
-- More explicit security controls for local database backups and recovery.
-- More comprehensive automated tests for project switching and concurrent project operations.
-- Improved first-run diagnostics for Ollama, LM Studio and provider connectivity.
-- More detailed GitHub repository and SSH troubleshooting guidance.
-- Public, reproducible performance benchmarks before publishing latency claims.
-
-## Transparency
-
-Roadmap items are intentions, not release commitments. A feature should be described as available only after it is implemented, tested and included in a stable release. Performance claims should be backed by reproducible measurements on documented hardware and models.
+## Not shipped
+General autonomous control of arbitrary desktop apps, recursive file organization, voice-first operation, mobile apps, autonomous purchases/money movement, remote GUI through SSH alone, and production validation on Windows/macOS are not part of 2.0.0.
