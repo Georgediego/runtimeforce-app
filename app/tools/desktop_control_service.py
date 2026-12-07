@@ -115,7 +115,7 @@ class DesktopControlService:
                 request = self._permission_requests.get(user_id)
                 if request and request.get("action") != tool_name:
                     request["additional_actions"] = list(dict.fromkeys(
-                        [*request.get("additional_actions", []), str(tool_name)[:80]
+                        [*request.get("additional_actions", []), str(tool_name)[:80]]
                     ))[:10]
         try:
             await asyncio.wait_for(event.wait(), timeout=180)
