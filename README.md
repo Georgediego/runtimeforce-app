@@ -1,31 +1,27 @@
-# RuntimeForce — Universal Personal AI Operator 2.0.1
+# RuntimeForce — Universal Personal AI Operator
 
-RuntimeForce is a local-first personal AI Operator. Give it an outcome, review its plan, approve consequential actions, and inspect verified results. Version 2.0 starts with an Ubuntu-first Digital Organizer while preserving the existing development environment.
+RuntimeForce is a local-first Universal Personal AI Operator. The user defines the goal; RuntimeForce determines how to accomplish it by combining available computer, browser, development, network, and connected-service capabilities. It should help perform any task a person can perform with a computer, subject to actual technical access, platform permissions, account authorization, and applicable safety requirements.
+
+RuntimeForce is not limited to an IDE, file organizer, browser assistant, or a predefined set of workflows. These are capabilities and entry points of one general-purpose operator.
+
+## Product principles
+- User intent defines the task. RuntimeForce must not invent product-level restrictions on task categories, locations, websites, or workflows.
+- The Operator plans, selects and combines tools, executes multi-step work, observes results, handles failures, and verifies outcomes.
+- Local computer work and internet work are equal parts of the product: filesystem, desktop applications, terminal, browser, websites, development tools, SSH/SFTP, Git/GitHub, APIs, and connected services.
+- Existing specialized interfaces remain useful, but they must not become hard boundaries that prevent the Operator from using their underlying capabilities.
+- Ask for clarification only when required information is missing. Request explicit confirmation when an action is consequential, irreversible, externally visible, or requires a permission the user has not granted.
+- OS permissions, authentication, provider capabilities, network access, and security controls are real execution constraints—not product restrictions on what users may ask.
+
+## Current implementation
+RuntimeForce 2.0 includes an Ubuntu-first Digital Organizer as one concrete Operator workflow. Its current file-scanning and move restrictions describe that implementation only; they do not define the Operator's overall scope. Browser automation, Desktop Control, terminal, editor, workspaces, SSH/SFTP, Git/GitHub, LLM providers, local models, memory, and encrypted storage are existing capabilities with varying levels of integration into general Operator execution. Documentation must distinguish shipped behavior from planned or incomplete orchestration.
 
 ## Runtime boundary
-- runtimeforce-app runs locally and owns Operator tasks, files, browser sessions, desktop permissions, local memory, provider settings, and encrypted local storage.
-- runtimeforce-server is the hosted control plane for account identity, OAuth, subscriptions, billing, and entitlements.
-- AI inference runs directly from the local app to the user's selected provider or a local model runtime. The SaaS server is not a Managed AI Proxy and does not store BYOK provider keys.
-
-## Digital Organizer
-Open `/operator` in the local app. Select a folder inside your home directory, preview every proposed move, and approve the exact plan. Files are moved into `Organized/`, never permanently deleted, and each destination is verified with SHA-256. The first release scans direct child files only and skips hidden files, subfolders, and symlinks.
-
-On Ubuntu, the DEB launcher opens the Operator in a native GTK/WebKitGTK window. When a task needs local Desktop Control, the action pauses and an allow/deny dialog appears automatically; Wayland then requests the compositor's own permission.
-
-## LLM orchestration and provider fallback
-
-The local app routes AUTO/CODING/ATM model attempts through the agent coordinator and LiteLLM orchestrator. Provider/model failures are handled at candidate level:
-
-- Provider quota and rate-limit failures skip the remaining candidates for that provider and continue with the next eligible provider.
-- Gemini/Vertex tool calls must retain opaque provider metadata (including thought_signature) from the streamed assistant tool call into the replayed assistant history.
-- Candidate text is buffered until that model attempt completes. If the attempt fails, its partial text and incomplete tool calls are discarded before another candidate is tried. This prevents mixed user-visible answers while allowing safe fallback after mid-stream failures.
-- Context-limit partial output may be retained internally as a handoff checkpoint; it is not shown as a completed answer from the failed candidate.
-
-These are implementation contracts, not a claim that every provider/model combination has passed end-to-end validation. Run the focused regression tests and verify a real tool round-trip with Gemini/Vertex before treating the integration as fully validated.
-## Existing capabilities retained
-The 2.0 transition preserves the editor, terminal, project isolation, SSH/SFTP, Git/GitHub, browser automation, Desktop Control, model routing, local models, and Microsoft BitNet integration. Their presence does not imply they are all orchestrated as general Operator actions.
+- `runtimeforce-app` is the local runtime and owns local execution, files, browser and desktop interaction, task state, memory, provider settings, and encrypted local storage.
+- `runtimeforce-server` is the hosted control plane for account identity, OAuth, subscriptions, billing, and entitlements.
+- AI inference runs from the local app to the selected provider or configured local runtime. The SaaS server is not a Managed AI Proxy and does not store BYOK provider keys.
 
 ## Documentation
+- [Product principles](docs/PRODUCT_PRINCIPLES.md)
 - [Operator guide](docs/OPERATOR.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Getting started](docs/GETTING_STARTED.md)
@@ -34,6 +30,12 @@ The 2.0 transition preserves the editor, terminal, project isolation, SSH/SFTP, 
 - [Workspace and SSH](docs/WORKSPACES_AND_SSH.md)
 - [Git and GitHub](docs/GIT_AND_GITHUB.md)
 - [Roadmap](docs/ROADMAP.md)
+
+## LLM orchestration and provider fallback
+- Provider quota/rate-limit failures skip remaining models from that provider for the current attempt and continue with another eligible provider.
+- Gemini/Vertex tool-call metadata, including thought signatures when exposed by LiteLLM, must survive tool-call history reconstruction.
+- Candidate output is buffered until the attempt completes; failed partial text and incomplete tool calls are discarded before fallback.
+- These contracts require focused regression tests and real Gemini/Vertex tool round-trip validation; documentation is not proof of successful end-to-end behavior.
 
 ## License
 Business Source License 1.1 (BUSL-1.1). See LICENSE.
