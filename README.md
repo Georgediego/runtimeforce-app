@@ -12,6 +12,16 @@ Open `/operator` in the local app. Select a folder inside your home directory, p
 
 On Ubuntu, the DEB launcher opens the Operator in a native GTK/WebKitGTK window. When a task needs local Desktop Control, the action pauses and an allow/deny dialog appears automatically; Wayland then requests the compositor's own permission.
 
+## LLM orchestration and provider fallback
+
+The local app routes AUTO/CODING/ATM model attempts through the agent coordinator and LiteLLM orchestrator. Provider/model failures are handled at candidate level:
+
+- Provider quota and rate-limit failures skip the remaining candidates for that provider and continue with the next eligible provider.
+- Gemini/Vertex tool calls must retain opaque provider metadata (including thought_signature) from the streamed assistant tool call into the replayed assistant history.
+- Candidate text is buffered until that model attempt completes. If the attempt fails, its partial text and incomplete tool calls are discarded before another candidate is tried. This prevents mixed user-visible answers while allowing safe fallback after mid-stream failures.
+- Context-limit partial output may be retained internally as a handoff checkpoint; it is not shown as a completed answer from the failed candidate.
+
+These are implementation contracts, not a claim that every provider/model combination has passed end-to-end validation. Run the focused regression tests and verify a real tool round-trip with Gemini/Vertex before treating the integration as fully validated.
 ## Existing capabilities retained
 The 2.0 transition preserves the editor, terminal, project isolation, SSH/SFTP, Git/GitHub, browser automation, Desktop Control, model routing, local models, and Microsoft BitNet integration. Their presence does not imply they are all orchestrated as general Operator actions.
 
