@@ -17,10 +17,11 @@ It is not fundamentally an IDE, a file organizer, a browser bot, or a fixed coll
 7. **Security is not product scope.** Authentication, OS permission prompts, user consent, provider limits, and safe handling of destructive or externally visible actions are execution/security controls. They must not be presented as a predefined list of tasks the product refuses to support.
 
 ## Current implementation facts
-- The Ubuntu-first Digital Organizer is one implemented Operator workflow, not the definition of RuntimeForce. Its home-directory boundary, direct-child scanning, skipped hidden files/subfolders/symlinks, reversible moves, SHA-256 checks, and approval flow apply to that specific implementation.
-- Existing capabilities include IDE/editor, projects, workspaces, terminal, SSH/SFTP, Git/GitHub, browser automation, Desktop Control, LLM providers, Microsoft BitNet, memory, and encrypted local database. Their degree of general Operator integration must be verified in source; do not imply every capability is already orchestrated end-to-end.
+- The Ubuntu-first Digital Organizer exists as a service with tests, not as the definition of RuntimeForce. Its home-directory boundary, direct-child scanning, skipped hidden files/subfolders/symlinks, reversible moves, SHA-256 checks, and approval flow are implementation-specific. Its UI and HTTP API were removed in e9c0c9a1, so it is currently not reachable from the UI or the agent loop.
+- Existing capabilities include IDE/editor, projects, workspaces, terminal, SSH/SFTP, Git/GitHub, browser automation, Desktop Control, LLM providers, Microsoft BitNet, memory, and encrypted local database. Their degree of general Operator integration must be verified in source; do not imply every capability is already orchestrated end-to-end. The status table in `docs/OPERATOR.md` is the current reference.
 - Desktop Control uses explicit local-session permission and, on Wayland, OS-controlled XDG Desktop Portal permission. These are permission mechanisms, not a product restriction to a narrow class of tasks.
 - The Ubuntu DEB launcher uses native GTK/WebKitGTK with browser fallback when the system runtime is unavailable.
+- Every authenticated request is verified with runtimeforce.dev (`/api/v1/auth/me`, 10-second cache); without that connection the app returns 503. Offline use, including the plan's `offline_grace_hours`, is not delivered today. Local inference itself sends nothing to a provider.
 - Local app and hosted server remain separate: app performs local execution and direct provider/local-model inference; server provides identity, OAuth, subscription, billing, and entitlement control plane. No Managed AI Proxy or server-side BYOK storage is part of the current app architecture.
 
 ## Architecture direction
@@ -59,7 +60,7 @@ Universal AI Operator
 - Provider-wide quota/rate-limit errors skip other models from that provider for the current task and rotate to another eligible provider.
 - Gemini/Vertex tool calls must preserve opaque provider metadata (including thought_signature when exposed) through assistant tool-call history reconstruction.
 - Candidate text is buffered until the candidate completes successfully. On failure, discard partial text and incomplete tool calls before trying another candidate.
-- Unit tests for metadata copying are not proof of a real Gemini/Vertex function-call round trip. Inspect the installed LiteLLM version, actual streamed objects, serialized history, and outgoing request. Validate a real model → function call → tool result → next model turn.
+- Unit tests for metadata copying are not proof of a real Gemini/Vertex function-call round trip. `tests/test_coordinator_candidate_failover.py` runs the coordinator through LiteLLM's real Gemini serialization (HTTP transport replaced) and verifies `thoughtSignature` across model → function call → tool result → next turn; a live-provider check is still manual.
 - Focused tests: `PYTHONPATH=. python -m pytest tests/test_gemini_tool_signature_roundtrip.py tests/test_model_routing_and_workspace_paths.py tests/test_provider_cooldown_fallback.py -q`.
 
 ## Documentation policy

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>RuntimeForce | Professional AI IDE</title>
+    <title>RuntimeForce | Personal AI Operator</title>
     <link rel="icon" type="image/png" href="/static/favicon.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -98,12 +98,12 @@
                     <span class="text-[10px] font-bold tracking-[0.16em] uppercase text-[var(--ide-text-secondary)]">One RuntimeForce account</span>
                 </div>
                 <p class="text-xs text-[var(--ide-text-secondary)] leading-relaxed">
-                    Sign in once on RuntimeForce to sync your <span class="font-semibold text-[var(--ide-text-primary)]">plan, credits and settings</span> across web and local IDE.
+                    Sign in once on RuntimeForce to verify your <span class="font-semibold text-[var(--ide-text-primary)]">account and plan</span>. The app needs this connection to run tasks.
                 </p>
                 <div class="my-3 h-px bg-[var(--ide-border-subtle)]"></div>
                 <p class="flex items-start gap-2 text-xs text-[var(--ide-text-secondary)] leading-relaxed">
                     <i data-lucide="lock" class="w-3.5 h-3.5 mt-0.5 text-[var(--ide-accent)]"></i>
-                    <span>Your <span class="font-semibold text-[var(--ide-text-primary)]">code, database and keys</span> remain strictly local.</span>
+                    <span>Your <span class="font-semibold text-[var(--ide-text-primary)]">code, database and keys</span> stay on this computer. Cloud models receive prompts directly from this app.</span>
                 </p>
             </div>
 
@@ -817,7 +817,7 @@
                 </div>
                 <div>
                     <h2 class="text-sm font-bold text-[var(--ide-text-primary)]">RuntimeForce Setup Assistant</h2>
-                    <p class="text-[11px] text-[var(--ide-text-secondary)]">Complete required configuration to start development</p>
+                    <p class="text-[11px] text-[var(--ide-text-secondary)]">Complete the required configuration to start working</p>
                 </div>
             </div>
             <button id="close-wizard-btn" class="text-[var(--ide-text-muted)] hover:text-white cursor-pointer text-lg">&times;</button>
@@ -860,7 +860,7 @@
                 <div class="flex items-start gap-3">
                     <div id="wiz-step3-badge" class="w-6 h-6 rounded-full bg-[var(--ide-surface)] border border-[var(--ide-border-subtle)] text-[var(--ide-text-muted)] font-bold flex items-center justify-center text-xs shrink-0 mt-0.5">3</div>
                     <div>
-                        <div class="font-bold text-xs text-[var(--ide-text-primary)]">Launch AI Development Session</div>
+                        <div class="font-bold text-xs text-[var(--ide-text-primary)]">Start an Operator session</div>
                         <div class="text-[10px] text-[var(--ide-text-muted)]">Pick starting orchestrator mode and begin working</div>
                     </div>
                 </div>
@@ -870,7 +870,7 @@
                     <select id="wiz-select-strategy" class="flex-1 p-1.5 bg-[var(--ide-bg)] border border-[var(--ide-border-subtle)] rounded text-white text-xs font-bold outline-none focus:border-[var(--ide-accent)]">
                         <option value="auto">🤖 AUTO (Optimal model routing)</option>
                         <option value="coding">⚡ ATM (Autonomous Team: Architect -> Engineer -> Tester)</option>
-                        <option value="local">🏠 LOCAL (100% offline models)</option>
+                        <option value="local">🏠 LOCAL (local runtimes only)</option>
                         <option value="manual">✋ MANUAL (Single locked model)</option>
                     </select>
                 </div>
