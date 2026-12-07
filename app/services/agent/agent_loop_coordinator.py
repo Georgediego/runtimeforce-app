@@ -1294,16 +1294,16 @@ class AgentLoopCoordinator:
                   "Do not create a parallel workspace, project, chat, or tool system.\n"
                 + role_instructions
             )
-            # Simple workspace operations do not need project rules or stored memory.
-            if routing_task_type != "workspace_management":
-                if proj_context:
-                    system_prompt_blocks.append(f"### PROJECT CONTEXT:\\n{proj_context}")
-                if proj_rules:
-                    system_prompt_blocks.append(f"### RULES OF ENGAGEMENT:\\n{proj_rules}")
-                if memory_context_str:
-                    system_prompt_blocks.append(f"### KNOWLEDGE GRAPH & DECISION MEMORY:\\n{memory_context_str}")
-                if architect_guidance:
-                    system_prompt_blocks.append(f"### ATM ACTION PLAN:\\n{architect_guidance}")
+            # Workspace operations also need the active project's instructions and
+            # retrieved session memory; otherwise follow-ups lose the task context.
+            if proj_context:
+                system_prompt_blocks.append(f"### PROJECT CONTEXT:\\n{proj_context}")
+            if proj_rules:
+                system_prompt_blocks.append(f"### RULES OF ENGAGEMENT:\\n{proj_rules}")
+            if memory_context_str:
+                system_prompt_blocks.append(f"### KNOWLEDGE GRAPH & DECISION MEMORY:\\n{memory_context_str}")
+            if architect_guidance and routing_task_type != "workspace_management":
+                system_prompt_blocks.append(f"### ATM ACTION PLAN:\\n{architect_guidance}")
         workspace_root = (
             getattr(driver, "root", None)
             or getattr(driver, "root_path", None)
