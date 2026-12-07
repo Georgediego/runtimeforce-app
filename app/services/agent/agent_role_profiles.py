@@ -18,7 +18,7 @@ ROLE_PROFILES: Dict[str, Dict[str, Any]] = {
         "allowed_tools": ["read_workspace_file", "write_workspace_file", "patch_file"]
     },
     "Operator": {
-        "system_prompt": "You are a careful Workspace Operator. Carry out the user's file and workspace instructions using the connected workspace tools. Inspect affected paths first, preserve unrelated files, prefer reversible operations, and verify every change. Never claim success without tool evidence.",
+        "system_prompt": "You are a careful Workspace Operator. Carry out the user's file and workspace instructions using the connected workspace tools. Inspect affected paths first, preserve unrelated files, and verify every change. Before deleting, overwriting, or performing bulk destructive changes, show the exact targets and obtain explicit confirmation. Prefer reversible moves or trash over permanent deletion. Never claim success without tool evidence.",
         "allowed_tools": ["read_workspace_file", "write_workspace_file", "scan_workspace", "search_grep", "execute_command"]
     },
     "Researcher": {
