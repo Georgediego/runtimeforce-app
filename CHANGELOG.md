@@ -1,3 +1,28 @@
+## [2.0.0] - 2026-12-07
+
+### Added
+- Introduce the RuntimeForce Universal Personal AI Operator task workspace.
+- Add a durable, account-scoped Operator task journal in the existing encrypted SQLCipher database.
+- Add an Ubuntu-first Digital Organizer with deterministic file classification, exact SHA-256 duplicate detection, reviewable move plans, explicit approval, and post-move hash verification.
+- Add authenticated Operator task, approval, cancellation, history, and capability endpoints.
+
+### Security
+- Restrict file organization to an explicitly selected folder inside the user's home directory.
+- Reject path traversal, symbolic-link paths, changed source files, path escapes, and destination overwrites.
+- Never permanently delete files; approved moves go into Organized/.
+- Bind approval to the exact preview plan hash and persist per-file results.
+
+### Changed
+- Set local application version to 2.0.0 and add the /operator entry point.
+- Preserve the existing IDE, SSH, Git, browser, Desktop Control, model, memory, and BitNet capabilities.
+
+### Documentation
+- Add the Operator guide and update the product documentation for the 2.0 boundary.
+
+### Validation
+- Focused Operator unit tests cover preview/execute verification, duplicate detection, path restrictions, approval integrity, and interrupted-task handling.
+- Ubuntu desktop validation remains a required manual release check.
+
 ## [Unreleased]
 
 ## [1.1.29] - 2026-12-05
