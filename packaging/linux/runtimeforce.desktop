@@ -1,10 +1,10 @@
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=RuntimeForce IDE
-Comment=Local-first AI development environment
+Name=RuntimeForce Operator
+Comment=Personal AI operator for your desktop
 Exec=/usr/bin/python3 /usr/lib/runtimeforce/launcher.py
 Icon=runtimeforce
 Terminal=false
-Categories=Development;IDE;
+Categories=Utility;Office;
 StartupNotify=true
