@@ -516,46 +516,44 @@ export const providersUIController = {
 
     async updateStatus() {
         try {
-            const [data, modelsRes] = await Promise.all([
-                keysApi.status(),
-                getProvidersModels().catch(() => ({ models: {} }))
-            ]);
-            const connected = data.providers || {};
+            await this.syncSelectedModelsFromSQLite();
+            const [data, modelsRes] = await Promise.all([keysApi.status(), getProvidersModels().catch(() => ({ models: {} }))]);
+            if (!data || !data.providers || typeof data.providers !== "object") throw new Error("Provider status response is invalid.");
+            const connected = Object.fromEntries(Object.entries(data.providers).map(([provider, value]) => [String(provider).trim().toLowerCase(), value]));
             const availableModelsMap = modelsRes.models || {};
-
             [...FREE_PROVIDERS, ...PRO_PROVIDERS].forEach(p => {
-                const statusEl = document.querySelector(`.key-status-${p.id}`);
-                const configBtn = document.querySelector(`.configure-models-btn[data-provider="${p.id}"]`);
-                const savedSelections = this._selectedModelsMap[p.id.toLowerCase()] || null;
-                const availableModels = availableModelsMap[p.id] || [];
+                const providerId = p.id.toLowerCase();
+                const statusEl = document.querySelector(".key-status-" + p.id);
+                const configBtn = document.querySelector(".configure-models-btn[data-provider=\"" + p.id + "\"]");
+                const savedSelections = this._selectedModelsMap[providerId] || [];
+                const availableModels = availableModelsMap[providerId] || [];
                 const totalAvailable = availableModels.length;
-
-                const hasKey = Boolean(connected[p.id]);
+                const hasKey = Boolean(connected[providerId]);
                 const selectedCount = Array.isArray(savedSelections) ? savedSelections.length : 0;
                 const enabled = hasKey && selectedCount > 0;
-                const toggleBtn = document.querySelector(`.provider-toggle-btn[data-provider="${p.id}"]`);
-                const deleteBtn = document.querySelector(`.provider-delete-key-btn[data-provider="${p.id}"]`);
+                const toggleBtn = document.querySelector(".provider-toggle-btn[data-provider=\"" + p.id + "\"]");
+                const deleteBtn = document.querySelector(".provider-delete-key-btn[data-provider=\"" + p.id + "\"]");
+                const countEl = document.querySelector(".selected-count-" + p.id);
+                if (countEl) countEl.textContent = selectedCount ? selectedCount + " models selected" : "";
                 if (statusEl) {
-                    statusEl.textContent = !hasKey
-                        ? "No API key"
-                        : `${enabled ? "Enabled" : "Disconnected"} • ${selectedCount}/${totalAvailable || selectedCount} models`;
-                    statusEl.className = `text-[10px] key-status-${p.id} ${enabled ? "text-[var(--ide-success)]" : "text-[var(--ide-text-muted)]"} font-bold`;
+                    statusEl.textContent = !hasKey ? "No API key" : (enabled ? "Enabled" : "Disconnected") + " • " + selectedCount + "/" + (totalAvailable || selectedCount) + " models";
+                    statusEl.className = "text-[10px] key-status-" + p.id + " " + (enabled ? "text-[var(--ide-success)]" : "text-[var(--ide-text-muted)]") + " font-bold";
+                    statusEl.removeAttribute("title");
                 }
-                if (toggleBtn) {
-                    toggleBtn.textContent = enabled ? "Disconnect" : "Connect";
-                    toggleBtn.disabled = !hasKey;
-                    toggleBtn.classList.toggle("opacity-40", !hasKey);
-                    toggleBtn.classList.toggle("cursor-not-allowed", !hasKey);
-                }
-                if (deleteBtn) {
-                    deleteBtn.disabled = !hasKey;
-                    deleteBtn.classList.toggle("opacity-40", !hasKey);
-                    deleteBtn.classList.toggle("cursor-not-allowed", !hasKey);
-                }
+                if (toggleBtn) { toggleBtn.textContent = enabled ? "Disconnect" : "Connect"; toggleBtn.disabled = !hasKey; }
+                if (deleteBtn) deleteBtn.disabled = !hasKey;
                 if (configBtn) configBtn.classList.toggle("hidden", !hasKey && totalAvailable === 0);
             });
         } catch (e) {
-            console.warn("Failed to check keys status:", e);
+            console.warn("Failed to check provider status:", e);
+            [...FREE_PROVIDERS, ...PRO_PROVIDERS].forEach(p => {
+                const statusEl = document.querySelector(".key-status-" + p.id);
+                const toggleBtn = document.querySelector(".provider-toggle-btn[data-provider=\"" + p.id + "\"]");
+                const deleteBtn = document.querySelector(".provider-delete-key-btn[data-provider=\"" + p.id + "\"]");
+                if (statusEl) { statusEl.textContent = "Status unavailable"; statusEl.title = e.message || "Could not verify saved API keys."; statusEl.className = "text-[10px] key-status-" + p.id + " text-amber-400 font-bold"; }
+                if (toggleBtn) toggleBtn.disabled = true;
+                if (deleteBtn) deleteBtn.disabled = true;
+            });
         }
     },
 
