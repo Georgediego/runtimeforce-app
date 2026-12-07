@@ -77,7 +77,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="RuntimeForce IDE",
-    version="1.1.28",
+    version="2.0.0",
     docs_url=None,
     redoc_url=None,
     lifespan=lifespan,
@@ -392,6 +392,10 @@ register_all(app)
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
     return templates.TemplateResponse(request, "index.html")
+
+@app.get("/operator", response_class=HTMLResponse)
+async def operator_home(request: Request):
+    return templates.TemplateResponse(request, "operator.html")
 
 @app.get("/health")
 async def health():
