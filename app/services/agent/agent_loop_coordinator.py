@@ -1850,14 +1850,27 @@ class AgentLoopCoordinator:
                 else:
                     args_dict = args or {}
 
-                formatted_tool_calls.append({
+                formatted_call = {
                     "id": c_id,
                     "type": "function",
                     "function": {
                         "name": c_name,
                         "arguments": json.dumps(args_dict, ensure_ascii=False)
                     }
-                })
+                }
+                # Gemini/Vertex requires thought_signature to be replayed unchanged
+                # on the assistant tool call in the next request. Do not normalize,
+                # reconstruct, or drop provider-specific metadata here.
+                for metadata_key in ("provider_specific_fields", "extra_content"):
+                    metadata_value = c.get(metadata_key)
+                    if metadata_value is not None:
+                        formatted_call[metadata_key] = metadata_value
+                direct_signature = c.get("thought_signature")
+                if direct_signature:
+                    provider_fields = formatted_call.setdefault("provider_specific_fields", {})
+                    if isinstance(provider_fields, dict):
+                        provider_fields.setdefault("thought_signature", direct_signature)
+                formatted_tool_calls.append(formatted_call)
 
             if formatted_tool_calls:
                 agent_messages.append({
