@@ -149,7 +149,7 @@ AGENT_TOOLS_MANIFEST = [
         "type": "function",
         "function": {
             "name": "desktop_control_status",
-            "description": "Check whether local Desktop Control is available and armed for the current user.",
+            "description": "Check whether local Desktop Control is available and armed for the current user. If disarmed, call the required desktop action; RuntimeForce will automatically request user approval.",
             "parameters": {"type": "object", "properties": {}, "required": []},
         },
     },
@@ -157,7 +157,7 @@ AGENT_TOOLS_MANIFEST = [
         "type": "function",
         "function": {
             "name": "desktop_screenshot",
-            "description": "Capture the local desktop. The screenshot is attached to the model's vision context. Requires Desktop Control to be armed.",
+            "description": "Capture the local desktop and attach it to the model's vision context. If Desktop Control is disarmed, this tool automatically pauses for explicit user approval.",
             "parameters": {"type": "object", "properties": {
                 "monitor": {"type": "integer", "description": "Monitor index; 1 is the primary display."}
             }, "required": []},
