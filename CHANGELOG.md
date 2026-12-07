@@ -1,4 +1,4 @@
-## [2.0.1] - 2026-12-07
+## [Unreleased]\n\n### Documentation\n- Establish the Universal Personal AI Operator as the product-wide principle: users define tasks and the Operator composes available local, browser, desktop, remote, and connected-service capabilities.\n- Clarify that Digital Organizer restrictions are implementation-specific and do not define global Operator scope.\n- Align architecture, security, onboarding, Operator, feature guides, and roadmap with user authority and honest implementation status.\n\n## [2.0.1] - 2026-12-07
 
 ### Added
 - Automatically request Desktop Control approval as soon as a task is classified as requiring local desktop access; task execution waits for the user's decision.
