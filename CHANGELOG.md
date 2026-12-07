@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Changed
+- Run the GitHub Actions test workflow only on manual dispatch; tests run locally with `PYTHONPATH=. python -m pytest tests -q`.
+
+### Fixed
+- Give desktop screen-recording tasks launch, window discovery, and screenshot tools so the recorded application can be opened and verified.
+
 ### Documentation
 - Establish the Universal Personal AI Operator as the product-wide principle: users define tasks and the Operator composes available local, browser, desktop, remote, and connected-service capabilities.
 - Clarify that Digital Organizer restrictions are implementation-specific and do not define global Operator scope.
