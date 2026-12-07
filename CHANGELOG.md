@@ -35,6 +35,13 @@
 
 ## [Unreleased]
 
+### Fixed
+- Buffer candidate model output until a stream completes, discard partial text and incomplete tool calls on failure, and allow AUTO to continue to another eligible provider without mixing answers.
+- Preserve Gemini/Vertex tool-call provider metadata, including thought signatures when exposed by LiteLLM, through assistant tool-call history reconstruction.
+
+### Documentation
+- Document provider fallback, candidate-output buffering, Gemini/Vertex signature handling, and the remaining end-to-end validation requirements.
+
 ## [1.1.29] - 2026-12-05
 
 ### Added
