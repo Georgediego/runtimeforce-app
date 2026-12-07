@@ -19,6 +19,7 @@ RuntimeForce 2.0 contains an Ubuntu-first Digital Organizer service as one concr
 - `runtimeforce-app` is the local runtime and owns local execution, files, browser and desktop interaction, task state, memory, provider settings, and encrypted local storage.
 - `runtimeforce-server` is the hosted control plane for account identity, OAuth, subscriptions, billing, and entitlements.
 - AI inference runs from the local app to the selected provider or configured local runtime. The SaaS server is not a Managed AI Proxy and does not store BYOK provider keys.
+- The app verifies the signed-in account with runtimeforce.dev for every request, so it currently needs that connection even when using local models. Offline use is planned.
 
 ## Documentation
 - [Product principles](docs/PRODUCT_PRINCIPLES.md)
@@ -35,7 +36,7 @@ RuntimeForce 2.0 contains an Ubuntu-first Digital Organizer service as one concr
 - Provider quota/rate-limit failures skip remaining models from that provider for the current attempt and continue with another eligible provider.
 - Gemini/Vertex tool-call metadata, including thought signatures when exposed by LiteLLM, must survive tool-call history reconstruction.
 - Candidate output is buffered until the attempt completes; failed partial text and incomplete tool calls are discarded before fallback.
-- These contracts require focused regression tests and real Gemini/Vertex tool round-trip validation; documentation is not proof of successful end-to-end behavior.
+- Covered by coordinator-level regression tests, including a Gemini tool round-trip through LiteLLM's real wire format with only the HTTP transport replaced (`tests/test_coordinator_candidate_failover.py`). A live-provider round-trip is not automated.
 
 ## License
 Business Source License 1.1 (BUSL-1.1). See LICENSE.

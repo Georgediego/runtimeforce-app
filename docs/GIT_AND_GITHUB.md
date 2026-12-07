@@ -13,7 +13,7 @@ Each project stores its GitHub repository remote URL, branch preferences, workfl
 5. Save the project settings.
 
 ## Git operations
-Git status, initialization, diff, commit, log, branch listing, push, and pull run against the workspace resolved for the selected project. The API validates project ownership. The Operator must use the same project-scoped services and ownership checks when Git capabilities are exposed as tools; it must not silently use another project's workspace or credentials.
+Git status, initialization, diff, commit, log, branch listing, push, and pull run against the workspace resolved for the selected project through the Git UI/API, which validates project ownership. The agent loop currently exposes `git_status`, `git_diff`, `git_log`, and `git_commit` (commit requires approval); push, pull, and branch operations are available to the agent only as shell commands through command approval. The Operator must use the same project-scoped services and ownership checks when Git capabilities are exposed as tools; it must not silently use another project's workspace or credentials.
 
 ## GitHub authorization and SSH
 GitHub authorization permits repository discovery and operations allowed by the connected account. For SSH workspaces, the remote host must have an SSH key authorized for the repository. HTTPS GitHub remotes may be converted to SSH for SSH workspaces by the existing integration.
