@@ -26,3 +26,12 @@ The current organizer is not a complete sandbox against a hostile local process 
 
 ## Desktop and cloud permissions
 Wayland permissions are granted by the compositor through XDG Desktop Portal. RuntimeForce must not bypass OS consent. Cloud inference necessarily transfers the request content to the selected provider.
+
+
+## Just-in-time Desktop Control consent
+
+- A desktop tool call made while disarmed creates a pending approval request and waits for the user's decision (maximum wait: 180 seconds).
+- The local UI polls the authenticated permission endpoint and displays an allow/deny dialog automatically.
+- Allowing the request arms Desktop Control for the current local session; Wayland still requires compositor-controlled XDG Desktop Portal permission.
+- Denying the request fails the pending tool call. No setting or stored preference silently grants desktop access.
+- Desktop Control is a local capability protected by explicit user consent and OS permissions, not the legacy ATM subscription flag.
