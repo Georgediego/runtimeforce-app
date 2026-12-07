@@ -1,4 +1,6 @@
-## [Unreleased]
+## [2.0.0] - 2026-12-08
+
+RuntimeForce 2.0: the local-first Personal AI Operator. Includes the unreleased 2.0 development work listed below.
 
 ### Manual model list
 - Manual mode with the Free filter showed no models: discovery tags Gemini and Groq models as tier "unknown" and the UI hid every unknown model, while the router treats both providers as free. `/api/v1/models` now returns the router's classified tier (`catalog_tier` keeps the raw value), so Gemini, Groq and OpenRouter `:free` models appear under Free.
@@ -53,7 +55,7 @@
 - Clarify that Digital Organizer restrictions are implementation-specific and do not define global Operator scope.
 - Align architecture, security, onboarding, Operator, feature guides, and roadmap with user authority and honest implementation status.
 
-## [2.0.1] - 2026-12-07
+**Earlier 2.0 development work (2026-12-07, not released separately):**
 
 ### Added
 - Automatically request Desktop Control approval as soon as a task is classified as requiring local desktop access; task execution waits for the user's decision.
@@ -63,7 +65,7 @@
 - Decouple local Desktop Control availability from the legacy ATM plan feature; explicit local user approval and OS permissions remain mandatory.
 - Launch Ubuntu builds in a native GTK/WebKitGTK desktop window instead of an external browser, with a browser fallback when the system WebKit runtime is unavailable.
 
-## [2.0.0] - 2026-12-07
+**Initial 2.0 development work (2026-12-07, not released separately):**
 
 ### Added
 - Introduce the RuntimeForce Universal Personal AI Operator task workspace.
@@ -88,7 +90,7 @@
 - Focused Operator unit tests cover preview/execute verification, duplicate detection, path restrictions, approval integrity, and interrupted-task handling.
 - Ubuntu desktop validation remains a required manual release check.
 
-## [Unreleased]
+**Also included (previously listed as unreleased):**
 
 ### Fixed
 - Buffer candidate model output until a stream completes, discard partial text and incomplete tool calls on failure, and allow AUTO to continue to another eligible provider without mixing answers.

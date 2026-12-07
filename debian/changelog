@@ -1,12 +1,14 @@
-runtimeforce (2.0.1) unstable; urgency=medium
+runtimeforce (2.0.0) unstable; urgency=medium
 
-  * Add just-in-time Desktop Control approval with a visible allow/deny dialog.
-  * Pause desktop tool execution until the user approves or declines access.
-  * Decouple local Desktop Control from the legacy ATM plan entitlement.
-  * Launch the Ubuntu app in a native GTK/WebKitGTK desktop window.
-  * Release RuntimeForce Operator 2.0.1.
+  * RuntimeForce 2.0: local-first Personal AI Operator.
+  * Approval gates for out-of-workspace file access, commits, sensitive files
+    and external browser actions; tool output passed to models as untrusted data.
+  * Signed offline entitlements, four-tier plan limits (-1 = unlimited).
+  * Provider failover explains every unavailable model; Gemini history fix.
+  * Manual mode lists free models and explains empty lists.
+  * Just-in-time Desktop Control approval and native GTK/WebKitGTK window.
 
- -- Georgediego <203426657+Georgediego@users.noreply.github.com>  Mon, 07 Dec 2026 14:00:00 +0400
+ -- Georgediego <203426657+Georgediego@users.noreply.github.com>  Tue, 08 Dec 2026 02:00:00 +0400
 
 runtimeforce (1.1.28) unstable; urgency=medium
 
