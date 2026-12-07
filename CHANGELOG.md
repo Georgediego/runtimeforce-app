@@ -17,6 +17,7 @@
 - Stop silently re-rooting absolute paths outside the workspace into the workspace (`/etc/hosts` became `<root>/etc/hosts`); such paths now go through the approval policy.
 
 ### Changed
+- Translate remaining Russian code strings, UI text, and comments to English (coordinator status and limit messages, relative-time labels, chat send error, CSS/HTML/JS comments); Russian intent-routing patterns stay because they are functional.
 - Run the GitHub Actions test workflow only on manual dispatch; tests run locally with `PYTHONPATH=. python -m pytest tests -q`.
 
 ### Tests

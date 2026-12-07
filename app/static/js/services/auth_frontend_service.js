@@ -42,7 +42,7 @@ export const authFrontendService = {
     async init() {
         this.bindAuthSyncButton();
 
-        // Прием токена через редирект из кабинета.
+        // Accept the token from the account-portal redirect.
         const urlParams = new URLSearchParams(window.location.search);
         const token = urlParams.get("rf_token");
         if (token) {
@@ -55,16 +55,16 @@ export const authFrontendService = {
             window.history.replaceState({}, document.title, window.location.pathname);
         }
 
-        // Всегда пробуем обновить короткоживущий access token через HttpOnly
-        // refresh cookie. Наличие строки токена в localStorage не доказывает,
-        // что токен еще действителен.
+        // Always try to refresh the short-lived access token through the HttpOnly
+        // refresh cookie. A token string in localStorage does not prove that the
+        // token is still valid.
         const hadLocalToken = this.isAuthenticated();
         const synced = await this.syncSessionFromServer();
         if (synced) return;
 
         if (hadLocalToken) {
-            // Не стираем токен при временной сетевой ошибке. Первый API 401
-            // запустит контролируемое восстановление сессии.
+            // Do not clear the token on a transient network error. The first API 401
+            // starts controlled session recovery.
             this.hideAuth();
             eventBus.emit("auth:success", { email: this.getEmail(), plan: this.getPlan() });
             return;

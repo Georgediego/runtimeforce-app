@@ -1335,7 +1335,7 @@ ATM (Autonomous Team Mode) Panel Styles
     overflow: visible !important;
 }
 
-/* Поворот стрелки-шеврона при раскрытии папки */
+/* Rotate the chevron when a folder is expanded */
 .tree-chevron {
     transition: transform 150ms ease;
     transform: rotate(0deg);
@@ -1346,7 +1346,7 @@ ATM (Autonomous Team Mode) Panel Styles
     transform: rotate(90deg) !important;
 }
 
-/* Компактная подпись статуса ассистента с обтеканием текста */
+/* Compact assistant status caption with text wrapping */
 .assistant-status-compact {
     display: inline-flex !important;
     align-items: center !important;
@@ -1358,13 +1358,13 @@ ATM (Autonomous Team Mode) Panel Styles
     user-select: text !important;
 }
 
-/* Непрерывное вращение орбиты во время мышления */
+/* Continuous orbit rotation while thinking */
 .ai-thinking-indicator.active .ai-thinking-orbit {
     display: block !important;
     animation: ai-orbit-spin 1.4s linear infinite !important;
 }
 
-/* Фиксация высоты поля ввода чата до 25vh с внутренним скроллом */
+/* Cap the chat input height at 25vh with internal scrolling */
 .input-focus-ring {
     max-height: 35vh !important;
     display: flex !important;
