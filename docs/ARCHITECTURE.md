@@ -34,3 +34,10 @@ Desktop Control remains a separate permission-gated local interactive-session ca
 
 ## Project boundaries
 Projects continue to own workspace and Git settings. Workspace and SSH flows do not silently fall back to another project's configuration. The 2.0 Operator file workflow is independent of project workspace selection.
+
+
+## Ubuntu desktop shell and just-in-time permissions
+
+The Ubuntu package launcher starts the per-user FastAPI service and opens the Operator workspace in a native GTK 3 + WebKitGTK 4.1 window. OAuth popups are hosted in separate native windows. If the GTK/WebKit runtime cannot be loaded, the launcher falls back to the default browser. The shell does not itself grant operating-system access.
+
+Desktop actions pass through the existing in-process DesktopControlService. If a tool is called while disarmed, the service publishes a user-scoped pending permission request and suspends that tool call. The authenticated UI polls the request and presents an allow/deny dialog. Allowing arms the current local session; on Wayland, XDG Desktop Portal remains the OS authority. Denial or timeout rejects the suspended tool call. Desktop Control is not gated by the legacy ATM plan feature.
