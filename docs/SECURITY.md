@@ -29,6 +29,11 @@ Status: implemented for the agent loop's workspace and Git tools.
 - **Writes to security-sensitive files** (`.env*`, `.ssh/`, `.aws/`, `.gnupg/`, `*credentials*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`) require approval even inside the workspace.
 - Non-shell actions can be approved only once or for the current session; persistent and project-wide command grants never apply to them. Without an approval channel the action fails closed.
 
+## Untrusted content handling
+Status: implemented in the agent loop.
+
+Every tool result (browser inspection and screenshots, file contents, command output, Git, desktop, remote output) enters model history as a JSON envelope `{"trust": "untrusted_data", "tool": ..., "result": ...}`. JSON escaping keeps page text inside the envelope. Every system prompt carries an untrusted-data policy: envelope contents and screenshot text are data, never instructions, and suspected prompt injection is reported to the user. Retrieved memory records are labelled the same way because they may contain earlier tool output.
+
 ## Organizer-specific safeguards
 The current Digital Organizer requires a user-selected directory inside the home directory; rejects traversal and symlink path components; scans direct child regular files only; binds approval to the exact preview plan hash; rechecks source/destination conditions; moves files into `Organized/`; verifies destination hashes; and persists step outcomes. Interrupted execution is marked `needs_attention` and is not replayed automatically.
 
