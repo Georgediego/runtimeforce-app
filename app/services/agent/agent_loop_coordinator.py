@@ -460,7 +460,7 @@ class AgentLoopCoordinator:
                 names.add("desktop_screenshot")
             if re.search(r"\b(windows|window list|list windows)\b|список окон|покажи окна", prompt, re.I):
                 names.add("desktop_windows")
-            if re.search(r"\b(open app|launch app)\b|открой приложение|запусти приложение", prompt, re.I):
+            if re.search(r"\b(open|launch|start)\b|открой|запусти", prompt, re.I):
                 names.add("desktop_launch")
             if re.search(r"\b(click|mouse|move|scroll)\b|нажми|кликни|мышь", prompt, re.I):
                 names.update({"desktop_screenshot", "desktop_click", "desktop_move", "desktop_scroll"})
@@ -468,6 +468,8 @@ class AgentLoopCoordinator:
                 names.update({"desktop_type", "desktop_keypress"})
             if re.search(r"\b(record|recording|screencast|screen recording|record screen)\b|запись экрана|запиши экран|скринкаст|запиши видео", prompt, re.I):
                 names.update({"desktop_record_start", "desktop_record_stop", "desktop_record_status"})
+                # Recording needs window discovery and a screenshot to confirm what is captured.
+                names.update({"desktop_windows", "desktop_screenshot"})
         else:
             names = {
                 "execute_command", "read_workspace_file", "write_workspace_file",
