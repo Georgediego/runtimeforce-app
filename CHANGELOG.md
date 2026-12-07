@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Offline use
+- When runtimeforce.dev is unreachable, keep working with server-signed entitlements: the app stores the RS256 `offline_token` from each entitlements response, pins the server public key, and accepts the token only if it verifies, is unexpired, and was issued for the current access token. Unsigned cached entitlements are no longer trusted offline. Requires the matching server release.
+- Pin `PyJWT` explicitly in requirements.
+
 ### Security
 - Remove the unused `jwt_token` parameter from the AES-256-GCM credential layer and BYOK key service; keys were always derived from the local master key only, and the signature no longer suggests otherwise.
 

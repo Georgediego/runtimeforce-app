@@ -1,13 +1,14 @@
-"""Fetch server-verified dynamic entitlements with bounded offline caching."""
+"""Fetch server-verified dynamic entitlements; offline, fall back to server-signed tokens only."""
 import hashlib
-import json
-from datetime import datetime, timezone
 import logging
 import time
 from typing import Any, Dict, Optional
 
 import httpx
 from app.core.security.jwt_auth_service import JWTAuthService
+from app.core.security.offline_entitlements import (
+    ensure_public_key_pinned, forget_offline_token, store_offline_token, verify_offline_entitlements,
+)
 from app.core.interfaces.license_service_interface import ILicenseService
 
 logger = logging.getLogger("runtimeforce.service.billing.license")
@@ -39,6 +40,7 @@ class LicenseService(ILicenseService):
                 response = await client.get(url, headers={"Authorization": f"Bearer {token}"})
             if response.status_code == 401:
                 self._cache.pop(token_key, None)
+                forget_offline_token(token)
                 if self.subscription_repo and user_id:
                     self.subscription_repo.delete("", user_id)
                 return {"valid": False, "plan": "free", "features": {}, "limits": {}, "reason": "Authentication expired"}
@@ -46,6 +48,10 @@ class LicenseService(ILicenseService):
             data = response.json()
             if not isinstance(data, dict) or not isinstance(data.get("features", {}), dict):
                 raise ValueError("Invalid entitlements response")
+            offline_token = data.pop("offline_token", None)
+            store_offline_token(token, offline_token)
+            if offline_token:
+                await ensure_public_key_pinned()
             result = {
                 **data,
                 "valid": True,
@@ -62,23 +68,18 @@ class LicenseService(ILicenseService):
                 )
             return result
         except Exception as exc:
-            cached = self._cache.get(token_key)
-            cached_at = now
-            if not cached and self.subscription_repo and user_id:
-                try:
-                    row = self.subscription_repo.get_by_id("", user_id)
-                    if row and row.get("entitlements_json"):
-                        cached = json.loads(row["entitlements_json"])
-                        stamp = row.get("cached_at")
-                        if stamp:
-                            cached_at = datetime.fromisoformat(str(stamp)).replace(tzinfo=timezone.utc).timestamp()
-                except Exception:
-                    cached = None
-            if cached:
-                grace_hours = max(0, int((cached.get("limits") or {}).get("offline_grace_hours", 0) or 0))
-                age = now - float(cached.get("validated_at", cached_at))
-                if grace_hours and age <= grace_hours * 3600:
-                    return {**cached, "is_stale": True}
+            # Offline: only a server-signed, unexpired token issued for this
+            # access token is trusted. Unsigned cached entitlements are not.
+            offline = verify_offline_entitlements(token)
+            if offline:
+                return {
+                    **offline["entitlements"],
+                    "valid": True,
+                    "is_stale": True,
+                    "offline": True,
+                    "offline_until": offline["expires_at"],
+                    "validated_at": now,
+                }
             logger.warning("Server entitlement check failed (%s)", type(exc).__name__)
             return {
                 "valid": False,

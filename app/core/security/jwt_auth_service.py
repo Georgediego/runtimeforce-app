@@ -18,6 +18,22 @@ AUTH_CACHE_TTL_SECONDS = 10
 _AUTH_CACHE: Dict[str, Dict[str, Any]] = {}
 
 
+def _offline_user(token: str) -> Optional[Dict[str, Any]]:
+    """While runtimeforce.dev is unreachable, accept a server-signed offline token for this session."""
+    from app.core.security.offline_entitlements import verify_offline_entitlements
+
+    offline = verify_offline_entitlements(token)
+    if not offline:
+        return None
+    logger.info("RuntimeForce unreachable; using signed offline entitlements")
+    return {
+        "id": offline["id"],
+        "email": offline["email"],
+        "tier": str(offline["entitlements"].get("plan") or "free"),
+        "offline": True,
+    }
+
+
 class AuthVerificationUnavailable(Exception):
     """The SaaS authority could not be reached or returned a server error."""
 
@@ -80,9 +96,15 @@ class JWTAuthService:
                     _AUTH_CACHE.pop(key, None)
             return user
         except AuthVerificationUnavailable:
+            offline_user = _offline_user(token)
+            if offline_user:
+                return offline_user
             raise
         except Exception as exc:
             logger.warning("RuntimeForce account verification failed (%s)", type(exc).__name__)
+            offline_user = _offline_user(token)
+            if offline_user:
+                return offline_user
             raise AuthVerificationUnavailable("RuntimeForce account verification is temporarily unavailable") from exc
 
     @staticmethod

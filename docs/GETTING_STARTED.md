@@ -20,6 +20,6 @@ RuntimeForce retains the editor, projects, terminal, workspaces, SSH/SFTP, Git/G
 The Ubuntu-first Digital Organizer is one workflow implemented as a service. It previews direct-child file moves from a selected directory inside the home directory, skips hidden files/subfolders/symlinks, moves files into `Organized/`, and verifies SHA-256 hashes. Those are Organizer-specific rules, not global limits on other tasks. Its former `/operator` UI and API were retired on 2026-12-07; the service is currently not user-reachable (see the capability table in `docs/OPERATOR.md`).
 
 ## Permissions and privacy
-Desktop interaction may require in-app approval and an OS permission prompt (for example, XDG Desktop Portal on Wayland). Cloud inference sends prompts and selected context directly to the configured provider. Local inference remains on the configured local runtime. The app currently needs a connection to runtimeforce.dev to verify your account, including when you use local models; offline use is planned.
+Desktop interaction may require in-app approval and an OS permission prompt (for example, XDG Desktop Portal on Wayland). Cloud inference sends prompts and selected context directly to the configured provider. Local inference remains on the configured local runtime. Sign in online at least once; afterwards, if runtimeforce.dev is unreachable, the app keeps working for your plan's offline grace period.
 
 See [Product Principles](PRODUCT_PRINCIPLES.md), [Operator](OPERATOR.md), [Architecture](ARCHITECTURE.md), and [Security](SECURITY.md).
