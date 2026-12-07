@@ -115,3 +115,7 @@ The external server must implement the OpenAI-compatible models endpoint and str
 Model compatibility, tokenizer metadata, CPU instruction support, available RAM and quantization affect output quality and speed. If the BitNet log reports that generation quality will be degraded, verify that the GGUF and tokenizer metadata match the upstream runtime. CPU-only inference can be slow on older processors.
 
 RuntimeForce stores the local server URL in its encrypted local settings. Prompts and project context are sent directly to the local BitNet server, not to the RuntimeForce SaaS.
+
+## RuntimeForce 2.0 Operator boundary
+
+BitNet remains an optional external local inference runtime exposed through the existing provider integration. RuntimeForce does not install BitNet, compile kernels, or download model weights. The 2.0 Digital Organizer uses deterministic local file metadata and does not require an LLM. See [OPERATOR.md](OPERATOR.md).
