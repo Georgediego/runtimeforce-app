@@ -192,3 +192,33 @@ def test_workspace_task_routing_prefers_enabled_tool_capable_models():
     )
 
     assert routed[0] == "groq/llama-3.3-70b-versatile"
+
+
+def test_groq_discovery_excludes_orpheus_speech_models():
+    registry = LLMRegistryService()
+    discovery = LLMDiscoveryService(registry)
+
+    discovery._parse_openai("groq", {
+        "data": [
+            {"id": "llama-3.3-70b-versatile"},
+            {"id": "canopylabs/orpheus-v1-english"},
+        ]
+    })
+
+    assert registry.get_model("groq/llama-3.3-70b-versatile") is not None
+    assert registry.get_model("groq/canopylabs/orpheus-v1-english") is None
+
+
+def test_router_rejects_orpheus_even_if_it_is_manually_selected():
+    registry = LLMRegistryService()
+    router = LLMRouterService(registry)
+
+    with pytest.raises(ValueError, match="supported text-generation"):
+        router.build_route(
+            strategy="manual",
+            model_lock="groq/canopylabs/orpheus-v1-english",
+            plan="free",
+            provider_keys={"groq": "configured"},
+            scores={},
+            enabled_models=["groq/canopylabs/orpheus-v1-english"],
+        )
