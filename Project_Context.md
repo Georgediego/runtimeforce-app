@@ -22,7 +22,7 @@ Run focused Operator tests with `python -m pytest -q tests/test_operator_service
 
 ## 2.0.1 Desktop permission and Ubuntu shell
 
-- Desktop tool calls now pause when Desktop Control is disarmed and publish a per-user pending approval request.
+- Tasks classified as requiring Desktop Control now pause before model execution and publish a per-user pending approval request; a tool-level guard protects alternate execution paths.
 - The local UI automatically displays an allow/deny dialog. Approval starts the desktop backend; Ubuntu Wayland may show a second native XDG Desktop Portal dialog. Denial and 180-second timeout reject the action.
 - Local Desktop Control no longer depends on the legacy ATM plan entitlement. Explicit session consent and OS-level permissions remain required.
 - Ubuntu package launcher opens the app in a native GTK/WebKitGTK window, with a default-browser fallback if the system WebKit runtime cannot be loaded.
