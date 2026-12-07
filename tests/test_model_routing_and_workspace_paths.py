@@ -169,6 +169,18 @@ def test_workspace_file_operations_are_advertised_in_auto_mode():
     assert "git_commit" not in names
 
 
+def test_provider_rate_limit_errors_are_classified_for_cross_provider_fallback():
+    assert AgentLoopCoordinator._is_provider_rate_limit_error(
+        'litellm.RateLimitError: GroqException - rate limit reached for input tokens per minute'
+    ) is True
+    assert AgentLoopCoordinator._is_provider_rate_limit_error(
+        '{"error":{"message":"Limit 7000, Used 4038, Requested 4359 (ITPM)"}}'
+    ) is True
+    assert AgentLoopCoordinator._is_provider_rate_limit_error(
+        "Invalid API key"
+    ) is False
+
+
 def test_russian_execute_followups_resume_the_previous_task():
     assert AgentLoopCoordinator._is_short_followup_request("Выполняй") is True
     assert AgentLoopCoordinator._is_resume_followup_request("Выполняй") is True
