@@ -1627,6 +1627,11 @@ class AgentLoopCoordinator:
                     candidate_output_chunks,
                     discard=has_chunk_error and not context_limit_error,
                 )
+                if has_chunk_error and not context_limit_error:
+                    # Never carry an incomplete tool call or text fragment from a
+                    # failed candidate into the next provider's attempt.
+                    iteration_text = ""
+                    tool_calls = []
                 if context_limit_error:
                     # Preserve partial context-limit output only as an internal
                     # handoff checkpoint; never expose it as a user-facing answer.
