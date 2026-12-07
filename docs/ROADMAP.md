@@ -1,25 +1,33 @@
-# RuntimeForce Roadmap — 2.0
+# RuntimeForce Roadmap
 
 ## Product direction
-RuntimeForce is a Universal Personal AI Operator: it accepts an outcome, prepares an inspectable plan, checks policy, executes approved actions, verifies postconditions, and reports evidence. The first 2.0 vertical slice is the Ubuntu-first Digital Organizer.
+Build a dependable Universal Personal AI Operator that can complete tasks a person can perform with a computer. Users define outcomes; the agent plans, composes tools, acts across local and online environments, recovers from failures, and verifies results.
 
-## Implemented in 2.0.0
-- Dedicated Operator task workspace.
-- Authenticated task preview, listing, inspection, approval, and cancellation APIs.
-- Durable task and per-file step journal in the existing encrypted database.
-- Deterministic file classification and exact duplicate detection by SHA-256.
-- Approval bound to the preview hash.
-- Reversible moves into `Organized/` with source revalidation and destination hash verification.
-- Home-directory path restrictions and symlink rejection.
+The product must not be narrowed to an IDE, Digital Organizer, browser assistant, or fixed list of task templates. The roadmap expands reliable execution capability and integration; it does not decide which tasks users are allowed to request.
 
-## Next priorities
-1. Add explicit startup reconciliation and a user-visible recovery report for interrupted operations.
-2. Add Local-only / Hybrid / Cloud-allowed policy at the inference boundary.
-3. Add cross-platform capability contracts and honest Windows/macOS adapter status.
-4. Integrate browser tasks with approved URL scope, untrusted-page handling, and artifact verification.
-5. Add desktop semantic perception and action adapters with per-action approvals.
-6. Add inspectable, editable, disableable, and deletable workflow memory.
-7. Add remote-node pairing; SSH must not be presented as remote GUI control.
+## Current foundation
+- Local-first FastAPI runtime and encrypted task/state storage.
+- Agent orchestration and LiteLLM provider integration.
+- Existing editor, terminal, project/workspace, SSH/SFTP, Git/GitHub, browser automation, Desktop Control, local/cloud model, memory, and BitNet capabilities.
+- Ubuntu-first Digital Organizer as one concrete Operator workflow.
+- Local permission handling for Desktop Control, including Wayland portal integration.
 
-## Not shipped
-General autonomous control of arbitrary desktop apps, recursive file organization, voice-first operation, mobile apps, autonomous purchases/money movement, remote GUI through SSH alone, and production validation on Windows/macOS are not part of 2.0.0.
+## Strategic engineering priorities
+1. **Unified tool execution:** make existing capabilities discoverable and callable through a consistent Operator tool contract.
+2. **Cross-environment tasks:** support coherent workflows spanning local files, desktop apps, terminal, browser, websites, APIs, and remote systems.
+3. **Reliable observation and control:** capture state, inspect results, detect unexpected outcomes, recover, and verify postconditions.
+4. **General browser execution:** robust interaction across user-requested sites, including authentication, untrusted-page handling, downloads/uploads, and verification.
+5. **Desktop interaction:** semantic perception and reliable keyboard/mouse/window operations through platform-native permission mechanisms.
+6. **Tool and workflow memory:** inspectable, editable, disableable, and deletable memory under user control.
+7. **Remote execution:** safe access to authorized remote machines and services, accurately distinguishing SSH/SFTP from remote GUI.
+8. **Cross-platform adapters:** establish and validate equivalent capability adapters for supported operating systems.
+
+## Reliability requirements
+- Multi-step task state and resumability.
+- Per-step observability, useful error recovery, and clear task status.
+- Verification evidence rather than unsupported success claims.
+- Scoped permissions and confirmation for consequential actions.
+- Provider fallback without mixed partial answers; preserve provider-specific tool-call metadata.
+
+## Status discipline
+Label every roadmap item as implemented, partially integrated, or planned based on source and tests. Never turn an implementation gap into a permanent product restriction or claim planned capabilities are shipped.
