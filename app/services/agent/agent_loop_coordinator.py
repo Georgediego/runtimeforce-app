@@ -1143,7 +1143,28 @@ class AgentLoopCoordinator:
             active_candidates.append(m)
 
         if not active_candidates and candidate_models:
-            active_candidates = candidate_models
+            cooldown_status = {}
+            try:
+                cooldown_status = self._rotation_service.get_status() if self._rotation_service else {}
+            except Exception:
+                cooldown_status = {}
+            model_cooldowns = cooldown_status.get("model_cooldowns") or {}
+            provider_cooldowns = cooldown_status.get("provider_cooldowns") or {}
+            cooldown_parts = []
+            for provider, seconds in sorted(provider_cooldowns.items()):
+                cooldown_parts.append(f"{provider} ({int(seconds)}s)")
+            for model_id, seconds in sorted(model_cooldowns.items()):
+                cooldown_parts.append(f"{model_id} ({int(seconds)}s)")
+            cooldown_detail = ", ".join(cooldown_parts[:5])
+            err_msg = (
+                "All eligible models are temporarily unavailable due to provider/model cooldowns."
+                + (f" Retry after: {cooldown_detail}." if cooldown_detail else " Please retry shortly.")
+            )
+            if self._conversation_repo:
+                self._conversation_repo.append_trace(session_id, "ERROR", err_msg)
+            yield {"status": "error", "error_code": "ALL_MODELS_COOLDOWN", "error": err_msg, "retry_after": max([int(v) for v in list(provider_cooldowns.values()) + list(model_cooldowns.values())] or [0])}
+            yield {"status": "done"}
+            return
 
         if not active_candidates:
             if blocked_feature_key:
