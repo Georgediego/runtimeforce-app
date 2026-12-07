@@ -2,6 +2,7 @@
 
 ### Added
 - Confirmation-based action policy for agent tools: file access outside the selected workspace runs after the user approves the exact operation, through a driver scoped to that location without project credentials; `git_commit` shows repository, staged paths, and message in one approval; writes to security-sensitive files require approval inside the workspace too.
+- Agent clicks and key presses on external (non-local) websites require approval showing the exact action and page URL; session approval applies per site origin.
 - The approval dialog distinguishes non-shell actions, which can be approved once or for the session only.
 
 ### Removed

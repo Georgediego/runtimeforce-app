@@ -24,6 +24,14 @@ class BrowserVisionService:
         value = str(url or "").strip().lower()
         return value.startswith("http://") or value.startswith("https://")
 
+    def current_url(self, user_id: str) -> str:
+        """Return the active page URL for a user's agent browser, or an empty string."""
+        session = self._sessions.get(user_id)
+        try:
+            return str(session["page"].url) if session else ""
+        except Exception:
+            return ""
+
     async def _session(self, user_id: str) -> Dict[str, Any]:
         session = self._sessions.get(user_id)
         if not session:

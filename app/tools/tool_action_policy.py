@@ -13,6 +13,7 @@ workspace drivers.
 import os
 import re
 from typing import Any, Dict, Optional
+from urllib.parse import urlsplit
 
 from app.core.interfaces.workspace_driver_interface import IWorkspaceDriver
 from app.services.workspace.workspace_local_driver import WorkspaceLocalDriver
@@ -36,9 +37,27 @@ SENSITIVE_FILE_PATTERNS = (
 
 PREVIEW_LIMIT = 400
 
+# Clicks and key presses can submit forms, post content, or trigger purchases.
+EXTERNAL_BROWSER_ACTIONS = {"browser_click", "browser_press"}
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
+
 
 class ActionDenied(Exception):
     """Raised when a gated action was not approved."""
+
+
+def external_origin(url: str) -> Optional[str]:
+    """Return scheme://host[:port] for non-local http(s) pages, otherwise None."""
+    try:
+        parts = urlsplit(str(url or ""))
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower()
+    if parts.scheme not in ("http", "https") or not host:
+        return None
+    if host in LOCAL_HOSTS or host.endswith(".localhost"):
+        return None
+    return f"{parts.scheme}://{parts.netloc.lower()}"
 
 
 def _approval_channel(driver: IWorkspaceDriver):
@@ -98,9 +117,28 @@ class ToolActionPolicy:
     """Decide whether a tool call needs approval and run approved out-of-workspace operations."""
 
     @staticmethod
-    async def handle(tool_name: str, args: Dict[str, Any], driver: IWorkspaceDriver) -> Optional[Dict[str, Any]]:
+    async def handle(
+        tool_name: str, args: Dict[str, Any], driver: IWorkspaceDriver, user_id: str = "default_user",
+    ) -> Optional[Dict[str, Any]]:
         """Return a tool result when the policy handled or refused the call, otherwise None."""
         try:
+            if tool_name in EXTERNAL_BROWSER_ACTIONS:
+                from app.tools.browser_vision_service import browser_vision_service
+
+                url = browser_vision_service.current_url(user_id)
+                origin = external_origin(url)
+                if origin:
+                    action = (
+                        f"click {args.get('selector')}" if tool_name == "browser_click"
+                        else f"press {args.get('key')} in {args.get('selector')}"
+                    )
+                    await _require(
+                        driver, "external_browser_action",
+                        f"Interact with an external website (may submit data or be visible to others):\n"
+                        f"{action}\nPage: {url}",
+                        grant_key=origin,
+                    )
+                return None
             if tool_name in FILE_PATH_TOOLS:
                 arg_name, mode = FILE_PATH_TOOLS[tool_name]
                 outside = resolve_outside_workspace(driver, args.get(arg_name))

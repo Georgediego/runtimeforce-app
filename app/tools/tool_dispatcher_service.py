@@ -60,8 +60,9 @@ class ToolDispatcherService(IToolExecutor):
 
         try:
             # Consequential actions (out-of-workspace access, git commits,
-            # security-sensitive writes) require the user's explicit approval.
-            policy_result = await ToolActionPolicy.handle(tool_name, args, driver)
+            # security-sensitive writes, external website interactions)
+            # require the user's explicit approval.
+            policy_result = await ToolActionPolicy.handle(tool_name, args, driver, user_id=user_id)
             if policy_result is not None:
                 return policy_result
             if tool_name in BROWSER_TOOLS:
