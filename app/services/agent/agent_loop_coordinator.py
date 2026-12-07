@@ -525,14 +525,16 @@ class AgentLoopCoordinator:
     ) -> List[str]:
         """Auto/ATM use every discovered model with a configured provider; Manual stays user-locked."""
         strategy_clean = str(strategy or "auto").strip().lower()
-        if strategy_clean in {"auto", "coding", "atm", "local"} and self._llm_router and self._provider_keys_repo:
+        llm_router = getattr(self, "_llm_router", None)
+        provider_keys_repo = getattr(self, "_provider_keys_repo", None)
+        if strategy_clean in {"auto", "coding", "atm", "local"} and llm_router and provider_keys_repo:
             try:
-                provider_keys = self._provider_keys_repo.get_all_provider_keys(user_id) or {}
+                provider_keys = provider_keys_repo.get_all_provider_keys(user_id) or {}
                 connected = {
                     str(provider).lower() for provider, value in provider_keys.items()
                     if value and str(value).strip()
                 }
-                discovered = self._llm_router.registry.get_available_models()
+                discovered = llm_router.registry.get_available_models()
                 model_ids = []
                 for model in discovered:
                     provider = str(getattr(model, "provider", "") or "").lower()
@@ -548,9 +550,9 @@ class AgentLoopCoordinator:
                 return []
 
         selected_map = {}
-        if self._provider_keys_repo:
+        if provider_keys_repo:
             try:
-                selected_map = self._provider_keys_repo.get_all_selected_models(user_id) or {}
+                selected_map = provider_keys_repo.get_all_selected_models(user_id) or {}
             except Exception as exc:
                 logger.warning("[AgentCoordinator] Selected-model lookup failed: %s", exc)
         selected_ids = {
