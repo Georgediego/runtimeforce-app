@@ -8,6 +8,7 @@
 - Remove the unused `AgentSafetyGuardService`, whose protected-directory list blocked every absolute path and whose workspace check rejected all out-of-workspace access.
 
 ### Security
+- Wrap every tool result in model history as a delimited `untrusted_data` JSON envelope and add an untrusted-data policy to all system prompts; label retrieved memory and screenshot text as data, not instructions.
 - Stop silently re-rooting absolute paths outside the workspace into the workspace (`/etc/hosts` became `<root>/etc/hosts`); such paths now go through the approval policy.
 
 ### Changed
