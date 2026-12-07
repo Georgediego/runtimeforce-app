@@ -5,7 +5,7 @@ import logging
 import re
 from typing import List, Dict, Any, Optional
 from app.core.interfaces.rotation_service_interface import IRotationService
-from app.services.llm.llm_registry_service import LLMRegistryService, ModelMetadata, classify_model_tier
+from app.services.llm.llm_registry_service import LLMRegistryService, ModelMetadata, classify_model_tier, tier_exclusion_reason
 
 logger = logging.getLogger("runtimeforce.service.llm.router")
 
@@ -15,6 +15,7 @@ class LLMRouterService:
     def __init__(self, registry_service: LLMRegistryService, rotation_service: Optional[IRotationService] = None):
         self.registry = registry_service
         self.rotation_service = rotation_service
+        self.last_route_exclusions: Dict[str, str] = {}
 
     @staticmethod
     def is_text_model(model: Any) -> bool:
@@ -134,6 +135,17 @@ class LLMRouterService:
         all_models = self.registry.get_available_models(required_capability=required_capability)
         candidates = []
         enabled_set = set(enabled_models) if enabled_models is not None else None
+        # Why each selected model was left out of this route (model_id -> reason).
+        # Read by the coordinator right after build_route to explain failures.
+        exclusions: Dict[str, str] = {}
+        self.last_route_exclusions = exclusions
+        if enabled_set is not None:
+            available_ids = {m.id for m in all_models}
+            for model_id in enabled_set - available_ids:
+                exclusions[model_id] = (
+                    "does not support images, which this task needs" if required_capability == "vision"
+                    else "is not in the model catalog (refresh models in Settings → Providers)"
+                )
         if strategy_clean == "local":
             allowed_tiers = {"local"}
         else:
@@ -169,15 +181,21 @@ class LLMRouterService:
             return score
 
         for m in all_models:
-            if not self.is_text_model(m):
-                continue
             if enabled_set is not None and m.id not in enabled_set:
                 continue
-            if classify_model_tier(m) not in allowed_tiers:
+            if not self.is_text_model(m):
+                exclusions[m.id] = "is not a text-generation model"
                 continue
-            if self.rotation_service and not self.rotation_service.is_model_available(m.id):
+            model_tier = classify_model_tier(m)
+            if model_tier not in allowed_tiers:
+                exclusions[m.id] = tier_exclusion_reason(model_tier)
                 continue
-            if self.rotation_service and not self.rotation_service.is_provider_available(m.provider):
+            if self.rotation_service and (
+                not self.rotation_service.is_model_available(m.id)
+                or not self.rotation_service.is_provider_available(m.provider)
+            ):
+                reason_fn = getattr(self.rotation_service, "unavailability_reason", None)
+                exclusions[m.id] = (reason_fn(m.id) if callable(reason_fn) else None) or "temporarily paused after an error"
                 continue
             configured_providers = {
                 str(provider).strip().lower()
@@ -191,9 +209,11 @@ class LLMRouterService:
                 or classify_model_tier(m) == "local"
             )
             if not has_key:
+                exclusions[m.id] = "has no API key (add one in Settings → Providers)"
                 continue
 
             if m.context_window > 0 and prompt_tokens_est > 0 and m.context_window < prompt_tokens_est:
+                exclusions[m.id] = "context window is too small for this request"
                 continue
 
             candidates.append(m)

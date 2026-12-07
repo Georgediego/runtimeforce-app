@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Provider failover
+- Gemini: add Google's placeholder `thought_signature` to tool calls in history that have none (for example calls made earlier by Groq). Gemini 2.5 rejected such requests with "Function call is missing a thought_signature", which then disabled Gemini.
+- A model whose request is rejected is paused for 30 minutes instead of being blacklisted until the app restarts.
+- Errors that arrive without output keep the provider's real error, so "no credits" (402), auth, and rejections are classified correctly instead of as an empty response.
+- When no selected model can answer, the error lists every selected model and why it was not used (rate limit with retry time, no credits, rejected request, missing key, plan, Free/Pro/Local filter, unknown pricing, no tool or image support) and where to fix it. The router and coordinator also log these reasons.
+
 ### Offline use
 - When runtimeforce.dev is unreachable, keep working with server-signed entitlements: the app stores the RS256 `offline_token` from each entitlements response, pins the server public key, and accepts the token only if it verifies, is unexpired, and was issued for the current access token. Unsigned cached entitlements are no longer trusted offline. Requires the matching server release.
 - Pin `PyJWT` explicitly in requirements.
