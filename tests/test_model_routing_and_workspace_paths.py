@@ -1,5 +1,7 @@
+import asyncio
 import pytest
 
+from app.services.agent.role_router_service import RoleRouterService
 from app.services.agent.agent_loop_coordinator import AgentLoopCoordinator
 from app.services.llm.llm_discovery_service import LLMDiscoveryService
 from app.services.llm.llm_registry_service import LLMRegistryService, ModelMetadata
@@ -121,3 +123,48 @@ def test_workspace_alias_maps_to_project_root_and_still_blocks_traversal(tmp_pat
 
     with pytest.raises(PermissionError):
         driver._resolve("/workspace/../../etc/passwd")
+
+
+def test_role_router_classifies_workspace_operations_and_general_tasks():
+    router = RoleRouterService()
+
+    workspace = asyncio.run(router.classify_and_route(
+        "Перемести все PDF-файлы в папку Documents и переименуй их по дате"
+    ))
+    assert workspace["role"] == "Operator"
+    assert workspace["task_type"] == "workspace_management"
+    assert "tool_use" in workspace["suggested_capabilities"]
+    assert workspace["requires_tool_calling"] is True
+
+    writing = asyncio.run(router.classify_and_route("Напиши короткое письмо клиенту"))
+    assert writing["role"] == "Writer"
+    assert writing["task_type"] == "writing"
+
+    general = asyncio.run(router.classify_and_route("Объясни, как работает DNS"))
+    assert general["role"] == "Engineer"
+    assert general["task_type"] == "general"
+
+
+def test_workspace_task_routing_prefers_enabled_tool_capable_models():
+    registry = LLMRegistryService()
+    registry.clear_provider_models("groq")
+    registry.register_model(LLMRegistryService().get_model("groq/llama-3.3-70b-versatile"))
+    registry.register_model(
+        LLMRegistryService().get_model("groq/qwen-2.5-coder-32b")
+    )
+    registry.get_model("groq/qwen-2.5-coder-32b").supports_function_calling = False
+    router = LLMRouterService(registry)
+
+    routed = router.build_route(
+        strategy="auto", model_lock=None, plan="free",
+        provider_keys={"groq": "configured"}, scores={},
+        user_prompt="Move project files into folders",
+        enabled_models=[
+            "groq/llama-3.3-70b-versatile",
+            "groq/qwen-2.5-coder-32b",
+        ],
+        preferred_capabilities=["code", "reasoning", "tool_use"],
+        task_type="workspace_management",
+    )
+
+    assert routed[0] == "groq/llama-3.3-70b-versatile"
