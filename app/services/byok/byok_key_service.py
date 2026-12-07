@@ -2,7 +2,7 @@
 BYOK Key Management Service using AES-256-GCM encryption with automatic migration for legacy keys.
 """
 import logging
-from typing import Dict, Optional
+from typing import Dict
 from app.repository.provider_keys_db_repository import ProviderKeysDBRepository
 from app.core.security.aes_crypto_service import AESCryptoService
 
@@ -14,12 +14,12 @@ class ByokKeyService:
     def __init__(self, keys_repo: ProviderKeysDBRepository):
         self.keys_repo = keys_repo
 
-    def save_key(self, provider: str, plain_key: str, user_id: str, jwt_token: Optional[str] = None):
-        encrypted = AESCryptoService.encrypt(plain_key, jwt_token)
+    def save_key(self, provider: str, plain_key: str, user_id: str):
+        encrypted = AESCryptoService.encrypt(plain_key)
         self.keys_repo.save_provider_key(provider, encrypted, user_id)
         logger.info(f"[BYOK] Saved and encrypted API key for provider '{provider}' (User: {user_id})")
 
-    def get_decrypted_keys(self, user_id: str, jwt_token: Optional[str] = None) -> Dict[str, str]:
+    def get_decrypted_keys(self, user_id: str) -> Dict[str, str]:
         encrypted_keys = self.keys_repo.get_all_provider_keys(user_id)
         decrypted = {}
 
@@ -44,7 +44,7 @@ class ByokKeyService:
                     continue
 
             try:
-                decrypted_key = AESCryptoService.decrypt(enc_key, jwt_token)
+                decrypted_key = AESCryptoService.decrypt(enc_key)
                 if decrypted_key:
                     decrypted[provider] = decrypted_key
             except Exception as e:

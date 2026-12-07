@@ -191,7 +191,7 @@ async def ws_chat_endpoint(websocket: WebSocket, session_id: str):
 
             if not container.llm_registry.get_available_models():
                 try:
-                    decrypted_keys = container.byok_key_service.get_decrypted_keys(user_id, token)
+                    decrypted_keys = container.byok_key_service.get_decrypted_keys(user_id)
                     await container.llm_discovery.discover_all(decrypted_keys)
                 except Exception as disc_err:
                     logger.warning(f"Proactive model discovery failed: {disc_err}")

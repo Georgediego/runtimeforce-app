@@ -6,7 +6,6 @@ import os
 import base64
 import logging
 from pathlib import Path
-from typing import Optional
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
@@ -107,7 +106,7 @@ class AESCryptoService:
             ) from exc
 
     @staticmethod
-    def _derive_key(master_key: bytes, salt: bytes, jwt_token: Optional[str] = None) -> bytes:
+    def _derive_key(master_key: bytes, salt: bytes) -> bytes:
         kdf = PBKDF2HMAC(
             algorithm=hashes.SHA256(),
             length=32,
@@ -117,20 +116,20 @@ class AESCryptoService:
         return kdf.derive(master_key)
 
     @classmethod
-    def encrypt(cls, plaintext: str, jwt_token: Optional[str] = None) -> str:
+    def encrypt(cls, plaintext: str) -> str:
         if not plaintext:
             return ""
         master_key = cls._get_or_create_master_key()
         salt = os.urandom(16)
         nonce = os.urandom(12)
-        derived = cls._derive_key(master_key, salt, jwt_token)
+        derived = cls._derive_key(master_key, salt)
         aesgcm = AESGCM(derived)
         ciphertext = aesgcm.encrypt(nonce, plaintext.encode("utf-8"), None)
         payload = salt + nonce + ciphertext
         return base64.b64encode(payload).decode("utf-8")
 
     @classmethod
-    def decrypt(cls, encoded: str, jwt_token: Optional[str] = None) -> str:
+    def decrypt(cls, encoded: str) -> str:
         if not encoded:
             return ""
         try:
@@ -141,7 +140,7 @@ class AESCryptoService:
             salt = payload[:16]
             nonce = payload[16:28]
             ciphertext = payload[28:]
-            derived = cls._derive_key(master_key, salt, jwt_token)
+            derived = cls._derive_key(master_key, salt)
             aesgcm = AESGCM(derived)
             plaintext = aesgcm.decrypt(nonce, ciphertext, None)
             return plaintext.decode("utf-8")

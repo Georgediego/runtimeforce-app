@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Security
+- Remove the unused `jwt_token` parameter from the AES-256-GCM credential layer and BYOK key service; keys were always derived from the local master key only, and the signature no longer suggests otherwise.
+
 ### Plans
 - Treat a negative plan limit (`-1`) as unlimited for projects, SSH hosts, and Git repositories, matching the server's four-tier catalog (Enterprise); `0` and missing limits still block.
 
