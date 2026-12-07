@@ -169,6 +169,39 @@ def test_workspace_file_operations_are_advertised_in_auto_mode():
     assert "git_commit" not in names
 
 
+def test_filesystem_requests_never_trigger_desktop_control():
+    assert AgentLoopCoordinator._is_desktop_interaction_request(
+        "Создай папку SK и помести туда файлы на грузинском языке"
+    ) is False
+    assert AgentLoopCoordinator._is_desktop_interaction_request(
+        "Выполняй: создай папку SK и перемести туда файлы"
+    ) is False
+    assert AgentLoopCoordinator._is_desktop_interaction_request(
+        "Сделай снимок экрана и покажи рабочий стол"
+    ) is True
+    assert AgentLoopCoordinator._is_desktop_interaction_request(
+        "Нажми кнопку в открытом приложении"
+    ) is True
+
+
+def test_desktop_tool_selection_does_not_force_screenshot_for_app_launch():
+    manifest = [
+        {"function": {"name": name}}
+        for name in (
+            "desktop_control_status", "desktop_screenshot", "desktop_windows",
+            "desktop_launch", "desktop_click", "desktop_type",
+        )
+    ]
+    selected = AgentLoopCoordinator._select_tools_for_request(
+        manifest, "Запусти приложение Calculator", "AUTO",
+        workspace_task=False, desktop_task=True,
+    )
+    names = {item["function"]["name"] for item in selected}
+    assert "desktop_launch" in names
+    assert "desktop_screenshot" not in names
+    assert "desktop_windows" not in names
+
+
 def test_workspace_task_routing_prefers_enabled_tool_capable_models():
     registry = LLMRegistryService()
     registry.clear_provider_models("groq")
