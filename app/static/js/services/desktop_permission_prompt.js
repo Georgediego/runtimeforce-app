@@ -5,6 +5,7 @@ let busy = false;
 let modal = null;
 
 const actionLabels = {
+  desktop_task: "use your desktop to complete this task",
   desktop_screenshot: "capture a screenshot", desktop_click: "click on the screen",
   desktop_move: "move the pointer", desktop_type: "type text",
   desktop_keypress: "press keyboard keys", desktop_scroll: "scroll a window",
