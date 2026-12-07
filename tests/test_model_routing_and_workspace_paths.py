@@ -251,6 +251,35 @@ def test_free_provider_tier_classification_and_openrouter_explicit_free_marker()
     assert classify_model_tier(local_model) == "local"
 
 
+def test_auto_routes_unknown_metadata_from_free_providers_as_free():
+    registry = LLMRegistryService()
+    registry.clear_all()
+    registry.register_model(ModelMetadata(
+        id="gemini/gemini-2.5-flash", provider="gemini",
+        name="Gemini Flash", tier="unknown",
+    ))
+    registry.register_model(ModelMetadata(
+        id="groq/llama-3.3-70b-versatile", provider="groq",
+        name="Llama 3.3 70B", tier="unknown",
+    ))
+    router = LLMRouterService(registry)
+
+    routed = router.build_route(
+        strategy="auto", model_lock=None, plan="free",
+        provider_keys={"gemini": "configured", "groq": "configured"},
+        scores={}, enabled_models=[
+            "gemini/gemini-2.5-flash",
+            "groq/llama-3.3-70b-versatile",
+        ],
+        allowed_model_tiers=["free"],
+    )
+
+    assert set(routed) == {
+        "gemini/gemini-2.5-flash",
+        "groq/llama-3.3-70b-versatile",
+    }
+
+
 def test_router_enforces_tier_filters_for_auto_and_atm():
     registry = LLMRegistryService()
     registry.clear_all()
