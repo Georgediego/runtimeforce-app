@@ -18,3 +18,11 @@ The organizer accepts only an existing directory inside the current user's home 
 
 ## Verification
 Run focused Operator tests with `python -m pytest -q tests/test_operator_service.py`. On Ubuntu, manually test the authenticated UI against a disposable sample directory. Do not claim Windows/macOS Operator validation from Ubuntu tests.
+
+
+## 2.0.1 Desktop permission and Ubuntu shell
+
+- Desktop tool calls now pause when Desktop Control is disarmed and publish a per-user pending approval request.
+- The local UI automatically displays an allow/deny dialog. Approval starts the desktop backend; Ubuntu Wayland may show a second native XDG Desktop Portal dialog. Denial and 180-second timeout reject the action.
+- Local Desktop Control no longer depends on the legacy ATM plan entitlement. Explicit session consent and OS-level permissions remain required.
+- Ubuntu package launcher opens the app in a native GTK/WebKitGTK window, with a default-browser fallback if the system WebKit runtime cannot be loaded.
