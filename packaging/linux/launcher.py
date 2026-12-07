@@ -112,7 +112,7 @@ def main() -> int:
         window.show_all()
         Gtk.main()
         return 0
-    except (ImportError, ValueError, RuntimeError) as exc:
+    except Exception as exc:
         print(f"Native WebKit shell unavailable: {exc}", file=sys.stderr)
         print("Opening RuntimeForce in the default browser instead.", file=sys.stderr)
         try:
