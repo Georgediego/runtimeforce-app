@@ -6,7 +6,8 @@
 - Python 3.12, matching the Ubuntu 24.04 system runtime.
 - The package installs the application under `/usr/lib/runtimeforce` and its private Python environment under `/opt/venvs/runtimeforce`.
 - RuntimeForce runs as the logged-in desktop user through a systemd user service. It is not started as root.
-- The launcher opens the local web interface after the service becomes healthy.
+- The launcher opens a native GTK + WebKitGTK desktop shell after the local service becomes healthy. If the system WebKit runtime is unavailable, it falls back to the default browser.
+- Desktop Control uses the existing XDG Desktop Portal permission flow on Wayland; the app-level approval prompt appears automatically when a task needs desktop access.
 - The original application logo at `app/static/logo.png` is installed as the desktop icon.
 - User databases, settings, API keys, projects, and workspaces are not stored inside package-owned directories.
 
@@ -28,7 +29,7 @@ The resulting `.deb` is created in the parent directory.
 sudo apt install ./runtimeforce_1.1.22_amd64.deb
 ```
 
-Launch **RuntimeForce IDE** from the desktop application menu. The launcher starts the per-user service and opens its local URL.
+Launch **RuntimeForce Operator** from the desktop application menu. The launcher starts the per-user service and opens the local UI inside a native GTK/WebKitGTK window. Authentication popups open in a separate native window.
 
 Diagnostics:
 
