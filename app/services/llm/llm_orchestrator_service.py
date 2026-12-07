@@ -40,6 +40,31 @@ class LLMOrchestratorService:
         self.llm_registry = llm_registry
         self.rotation_service = rotation_service
 
+    @staticmethod
+    def _preserve_tool_call_metadata(target: Dict[str, Any], source: Any) -> None:
+        """Copy opaque provider metadata needed to replay Gemini/Vertex tool calls."""
+        for metadata_key in ("provider_specific_fields", "extra_content"):
+            metadata_value = (
+                source.get(metadata_key) if isinstance(source, dict)
+                else getattr(source, metadata_key, None)
+            )
+            if metadata_value is None:
+                continue
+            if hasattr(metadata_value, "model_dump"):
+                metadata_value = metadata_value.model_dump(exclude_none=True)
+            elif hasattr(metadata_value, "dict") and callable(metadata_value.dict):
+                metadata_value = metadata_value.dict(exclude_none=True)
+            target[metadata_key] = metadata_value
+
+        direct_signature = (
+            source.get("thought_signature") if isinstance(source, dict)
+            else getattr(source, "thought_signature", None)
+        )
+        if direct_signature:
+            provider_fields = target.setdefault("provider_specific_fields", {})
+            if isinstance(provider_fields, dict):
+                provider_fields.setdefault("thought_signature", direct_signature)
+
     async def _stream_native_ollama(
         self,
         api_base: str,
@@ -373,23 +398,7 @@ class LLMOrchestratorService:
                                     # versions carry Gemini thought signatures in this ID.
                                     tool_calls_dict[idx]["id"] = tc_delta.id
 
-                                # LiteLLM exposes Gemini/Vertex signatures as
-                                # provider_specific_fields.thought_signature. Some
-                                # compatible transports use extra_content.google instead.
-                                for metadata_key in ("provider_specific_fields", "extra_content"):
-                                    metadata_value = getattr(tc_delta, metadata_key, None)
-                                    if metadata_value is not None:
-                                        if hasattr(metadata_value, "model_dump"):
-                                            metadata_value = metadata_value.model_dump(exclude_none=True)
-                                        elif hasattr(metadata_value, "dict") and callable(metadata_value.dict):
-                                            metadata_value = metadata_value.dict(exclude_none=True)
-                                        tool_calls_dict[idx][metadata_key] = metadata_value
-
-                                direct_signature = getattr(tc_delta, "thought_signature", None)
-                                if direct_signature:
-                                    provider_fields = tool_calls_dict[idx].setdefault("provider_specific_fields", {})
-                                    if isinstance(provider_fields, dict):
-                                        provider_fields.setdefault("thought_signature", direct_signature)
+                                self._preserve_tool_call_metadata(tool_calls_dict[idx], tc_delta)
 
                                 fn = getattr(tc_delta, "function", None)
                                 if fn:
