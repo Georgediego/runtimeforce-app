@@ -12,7 +12,7 @@ The product must not be narrowed to an IDE, Digital Organizer, browser assistant
 - Partially integrated: Git (no push/GitHub API tools), browser (isolated Chromium, no profile/downloads), SSH/SFTP (only the selected SSH workspace), memory (automatic retrieval, no explicit tool).
 - Confirmation gates for out-of-workspace file access, git commits, security-sensitive writes, and external website interactions; tool output is treated as untrusted data.
 - Not exposed: Ubuntu-first Digital Organizer service (its UI/API were retired; not an agent tool).
-- Planned: generic connected-service/API adapters; offline use within a plan's offline grace period (today every request is verified with runtimeforce.dev).
+- Planned: generic connected-service/API adapters.
 
 See the capability table in `docs/OPERATOR.md` for details.
 

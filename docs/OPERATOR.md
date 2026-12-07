@@ -27,7 +27,7 @@ Status is based on source and tests as of 2026-12-07. "Implemented" means the ag
 | SSH/SFTP | Partially integrated | When the selected workspace is an SSH workspace, the file and terminal tools run on that host (SFTP for files) | No tool to choose another host or transfer files between local and remote in one task |
 | Memory | Partially integrated | Relevant chat and tool memory is retrieved into context automatically; tool results are stored | No tool to search, edit, or delete memory explicitly |
 | Digital Organizer | Not exposed | `OperatorService` (preview, plan-hash approval, verified moves) exists with tests | Its HTTP API and UI were retired on 2026-12-07 and it is not an agent tool |
-| Offline use | Planned | — | Every authenticated request is verified with runtimeforce.dev; local models also need that connection today |
+| Offline use | Implemented (needs the matching server release) | When runtimeforce.dev is unreachable, the app keeps working with the last server-signed entitlements for the plan's offline grace period (no longer than the paid period) | Requires one successful online check first; the grace period is set per plan; nothing unsigned is trusted offline |
 | Connected services / APIs | Planned | — | No generic authenticated API or service adapter |
 
 ## Digital Organizer (service only)

@@ -45,3 +45,11 @@ Desktop interaction requires explicit local-session consent; Wayland permissions
 
 ## Honest status
 Describe actual enforcement in source. Do not claim complete sandboxing, universal protection against hostile local processes, or cross-platform validation unless verified.
+
+## Offline entitlements
+
+- Offline use trusts only server-signed data. Every entitlements response from runtimeforce.dev includes an RS256 `offline_token` with the plan's features and limits, bound to the SHA-256 of the access token it was issued for.
+- The app pins the server's public key (`/api/v1/billing/offline-public-key`) on first successful use over HTTPS and stores the newest token per session in the local data directory (files mode 0600).
+- When the server is unreachable (network error or 5xx), the app accepts a stored token only if its signature verifies with the pinned key, its type, issuer, and audience match, it is unexpired, and it belongs to the access token presented now. A 401/403 from the server is never overridden.
+- Token lifetime is the plan's `offline_grace_hours` and never extends past the paid period. A server response without a token (grace 0) deletes the stored one.
+- Limitation: someone with write access to your user account can replace the pinned key file; offline checks protect plan enforcement, not a compromised local account.

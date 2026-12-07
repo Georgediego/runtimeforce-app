@@ -19,7 +19,7 @@ RuntimeForce 2.0 contains an Ubuntu-first Digital Organizer service as one concr
 - `runtimeforce-app` is the local runtime and owns local execution, files, browser and desktop interaction, task state, memory, provider settings, and encrypted local storage.
 - `runtimeforce-server` is the hosted control plane for account identity, OAuth, subscriptions, billing, and entitlements.
 - AI inference runs from the local app to the selected provider or configured local runtime. The SaaS server is not a Managed AI Proxy and does not store BYOK provider keys.
-- The app verifies the signed-in account with runtimeforce.dev for every request, so it currently needs that connection even when using local models. Offline use is planned.
+- The app verifies the signed-in account with runtimeforce.dev. If that server is unreachable, it keeps working with the last server-signed entitlements for your plan's offline grace period (requires the matching server release).
 
 ## Documentation
 - [Product principles](docs/PRODUCT_PRINCIPLES.md)
