@@ -22,3 +22,7 @@ All endpoints require the verified RuntimeForce account session.
 ## Limits
 
 Ubuntu-first file workflow only. Direct-child files only. No semantic AI classification, recursive organization, permanent deletion, arbitrary shell execution, remote GUI, or claim of Windows/macOS Operator validation. Interrupted tasks are marked `needs_attention` and are never replayed automatically.
+
+## Desktop Control approval
+
+Desktop actions no longer require the user to find the legacy Settings switch or the ATM plan feature. When the agent reaches a desktop action while control is disarmed, the tool call pauses and creates a per-user approval request. The app displays an allow/deny dialog automatically. Allowing starts the local Desktop Control backend; on Wayland the compositor may then show its own XDG Desktop Portal consent dialog. Denying or timing out rejects the pending tool call. Approval is session-scoped and is not persisted as a blanket permission.
