@@ -91,12 +91,12 @@ def main() -> int:
         window = Gtk.Window(title="RuntimeForce Operator")
         window.set_default_size(1440, 920)
         window.set_position(Gtk.WindowPosition.CENTER)
-        window.connect("destroy", Gtk.main_quit)
+        window.connect("destroy", lambda *_: Gtk.main_quit())
 
         view = WebKit2.WebView()
         settings = view.get_settings()
         settings.set_property("enable-developer-extras", False)
-        view.load_uri(url)
+        view.load_uri(url + "/operator")
         window.add(view)
 
         def open_popup(parent, navigation_action):
