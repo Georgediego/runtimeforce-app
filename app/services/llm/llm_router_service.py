@@ -179,7 +179,17 @@ class LLMRouterService:
                 continue
             if self.rotation_service and not self.rotation_service.is_provider_available(m.provider):
                 continue
-            has_key = (m.provider in provider_keys or m.provider == "local" or m.tier == "local")
+            configured_providers = {
+                str(provider).strip().lower()
+                for provider, value in (provider_keys or {}).items()
+                if value and str(value).strip()
+            }
+            provider_id = str(m.provider or "").strip().lower()
+            has_key = (
+                provider_id in configured_providers
+                or provider_id == "local"
+                or classify_model_tier(m) == "local"
+            )
             if not has_key:
                 continue
 
