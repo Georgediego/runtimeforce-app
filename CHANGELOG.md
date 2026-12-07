@@ -1,3 +1,12 @@
+## [2.0.1] - 2026-12-07
+
+### Added
+- Automatically request Desktop Control approval when an Operator task reaches a local desktop action; the pending action waits for the user's decision.
+- Show an in-app permission dialog and trigger the operating-system portal prompt when required.
+
+### Changed
+- Decouple local Desktop Control availability from the legacy ATM plan feature; explicit local user approval and OS permissions remain mandatory.
+
 ## [2.0.0] - 2026-12-07
 
 ### Added
