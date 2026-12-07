@@ -1616,7 +1616,28 @@ class AgentLoopCoordinator:
                 active_specialist_index += 1
 
             if not iteration_success:
-                if provider_failures and attempted_providers and attempted_providers.issubset(provider_failures):
+                unavailable_providers = sorted(
+                    provider for provider in attempted_providers
+                    if self._rotation_service and not self._rotation_service.is_provider_available(provider)
+                )
+                if unavailable_providers:
+                    rotation_status = {}
+                    try:
+                        rotation_status = self._rotation_service.get_status() or {}
+                    except Exception:
+                        pass
+                    cooldowns = rotation_status.get("provider_cooldowns") or {}
+                    provider_summary = "; ".join(
+                        f"{provider} ({int(cooldowns.get(provider, 0))}s remaining)"
+                        for provider in unavailable_providers
+                    )
+                    err_msg = (
+                        f"Provider cooldown prevented generation: {provider_summary}. "
+                        "The router will not bypass rate limits or billing restrictions. "
+                        "Enable another provider with an available model in Settings -> Providers, "
+                        "or retry after the cooldown."
+                    )
+                elif provider_failures and attempted_providers and attempted_providers.issubset(provider_failures):
                     provider_summary = "; ".join(
                         f"{provider}: {message}" for provider, message in sorted(provider_failures.items())
                     )
