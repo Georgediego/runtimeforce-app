@@ -363,8 +363,8 @@ class AgentLoopCoordinator:
     def _is_desktop_interaction_request(prompt: str) -> bool:
         """Only explicit GUI interaction intent may trigger Desktop Control consent."""
         return bool(re.search(
-            r"\\b(desktop|screen|screenshot|screen capture|screen recording|mouse|keyboard|click|gui|graphical interface|"
-            r"open app|launch app|window management|record screen|screencast|screen demo)\\b|"
+            r"\b(desktop|screen|screenshot|screen capture|screen recording|mouse|keyboard|click|gui|graphical interface|"
+            r"open app|launch app|window management|record screen|screencast|screen demo)\b|"
             r"(экран|скриншот|снимок экрана|мышь|клавиатур|нажми|кликни|графическ(ий|ого) интерфейс|"
             r"рабочий стол|запись экрана|запиши экран|скринкаст|запиши видео|управляй окном|"
             r"открой приложение|запусти приложение)",
@@ -396,17 +396,17 @@ class AgentLoopCoordinator:
             # Desktop execution must not inherit the much larger coding/workspace
             # catalog just because the task also contains words like "create".
             names = {"desktop_control_status"}
-            if re.search(r"\\b(screenshot|screen capture)\\b|скриншот|снимок экрана", prompt, re.I):
+            if re.search(r"\b(screenshot|screen capture)\b|скриншот|снимок экрана", prompt, re.I):
                 names.add("desktop_screenshot")
-            if re.search(r"\\b(windows|window list|list windows)\\b|список окон|покажи окна", prompt, re.I):
+            if re.search(r"\b(windows|window list|list windows)\b|список окон|покажи окна", prompt, re.I):
                 names.add("desktop_windows")
-            if re.search(r"\\b(open app|launch app)\\b|открой приложение|запусти приложение", prompt, re.I):
+            if re.search(r"\b(open app|launch app)\b|открой приложение|запусти приложение", prompt, re.I):
                 names.add("desktop_launch")
-            if re.search(r"\\b(click|mouse|move|scroll)\\b|нажми|кликни|мышь", prompt, re.I):
+            if re.search(r"\b(click|mouse|move|scroll)\b|нажми|кликни|мышь", prompt, re.I):
                 names.update({"desktop_screenshot", "desktop_click", "desktop_move", "desktop_scroll"})
-            if re.search(r"\\b(type|keypress|keyboard)\\b|введи текст|напечатай|клавиатур", prompt, re.I):
+            if re.search(r"\b(type|keypress|keyboard)\b|введи текст|напечатай|клавиатур", prompt, re.I):
                 names.update({"desktop_type", "desktop_keypress"})
-            if re.search(r"\\b(record|recording|screencast|screen recording|record screen)\\b|запись экрана|запиши экран|скринкаст|запиши видео", prompt, re.I):
+            if re.search(r"\b(record|recording|screencast|screen recording|record screen)\b|запись экрана|запиши экран|скринкаст|запиши видео", prompt, re.I):
                 names.update({"desktop_record_start", "desktop_record_stop", "desktop_record_status"})
         else:
             names = {
