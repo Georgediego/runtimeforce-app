@@ -3,6 +3,10 @@
 ### Changed
 - Run the GitHub Actions test workflow only on manual dispatch; tests run locally with `PYTHONPATH=. python -m pytest tests -q`.
 
+### Tests
+- Add a coordinator-level failover regression test: a failed candidate's partial text and incomplete tool call never reach the UI, chat history, tool execution, or the next candidate's request.
+- Validate the Gemini tool round-trip through the real LiteLLM wire format (model -> function call with `thoughtSignature` -> tool result -> next turn) with only the HTTP transport replaced.
+
 ### Fixed
 - Give desktop screen-recording tasks launch, window discovery, and screenshot tools so the recorded application can be opened and verified.
 
