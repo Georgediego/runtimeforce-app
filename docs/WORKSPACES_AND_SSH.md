@@ -45,3 +45,7 @@ Project, SSH host and other limits are determined by the active plan's server-ve
 - If the file tree is empty, verify that the selected project has an active workspace.
 - If an SSH connection fails, test the host, port, username and selected key from that project's Workspace settings.
 - If a project has no workspace, add one explicitly rather than switching to another project's connection.
+
+## RuntimeForce 2.0 product boundary
+
+Workspace and SSH configuration remain available as retained capabilities. SSH/SFTP and remote shell access do not provide remote desktop control and are not yet automatically orchestrated by the Operator. See [OPERATOR.md](OPERATOR.md).
