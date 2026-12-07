@@ -360,6 +360,18 @@ class AgentLoopCoordinator:
         return max(512, min(4096, model_output, remaining))
 
     @staticmethod
+    def _is_desktop_interaction_request(prompt: str) -> bool:
+        """Only explicit GUI interaction intent may trigger Desktop Control consent."""
+        return bool(re.search(
+            r"\\b(desktop|screen|screenshot|screen capture|screen recording|mouse|keyboard|click|gui|graphical interface|"
+            r"open app|launch app|window management|record screen|screencast|screen demo)\\b|"
+            r"(экран|скриншот|снимок экрана|мышь|клавиатур|нажми|кликни|графическ(ий|ого) интерфейс|"
+            r"рабочий стол|запись экрана|запиши экран|скринкаст|запиши видео|управляй окном|"
+            r"открой приложение|запусти приложение)",
+            str(prompt or ""), re.IGNORECASE,
+        ))
+
+    @staticmethod
     def _select_tools_for_request(
         manifest: List[Dict[str, Any]], prompt: str, strategy: str,
         workspace_task: bool, desktop_task: bool,
@@ -383,17 +395,19 @@ class AgentLoopCoordinator:
         elif desktop_task:
             # Desktop execution must not inherit the much larger coding/workspace
             # catalog just because the task also contains words like "create".
-            names = {"desktop_control_status", "desktop_screenshot", "desktop_windows"}
-            if re.search(r"\b(open|launch|window|browser|application|запусти|открой|окно|браузер|приложен)\b", prompt, re.I):
+            names = {"desktop_control_status"}
+            if re.search(r"\\b(screenshot|screen capture)\\b|скриншот|снимок экрана", prompt, re.I):
+                names.add("desktop_screenshot")
+            if re.search(r"\\b(windows|window list|list windows)\\b|список окон|покажи окна", prompt, re.I):
+                names.add("desktop_windows")
+            if re.search(r"\\b(open app|launch app)\\b|открой приложение|запусти приложение", prompt, re.I):
                 names.add("desktop_launch")
-            if re.search(r"\b(click|mouse|move|scroll|нажми|клик|мыш)\b", prompt, re.I):
-                names.update({"desktop_click", "desktop_move", "desktop_scroll"})
-            if re.search(r"\b(type|keypress|keyboard|text|введи|напечатай|клавиат)\b", prompt, re.I):
+            if re.search(r"\\b(click|mouse|move|scroll)\\b|нажми|кликни|мышь", prompt, re.I):
+                names.update({"desktop_screenshot", "desktop_click", "desktop_move", "desktop_scroll"})
+            if re.search(r"\\b(type|keypress|keyboard)\\b|введи текст|напечатай|клавиатур", prompt, re.I):
                 names.update({"desktop_type", "desktop_keypress"})
-            if re.search(r"\b(record|recording|screencast|screen recording|video|запис|скринкаст|видео|ролик|демонстрац)\b", prompt, re.I):
+            if re.search(r"\\b(record|recording|screencast|screen recording|record screen)\\b|запись экрана|запиши экран|скринкаст|запиши видео", prompt, re.I):
                 names.update({"desktop_record_start", "desktop_record_stop", "desktop_record_status"})
-            if re.search(r"\b(command|terminal|shell|команд|терминал|проверить файл)\b", prompt, re.I):
-                names.add("execute_command")
         else:
             names = {
                 "execute_command", "read_workspace_file", "write_workspace_file",
@@ -677,6 +691,7 @@ class AgentLoopCoordinator:
         resume_followup_requested = self._is_resume_followup_request(user_prompt)
         read_only_followup_requested = is_short_followup and not resume_followup_requested
         task_intent_prompt = user_prompt
+        desktop_intent_prompt = user_prompt
         if is_short_followup and not self._has_current_session_context(recent_history):
             clarification = (
                 "В этом чате ещё нет предыдущей задачи, которую можно повторить. "
@@ -721,6 +736,8 @@ class AgentLoopCoordinator:
                 "",
             )
             if previous_user:
+                # Classify desktop access from the original user request, not assistant prose.
+                desktop_intent_prompt = f"{previous_user}\\n{user_prompt}"
                 followup_mode = (
                     "READ-ONLY REPORT: summarize the previous task and verified evidence only. "
                     "Do not rerun tools or restart the task."
@@ -770,14 +787,13 @@ class AgentLoopCoordinator:
             task_intent_prompt,
             re.IGNORECASE,
         ))
-        # Desktop requests must be detected independently from the selected chat strategy.
-        # The UI can submit AUTO even when the user expects ATM-like desktop execution.
-        desktop_task_requested = bool(re.search(
-            r"\b(desktop|screen|screenshot|mouse|keyboard|click|gui|graphical interface|open app|window|application|video|record|recording|screencast|screen capture|screen recording|demo|demonstration|tutorial|walkthrough|clip)\b|"
-            r"(экран|скриншот|мыш|клавиат|нажми|клик|графическ(ий|ого) интерфейс|окно приложен|приложен|рабочий стол|компьютер|видео|ролик|запис(ь|ать|и)|скринкаст|демонстрац|демо|инструкц|обучающ(ее|ий) видео|записать экран|запись экрана)",
-            task_intent_prompt,
-            re.IGNORECASE,
-        )) and not browser_vision_task_requested and not read_only_followup_requested
+        # Filesystem/workspace operations must never request local desktop consent.
+        # Desktop Control is reserved for explicit GUI/screen interaction requests.
+        desktop_task_requested = (
+            not browser_vision_task_requested
+            and not read_only_followup_requested
+            and self._is_desktop_interaction_request(desktop_intent_prompt)
+        )
 
         loop_detector = AgentLoopDetector(max_empty_responses=2, max_repeated_tools=3, max_iterations=25)
         allowed_tools = [] if read_only_followup_requested else self._select_tools_for_request(
