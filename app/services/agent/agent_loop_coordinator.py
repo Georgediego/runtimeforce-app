@@ -796,7 +796,7 @@ class AgentLoopCoordinator:
             for model_id in strict_enabled:
                 metadata = self._llm_router.registry.get_model(model_id) if self._llm_router else None
                 provider = str(getattr(metadata, "provider", "") or model_id.split("/", 1)[0]).strip().lower()
-                tier = str(getattr(metadata, "tier", "") or "").strip().lower()
+                tier = classify_model_tier(metadata)
                 if provider in {"ollama", "lm_studio", "local"} or tier == "local":
                     required_feature = "local_models"
                 elif tier == "free" or model_id.lower().endswith(":free"):
