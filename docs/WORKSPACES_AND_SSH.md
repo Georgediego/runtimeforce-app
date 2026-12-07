@@ -1,51 +1,26 @@
-# Workspaces & SSH — Project Isolation
+# Workspaces & SSH
 
-## One project, one workspace context
+Workspaces and SSH provide local and remote development access. They are part of RuntimeForce's broader computer-operation capabilities and should be composable by the Universal Personal AI Operator when the relevant adapter and authorization are available.
 
-Workspace configuration belongs to a RuntimeForce project. A project can have its own local folder or its own SSH workspace. Workspace records are scoped by both the local user and the project ID.
-
-When a project is selected, workspace resolution uses that project's workspace record. It must not silently reuse the last active workspace belonging to another project.
-
-## Create a project
-
-New projects are created without an attached workspace, SSH host, inherited local path or preconfigured project context. This is intentional: configure the target only after the project exists.
+## Project-scoped workspace configuration
+Workspace configuration belongs to a RuntimeForce project. A project can have its own local folder or SSH workspace. Workspace records are scoped by local user and project ID. The app must not silently reuse another project's workspace or credentials.
 
 ## Configure a local workspace
-
-1. Open Projects.
-2. Open settings for the project you want to configure.
-3. Open the Workspace tab.
-4. Add a local workspace and select its directory.
-5. Test the configuration and activate it for that project.
+1. Open Projects, open the target project's settings, and select Workspace.
+2. Add a local workspace and select its directory.
+3. Test and activate it for that project.
 
 ## Configure an SSH workspace
+1. Open the target project's Workspace settings and choose Add SSH Workspace.
+2. Enter host, port, username, and authentication method.
+3. Select the SSH key or credential for that host.
+4. Test and activate the connection for that project.
 
-1. Open settings for the target project.
-2. Open the Workspace tab and choose Add SSH Workspace.
-3. Enter the host, port, username and authentication method.
-4. Select the SSH key or credential required for that host.
-5. Test the connection and activate it for that project.
+## Operator composition
+A user task may combine local and remote work—for example, inspect a local project, connect to an authorized host, update files, run commands, and verify service state. The Operator should compose these steps when the required tools exist. SSH/SFTP does not automatically provide remote desktop control; describe capabilities accurately.
 
-Do not assume that an SSH connection configured for one project is available to another project.
+## Project isolation
+New projects start without inherited workspaces, SSH hosts, local paths, or project context. Existing migrations preserve prior paths and SSH references. Switching projects changes the context used by editor, file tree, terminal, agent tools, and Git operations. Never silently borrow another project's connection.
 
-## Existing projects after upgrade
-
-The migration creates an independent database workspace record for each legacy project binding. It preserves the existing path, SSH host and key reference so an upgrade does not move or delete project data. It does not copy local directories or remote server folders. If two older projects previously pointed to the same physical path, they will still point to that path until you choose a separate directory or checkout for one of them.
-
-## Switching projects
-
-Switching the active project changes the project context used by the editor, file tree, terminal, agent tools and Git operations. A project without a workspace remains disconnected. It must not fall back to a different project's local folder or SSH host.
-
-## Limits
-
-Project, SSH host and other limits are determined by the active plan's server-verified entitlements. A plan may limit the number of projects or unique SSH hosts.
-
-## Troubleshooting
-
-- If the file tree is empty, verify that the selected project has an active workspace.
-- If an SSH connection fails, test the host, port, username and selected key from that project's Workspace settings.
-- If a project has no workspace, add one explicitly rather than switching to another project's connection.
-
-## RuntimeForce 2.0 product boundary
-
-Workspace and SSH configuration remain available as retained capabilities. SSH/SFTP and remote shell access do not provide remote desktop control and are not yet automatically orchestrated by the Operator. See [OPERATOR.md](OPERATOR.md).
+## Entitlements and troubleshooting
+Project and SSH-host limits are determined by server-verified plan entitlements. If a connection fails, verify host, port, username, key, remote permissions, and selected project workspace.
