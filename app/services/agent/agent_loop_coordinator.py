@@ -895,9 +895,17 @@ class AgentLoopCoordinator:
                 yield {"status": "done"}
                 return
             if not desktop_preflight.get("armed"):
-                logger.info(
-                    "[AgentCoordinator] Desktop Control is disarmed; the first desktop tool call will request user approval."
-                )
+                logger.info("[AgentCoordinator] Requesting Desktop Control approval before task execution.")
+                try:
+                    await desktop_control_service.request_permission(user_id, "desktop_task")
+                except PermissionError as exc:
+                    yield {
+                        "status": "error",
+                        "error_code": "DESKTOP_CONTROL_PERMISSION_DENIED",
+                        "error": f"Desktop Control permission was not granted: {exc}",
+                    }
+                    yield {"status": "done"}
+                    return
 
         logger.info(
             f"[AgentCoordinator] Loop start session='{session_id}', "
