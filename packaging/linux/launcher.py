@@ -105,7 +105,6 @@ def main() -> int:
             popup_view = WebKit2.WebView()
             popup_view.load_uri(navigation_action.get_request().get_uri())
             popup_window.add(popup_view)
-            popup_window.connect("destroy", lambda *_: popup_window.destroy())
             popup_window.show_all()
             return popup_view
 
