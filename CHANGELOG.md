@@ -1,7 +1,7 @@
 ## [2.0.1] - 2026-12-07
 
 ### Added
-- Automatically request Desktop Control approval when an Operator task reaches a local desktop action; the pending action waits for the user's decision.
+- Automatically request Desktop Control approval as soon as a task is classified as requiring local desktop access; task execution waits for the user's decision.
 - Show an in-app permission dialog and trigger the operating-system portal prompt when required.
 
 ### Changed
