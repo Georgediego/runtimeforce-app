@@ -116,7 +116,7 @@ def main() -> int:
         print(f"Native WebKit shell unavailable: {exc}", file=sys.stderr)
         print("Opening RuntimeForce in the default browser instead.", file=sys.stderr)
         try:
-            subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.Popen(["xdg-open", url + "/operator"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:
             return 1
     return 0
