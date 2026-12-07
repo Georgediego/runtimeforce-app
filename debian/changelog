@@ -1,3 +1,13 @@
+runtimeforce (2.0.1) unstable; urgency=medium
+
+  * Add just-in-time Desktop Control approval with a visible allow/deny dialog.
+  * Pause desktop tool execution until the user approves or declines access.
+  * Decouple local Desktop Control from the legacy ATM plan entitlement.
+  * Launch the Ubuntu app in a native GTK/WebKitGTK desktop window.
+  * Release RuntimeForce Operator 2.0.1.
+
+ -- Georgediego <203426657+Georgediego@users.noreply.github.com>  Mon, 07 Dec 2026 14:00:00 +0400
+
 runtimeforce (1.1.28) unstable; urgency=medium
 
   * Add model-aware prompt budget preflight and conversation history compaction.
