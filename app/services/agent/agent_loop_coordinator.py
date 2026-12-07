@@ -15,7 +15,7 @@ from app.core.interfaces.workspace_driver_interface import IWorkspaceDriver
 from app.services.agent.agent_loop_detector import AgentLoopDetector
 from app.services.agent.agent_regex_fallback import AgentRegexFallbackParser
 from app.services.llm.llm_router_service import LLMRouterService
-from app.services.llm.llm_registry_service import classify_model_tier
+from app.services.llm.llm_registry_service import classify_model_tier, tier_exclusion_reason
 from app.tools.tool_registry_manifest import AGENT_TOOLS_MANIFEST
 from app.tools.tool_dispatcher_service import ToolDispatcherService
 from app.core.security.entitlements import tool_feature_key, provider_feature_key
@@ -503,7 +503,89 @@ class AgentLoopCoordinator:
             if str((tool.get("function") or {}).get("name") or "") in names
         ]
 
+    @staticmethod
+    def _explain_model_availability(model_notes: Dict[str, str]) -> str:
+        """Per-provider explanation of why selected models could not answer."""
+        by_provider: Dict[str, List[tuple]] = {}
+        for model_id, reason in model_notes.items():
+            provider, _, name = model_id.partition("/")
+            by_provider.setdefault(provider or "unknown", []).append((name or model_id, reason))
+        lines = []
+        for provider in sorted(by_provider):
+            entries = by_provider[provider]
+            reasons = {reason for _, reason in entries}
+            if len(reasons) == 1 and len(entries) > 1:
+                lines.append(f"• {provider} ({len(entries)} models): {entries[0][1]}")
+            else:
+                lines.extend(f"• {provider}/{name}: {reason}" for name, reason in sorted(entries))
+        return "\n".join(lines)
+
+    def _failure_reason(self, model_id: str, error_details: Any) -> str:
+        """Human reason for a failed attempt, preferring the rotation service's classification."""
+        reason_fn = getattr(self._rotation_service, "unavailability_reason", None) if self._rotation_service else None
+        reason = reason_fn(model_id) if callable(reason_fn) else None
+        if reason:
+            return reason
+        try:
+            from app.services.llm.llm_rotation_service import LLMRotationService
+            return f"failed: {LLMRotationService.short_error(str(error_details or ''))}"
+        except Exception:
+            return f"failed: {str(error_details or '')[:160]}"
+
+    def _unavailable_models_message(self, model_notes: Dict[str, str]) -> str:
+        detail = self._explain_model_availability(model_notes)
+        return (
+            "No selected model could answer this request.\n"
+            + (detail + "\n" if detail else "")
+            + "To continue: wait for the retry time shown, or select more models or add another provider's key "
+            "in Settings → Providers (AUTO only uses models selected there)."
+        )
+
+    # Google's documented placeholder for function calls that have no real
+    # signature (for example calls produced earlier by another provider).
+    GEMINI_DUMMY_THOUGHT_SIGNATURE = "c2tpcF90aG91Z2h0X3NpZ25hdHVyZV92YWxpZGF0b3I="  # base64("skip_thought_signature_validator")
+
+    @classmethod
+    def _with_gemini_thought_signatures(
+        cls, messages: List[Dict[str, Any]], provider: str,
+    ) -> List[Dict[str, Any]]:
+        """Gemini rejects tool-call history without thought signatures; add the placeholder where missing."""
+        if str(provider or "").lower() not in ("gemini", "vertex_ai", "vertex_ai_beta"):
+            return messages
+        patched = []
+        for message in messages:
+            calls = message.get("tool_calls") if message.get("role") == "assistant" else None
+            if not calls:
+                patched.append(message)
+                continue
+            new_calls = []
+            for call in calls:
+                if not isinstance(call, dict):
+                    new_calls.append(call)
+                    continue
+                function = call.get("function") if isinstance(call.get("function"), dict) else {}
+                has_signature = bool(
+                    (call.get("provider_specific_fields") or {}).get("thought_signature")
+                    or (function.get("provider_specific_fields") or {}).get("thought_signature")
+                    or "__thought__" in str(call.get("id") or "")
+                )
+                if has_signature:
+                    new_calls.append(call)
+                    continue
+                fields = dict(call.get("provider_specific_fields") or {})
+                fields["thought_signature"] = cls.GEMINI_DUMMY_THOUGHT_SIGNATURE
+                new_calls.append({**call, "provider_specific_fields": fields})
+            patched.append({**message, "tool_calls": new_calls})
+        return patched
+
     def _prepare_messages_for_model(
+        self, messages: List[Dict[str, Any]], model_id: str, provider: str,
+        tools: Optional[List[Dict[str, Any]]],
+    ) -> tuple[List[Dict[str, Any]], int, int, int]:
+        prepared, estimate, limit, removed = self._prune_messages_for_model(messages, model_id, provider, tools)
+        return self._with_gemini_thought_signatures(prepared, provider), estimate, limit, removed
+
+    def _prune_messages_for_model(
         self, messages: List[Dict[str, Any]], model_id: str, provider: str,
         tools: Optional[List[Dict[str, Any]]],
     ) -> tuple[List[Dict[str, Any]], int, int, int]:
@@ -1147,6 +1229,8 @@ class AgentLoopCoordinator:
             architect_guidance = arch_res.get("recommendation", "")
 
         candidate_models: List[Dict[str, Any]] = []
+        # model_id -> why it could not be used for this request (shown on failure).
+        model_notes: Dict[str, str] = {}
         route_error = None
         is_manual_override = strategy_upper == "MANUAL"
 
@@ -1178,6 +1262,7 @@ class AgentLoopCoordinator:
             except Exception as e:
                 route_error = str(e)
                 logger.warning(f"[AgentCoordinator] LLM route failed: {e}")
+            model_notes.update(getattr(self._llm_router, "last_route_exclusions", None) or {})
 
         # Enforce execution entitlements using the exact registry metadata.
         # Provider-level flags incorrectly classify Free models from mixed-tier
@@ -1197,12 +1282,15 @@ class AgentLoopCoordinator:
             )
             if metadata is None:
                 logger.warning("[AgentCoordinator] Rejecting unregistered model: %s", model_id)
+                model_notes[model_id] = "is not in the model catalog"
                 continue
             if desktop_task_requested and "vision" not in (metadata.capabilities or []):
                 logger.info("[AgentCoordinator] Excluding non-vision model for desktop task: %s", model_id)
+                model_notes[model_id] = "does not support images, which this task needs"
                 continue
             if requires_tool_calling and not getattr(metadata, "supports_function_calling", True):
                 logger.info("[AgentCoordinator] Excluding model without tool calling: %s", model_id)
+                model_notes[model_id] = "does not support tool calling, which this task needs"
                 if self._conversation_repo:
                     self._conversation_repo.append_trace(
                         session_id, "SKIP", f"{model_id}: model does not support tool calling"
@@ -1216,6 +1304,7 @@ class AgentLoopCoordinator:
                     "[AgentCoordinator] Model excluded by active tier filter: model=%s tier=%s allowed=%s",
                     model_id, model_tier, sorted(allowed_tier_set),
                 )
+                model_notes[model_id] = tier_exclusion_reason(model_tier)
                 continue
 
             if model_tier == "local":
@@ -1231,6 +1320,7 @@ class AgentLoopCoordinator:
                     model_id, required_feature
                 )
                 blocked_feature_key = blocked_feature_key or required_feature
+                model_notes[model_id] = f"is not included in your current plan (needs '{required_feature}')"
                 continue
             eligible_models.append(model)
 
@@ -1267,12 +1357,20 @@ class AgentLoopCoordinator:
                 active_candidates.append(m)
                 continue
             if mid in self._cooldown_models and now < self._cooldown_models[mid]:
+                model_notes.setdefault(mid, f"paused after an error; retry in {int(self._cooldown_models[mid] - now)}s")
                 continue
             elif mid in self._cooldown_models:
                 del self._cooldown_models[mid]
             if self._rotation_service and not self._rotation_service.is_model_available(mid):
+                reason_fn = getattr(self._rotation_service, "unavailability_reason", None)
+                model_notes[mid] = (reason_fn(mid) if callable(reason_fn) else None) or "temporarily paused after an error"
                 continue
             active_candidates.append(m)
+        if model_notes:
+            logger.info(
+                "[AgentCoordinator] MODELS NOT USED session=%s %s", session_id,
+                "; ".join(f"{mid}: {why}" for mid, why in sorted(model_notes.items())),
+            )
 
         if not active_candidates and candidate_models:
             cooldown_status = {}
@@ -1299,6 +1397,7 @@ class AgentLoopCoordinator:
                 cooldown_parts.append(f"{model_id} ({int(seconds)}s)")
             cooldown_detail = ", ".join(cooldown_parts[:5])
             err_msg = (
+                self._unavailable_models_message(model_notes) if model_notes else
                 "All eligible models are temporarily unavailable due to provider/model cooldowns."
                 + (f" Retry after: {cooldown_detail}." if cooldown_detail else " Please retry shortly.")
             )
@@ -1330,6 +1429,8 @@ class AgentLoopCoordinator:
                 err_msg = "Desktop Control requires a selected vision-capable model. Enable a vision model such as Gemini 2.5 Flash in Settings → Providers."
             else:
                 err_msg = "No eligible models are available for the selected strategy. Check Settings → Providers and your provider API keys."
+            if model_notes and strategy_upper != "LOCAL":
+                err_msg = self._unavailable_models_message(model_notes)
             if self._conversation_repo:
                 self._conversation_repo.append_trace(session_id, "ERROR", err_msg)
             yield {"status": "error", "error_code": "NO_MODELS_AVAILABLE", "error": err_msg, "retry_after": 0}
@@ -1464,6 +1565,10 @@ class AgentLoopCoordinator:
                     ]
 
                 if not is_manual_override and provider in cooldown_providers:
+                    model_notes.setdefault(
+                        model_id,
+                        provider_failures.get(provider) or f"skipped: {provider} failed earlier in this request",
+                    )
                     active_specialist_index += 1
                     continue
 
@@ -1721,8 +1826,9 @@ class AgentLoopCoordinator:
                     # A quota/TPM limit is a provider-level transient failure, not
                     # a reason to expose an error or try more models on that provider.
                     cooldown_providers.add(provider)
-                    provider_failures[provider] = "Rate limit reached; switching to another enabled provider."
                     cooldown_seconds = max(60, int(error_retry_after or 0))
+                    provider_failures[provider] = f"rate limit reached; retry in ~{cooldown_seconds}s"
+                    model_notes[model_id] = provider_failures[provider]
                     self._cooldown_models[model_id] = time.time() + cooldown_seconds
                     if self._rotation_service:
                         try:
@@ -1747,6 +1853,7 @@ class AgentLoopCoordinator:
                 if error_code in ("PROVIDER_COOLDOWN", "PROVIDER_AUTH_FAILURE"):
                     cooldown_providers.add(provider)
                     provider_failures[provider] = error_details
+                    model_notes[model_id] = self._failure_reason(model_id, error_details)
                     logger.warning(
                         "[AgentCoordinator] Skipping remaining models for unavailable provider=%s retry_after=%ss",
                         provider,
@@ -1756,6 +1863,7 @@ class AgentLoopCoordinator:
                     continue
 
                 if is_stream_dropped:
+                    model_notes[model_id] = "the response stream was interrupted"
                     logger.warning(f"[AgentCoordinator] Model {model_id} failed: {error_details}. Failing over.")
                     self._cooldown_models[model_id] = time.time() + 300
                     if self._rotation_service:
@@ -1766,12 +1874,19 @@ class AgentLoopCoordinator:
 
                 empty_err = loop_detector.check_empty_response(iteration_text, tool_calls)
                 if empty_err:
+                    # An error with no output is a failure, not an empty answer: keep the
+                    # provider's error so billing/auth/rejections are classified correctly.
+                    failure_text = error_details if (has_chunk_error and error_details) else "empty_response"
                     err_msg = f"Model '{model_id}' returned empty response. Switching candidate..."
                     if self._conversation_repo:
                         self._conversation_repo.append_trace(session_id, "SKIP", err_msg)
                     self._cooldown_models[model_id] = time.time() + 300
                     if self._rotation_service:
-                        self._rotation_service.mark_model_failed(model_id, provider, "empty_response")
+                        self._rotation_service.mark_model_failed(model_id, provider, failure_text)
+                    model_notes[model_id] = (
+                        self._failure_reason(model_id, failure_text) if failure_text != "empty_response"
+                        else "returned an empty response"
+                    )
                     active_specialist_index += 1
                     continue
 
@@ -1782,40 +1897,12 @@ class AgentLoopCoordinator:
                 self._cooldown_models[model_id] = time.time() + 300
                 if self._rotation_service:
                     self._rotation_service.mark_model_failed(model_id, provider, error_details or "failed")
+                model_notes[model_id] = self._failure_reason(model_id, error_details or "no response")
                 active_specialist_index += 1
 
             if not iteration_success:
-                unavailable_providers = sorted(
-                    provider for provider in attempted_providers
-                    if self._rotation_service and not self._rotation_service.is_provider_available(provider)
-                )
-                if unavailable_providers:
-                    rotation_status = {}
-                    try:
-                        rotation_status = self._rotation_service.get_status() or {}
-                    except Exception:
-                        pass
-                    cooldowns = rotation_status.get("provider_cooldowns") or {}
-                    provider_summary = "; ".join(
-                        f"{provider} ({int(cooldowns.get(provider, 0))}s remaining)"
-                        for provider in unavailable_providers
-                    )
-                    err_msg = (
-                        f"Provider cooldown prevented generation: {provider_summary}. "
-                        "The router will not bypass rate limits or billing restrictions. "
-                        "Enable another provider with an available model in Settings -> Providers, "
-                        "or retry after the cooldown."
-                    )
-                elif provider_failures and attempted_providers and attempted_providers.issubset(provider_failures):
-                    provider_summary = "; ".join(
-                        f"{provider}: {message}" for provider, message in sorted(provider_failures.items())
-                    )
-                    err_msg = (
-                        "No selected provider is currently available. "
-                        f"{provider_summary} "
-                        "AUTO can fall back only to other enabled and selected models. "
-                        "Wait for the provider cooldown or enable another provider/model in Settings -> Providers."
-                    )
+                if model_notes:
+                    err_msg = self._unavailable_models_message(model_notes)
                 else:
                     err_msg = f"All candidate models failed: {error_details or 'No model returned a response.'}"
                 logger.error(

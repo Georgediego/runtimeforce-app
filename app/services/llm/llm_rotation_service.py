@@ -14,6 +14,10 @@ INITIAL_RATE_LIMIT_COOLDOWN = 60
 MAX_RATE_LIMIT_COOLDOWN = 300
 TIMEOUT_COOLDOWN = 300
 GENERIC_COOLDOWN = 180
+# A request rejected as invalid for one model is retried after this long, not
+# never again: the cause is often our request shape, which a fix or a new
+# conversation removes.
+MODEL_REJECTION_COOLDOWN = 1800
 
 PROVIDER_ERROR_THRESHOLD = 5
 PROVIDER_DEGRADATION_SECONDS = 180
@@ -55,6 +59,9 @@ class LLMRotationService(IRotationService):
         self._model_failure_streaks: Dict[str, int] = {}
         self._session_blacklisted_models: Set[str] = set()
         self._billing_blacklisted_models: Set[str] = set()
+        # Last human-readable reason per model and provider, for error messages.
+        self._model_reasons: Dict[str, str] = {}
+        self._provider_reasons: Dict[str, str] = {}
         self._event_bus = event_bus
 
         if self._event_bus:
@@ -114,6 +121,7 @@ class LLMRotationService(IRotationService):
             # another independently configured provider instead of burning calls.
             duration = GENERIC_COOLDOWN
             self._provider_cooldowns[p] = time.time() + duration
+            self._provider_reasons[p] = "the provider account has no usable credits (top up the account or select a free model)"
             logger.warning(
                 "[Rotation] Provider '%s' has no usable API credits. Cooling down provider for %ds.",
                 p,
@@ -123,15 +131,18 @@ class LLMRotationService(IRotationService):
             return {"cooldown": duration, "type": err_type}
 
         if err_type == "model_specific":
-            self._session_blacklisted_models.add(model_id)
-            logger.warning("[Rotation] Model %s blacklisted for this session (%s).", model_id, err_type)
+            duration = MODEL_REJECTION_COOLDOWN
+            self._model_cooldowns[model_id] = time.time() + duration
+            self._model_reasons[model_id] = f"the provider rejected the request: {self.short_error(error)}"
+            logger.warning("[Rotation] Model %s rejected the request; paused for %ds (%s).", model_id, duration, err_type)
             self._publish_event_safe("orchestrator.model_blacklisted", model_id=model_id, reason=err_type)
-            return {"cooldown": 86400, "type": err_type}
+            return {"cooldown": duration, "type": err_type}
 
         if err_type == "rate_limit":
             # Cooldown target model for 180s on quota limit (429) to trigger instant rotation
             duration = 180
             self._model_cooldowns[model_id] = time.time() + duration
+            self._model_reasons[model_id] = "rate limit reached"
             logger.warning(f"[Rotation] Rate limit / quota reached on {model_id}. Cooling down {duration}s to rotate.")
             self._publish_event_safe("orchestrator.rate_limited", model_id=model_id, provider=provider, cooldown=duration)
             return {"cooldown": duration, "type": "rate_limit"}
@@ -162,6 +173,9 @@ class LLMRotationService(IRotationService):
 
         duration = TIMEOUT_COOLDOWN if err_type == "timeout" else GENERIC_COOLDOWN
         self._model_cooldowns[model_id] = time.time() + duration
+        self._model_reasons[model_id] = (
+            "the request timed out" if err_type == "timeout" else f"the last request failed: {self.short_error(error)}"
+        )
         logger.info(f"[Rotation] Model cooldown: {model_id} for {duration}s ({err_type}, streak={streak})")
 
         return {"cooldown": duration, "type": err_type}
@@ -205,6 +219,36 @@ class LLMRotationService(IRotationService):
             loop.create_task(self._event_bus.publish(event_name, **kwargs))
         except RuntimeError:
             logger.debug(f"[Rotation] No running event loop to publish '{event_name}'")
+
+    @staticmethod
+    def short_error(error: str, limit: int = 160) -> str:
+        """Extract the provider's message from a LiteLLM error string."""
+        import re
+
+        text = str(error or "").strip()
+        match = re.search(r'"message"\s*:\s*"((?:[^"\\]|\\.)*)"', text)
+        if match:
+            text = match.group(1)
+        text = " ".join(text.replace("\\n", " ").split())
+        return text if len(text) <= limit else text[: limit - 1] + "…"
+
+    def unavailability_reason(self, model_id: str) -> Optional[str]:
+        """Explain why a model is unavailable right now, or None if it is available."""
+        now = time.time()
+        provider = model_id.split("/", 1)[0].lower() if "/" in model_id else "unknown"
+        if provider in self._provider_permanent_failures:
+            return "the API key was rejected (update it in Settings → Providers)"
+        if model_id in self._billing_blacklisted_models:
+            return "the provider account has no usable credits"
+        until = self._provider_cooldowns.get(provider, 0)
+        if until > now:
+            reason = self._provider_reasons.get(provider, "provider paused after errors")
+            return f"{reason}; retry in {int(until - now)}s"
+        until = self._model_cooldowns.get(model_id, 0)
+        if until > now:
+            reason = self._model_reasons.get(model_id, "paused after an error")
+            return f"{reason}; retry in {int(until - now)}s"
+        return None
 
     def mark_provider_permanent_failure(self, provider: str) -> None:
         p = (provider or "").lower()

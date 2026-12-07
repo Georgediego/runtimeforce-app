@@ -28,6 +28,13 @@ def classify_model_tier(model) -> str:
         return "pro"
     return "unknown"
 
+def tier_exclusion_reason(tier: str) -> str:
+    """Explain why a model's tier keeps it out of the current route."""
+    if tier == "unknown":
+        return "has unknown pricing, so it is not treated as Free or Pro (choose a ':free' model or one with known pricing)"
+    return f"is a {tier} model, excluded by the Free/Pro/Local filter"
+
+
 @dataclass
 class ModelMetadata:
     id: str
