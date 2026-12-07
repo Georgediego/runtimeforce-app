@@ -131,6 +131,15 @@ class DesktopControlService:
         if not armed:
             raise PermissionError(request.get("message") or "Desktop Control permission was declined.")
 
+    async def request_permission(self, user_id: str, action: str = "desktop_task") -> Dict[str, Any]:
+        user_id = str(user_id)
+        with self._lock:
+            already_armed = self._armed_user == user_id
+        if not already_armed:
+            await self._wait_for_permission(user_id, action)
+        self._require_armed(user_id)
+        return {"success": True, "armed": True, "message": "Desktop Control approved for this task."}
+
     def status(self, user_id: Optional[str] = None) -> Dict[str, Any]:
         status = self._platform_status()
         with self._lock:
