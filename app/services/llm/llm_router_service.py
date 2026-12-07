@@ -112,7 +112,9 @@ class LLMRouterService:
         scores: Dict[str, Dict[str, Any]],
         user_prompt: str = "",
         enabled_models: Optional[List[str]] = None,
-        required_capability: str = "chat_completion"
+        required_capability: str = "chat_completion",
+        preferred_capabilities: Optional[List[str]] = None,
+        task_type: Optional[str] = None,
     ) -> List[str]:
         strategy_clean = (strategy or "auto").strip().lower()
 
@@ -132,6 +134,28 @@ class LLMRouterService:
         candidates = []
         enabled_set = set(enabled_models) if enabled_models is not None else None
         prompt_tokens_est = len(user_prompt) // 4 if user_prompt else 0
+        preferred = {
+            str(capability).strip().lower()
+            for capability in (preferred_capabilities or [])
+            if str(capability).strip()
+        }
+        task_defaults = {
+            "workspace_management": {"code", "reasoning", "tool_use"},
+            "coding": {"code", "reasoning"},
+            "software_analysis": {"reasoning", "code"},
+            "architecture": {"reasoning", "code"},
+            "ui_design": {"code"},
+            "research": {"reasoning"},
+            "writing": {"text"},
+        }
+        preferred.update(task_defaults.get(str(task_type or "").lower(), set()))
+
+        def capability_fit(model: ModelMetadata) -> int:
+            model_capabilities = set(model.capabilities or [])
+            score = sum(3 for capability in preferred if capability in model_capabilities)
+            if "tool_use" in preferred and getattr(model, "supports_function_calling", False):
+                score += 5
+            return score
 
         for m in all_models:
             if not self.is_text_model(m):
@@ -183,6 +207,7 @@ class LLMRouterService:
 
         if strategy_clean in ("coding", "atm"):
             candidates.sort(key=lambda m: (
+                -capability_fit(m),
                 0 if "code" in (m.capabilities or []) else 1,
                 -self.model_quality_score(m),
                 -int(m.context_window or 0),
@@ -196,7 +221,7 @@ class LLMRouterService:
                 "deepseek-r1", "deepseek-reasoner", "gemini-2.5", "gemini-3",
                 "gpt-oss", "o1", "o3", "qwen3", "grok-3",
             ))
-            fit = 0
+            fit = capability_fit(m)
             if needs_reasoning:
                 fit += 3 if supports_reasoning else -1
             if needs_code:
