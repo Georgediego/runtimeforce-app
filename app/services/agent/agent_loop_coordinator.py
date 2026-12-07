@@ -1047,7 +1047,7 @@ class AgentLoopCoordinator:
             and not browser_vision_task_requested
             and self._architect_agent
             and architect_has_entitled_models
-        ): 
+        ):
             yield {
                 "status": "phase",
                 "label": "ATM Planning: Preparing execution checklist...",
