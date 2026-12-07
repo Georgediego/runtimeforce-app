@@ -11,8 +11,8 @@ from pydantic import BaseModel
 
 from app.core.security.jwt_auth_service import require_authenticated_user
 from app.core.security.entitlements import require_plan_feature
-from app.container import get_llm_registry, get_llm_discovery, get_provider_keys_repo
-from app.services.llm.llm_registry_service import LLMRegistryService
+from app.container import get_llm_registry, get_llm_discovery, get_llm_router, get_provider_keys_repo
+from app.services.llm.llm_registry_service import LLMRegistryService, classify_model_tier
 from app.services.llm.llm_discovery_service import LLMDiscoveryService, DiscoveryError
 from app.repository.provider_keys_db_repository import ProviderKeysDBRepository
 from app.core.security.aes_crypto_service import AESCryptoService
@@ -135,13 +135,19 @@ async def list_models(
 
     await discovery.discover_all(decrypted_keys)
     models = registry.get_available_models()
+    rotation = get_llm_router().rotation_service
 
     by_provider = {}
     for m in models:
+        reason_fn = getattr(rotation, "unavailability_reason", None)
         by_provider.setdefault(m.provider, []).append({
             "id": m.id,
             "name": m.name,
-            "tier": m.tier,
+            # Same classification the router uses, so UI filters and routing agree
+            # (Gemini and Groq are free providers even when discovery reports "unknown").
+            "tier": classify_model_tier(m),
+            "catalog_tier": m.tier,
+            "unavailable_reason": reason_fn(m.id) if callable(reason_fn) else None,
             "context_window": m.context_window,
             "max_output_tokens": m.max_output_tokens,
             "pricing": m.pricing,
@@ -149,9 +155,18 @@ async def list_models(
             "description": m.description,
         })
 
+    provider_status = {}
+    for provider in decrypted_keys:
+        reason = (getattr(discovery, "last_errors", {}) or {}).get(provider)
+        reason_fn = getattr(rotation, "unavailability_reason", None)
+        paused = reason_fn(f"{provider}/") if callable(reason_fn) else None
+        if reason or paused:
+            provider_status[provider] = reason or paused
+
     return {
         "models": by_provider,
-        "providers_with_keys": list(decrypted_keys.keys()),
+        "providers_with_keys": [p for p, value in decrypted_keys.items() if value and str(value).strip()],
+        "provider_status": provider_status,
         "hardware": _get_system_hardware()
     }
 

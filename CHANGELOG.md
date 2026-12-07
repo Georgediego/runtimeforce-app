@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Manual model list
+- Manual mode with the Free filter showed no models: discovery tags Gemini and Groq models as tier "unknown" and the UI hid every unknown model, while the router treats both providers as free. `/api/v1/models` now returns the router's classified tier (`catalog_tier` keeps the raw value), so Gemini, Groq and OpenRouter `:free` models appear under Free.
+- When the manual list is empty, it explains why per provider or model: nothing selected, no API key, key rejected, no credits (402), provider unreachable, model hidden by the Free/Pro/Local filter or the plan. `/api/v1/models` adds `provider_status` and per-model `unavailable_reason`; paused models are marked in the list.
+
 ### Provider failover
 - Gemini: add Google's placeholder `thought_signature` to tool calls in history that have none (for example calls made earlier by Groq). Gemini 2.5 rejected such requests with "Function call is missing a thought_signature", which then disabled Gemini.
 - A model whose request is rejected is paused for 30 minutes instead of being blacklisted until the app restarts.

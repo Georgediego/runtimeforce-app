@@ -75,6 +75,8 @@ FALLBACK_XAI_MODELS = ["grok-2-1212", "grok-2-vision-1212", "grok-beta"]
 class LLMDiscoveryService:
     def __init__(self, registry_service: LLMRegistryService):
         self.registry = registry_service
+        # provider -> why its model list could not be refreshed (shown in the UI).
+        self.last_errors: Dict[str, str] = {}
 
     async def discover_local_provider(self, base_url: str, provider_name: str = "local") -> Dict[str, Any]:
         clean_url = base_url.rstrip("/")
@@ -182,6 +184,12 @@ class LLMDiscoveryService:
 
                 if resp.status_code != 200:
                     logger.warning(f"[Discovery] Provider '{provider}' returned HTTP {resp.status_code}.")
+                    self.last_errors[provider] = (
+                        "the API key was rejected; update it in Settings → Providers" if resp.status_code in (401, 403)
+                        else "the provider account has no credits; top it up or use free models" if resp.status_code == 402
+                        else "the provider rate-limited the model list request; retry shortly" if resp.status_code == 429
+                        else f"the provider returned HTTP {resp.status_code} for its model list"
+                    )
                     if provider == "xai":
                         self._register_xai_fallbacks()
                     return
@@ -217,9 +225,11 @@ class LLMDiscoveryService:
                 self.registry.clear_provider_models(provider)
                 for model in discovered_models:
                     self.registry.register_model(model)
+                self.last_errors.pop(provider, None)
 
         except Exception as e:
             logger.warning(f"Discovery check for {provider} encountered non-critical error: {e}")
+            self.last_errors[provider] = "the provider could not be reached to list its models"
             if provider == "xai":
                 self._register_xai_fallbacks()
 
