@@ -393,10 +393,6 @@ register_all(app)
 async def index(request: Request):
     return templates.TemplateResponse(request, "index.html")
 
-@app.get("/operator", response_class=HTMLResponse)
-async def operator_home(request: Request):
-    return templates.TemplateResponse(request, "operator.html")
-
 @app.get("/health")
 async def health():
     return {"status": "ok", "service": "runtimeforce-app"}
