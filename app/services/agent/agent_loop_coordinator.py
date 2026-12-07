@@ -1294,23 +1294,9 @@ class AgentLoopCoordinator:
 
         final_text = ""
         tool_execution_counts: Dict[str, int] = {}
-        executed_command_signatures: set[str] = set()
+        executed_command_results: Dict[str, Dict[str, Any]] = {}
         completed_browser_tools: set[str] = set()
         total_tool_executions = 0
-        if resume_followup_requested and self._conversation_repo:
-            try:
-                for entry in self._conversation_repo.get_session_terminal(session_id)[-20:]:
-                    if str(entry.get("entry_type") or "") != "input":
-                        continue
-                    previous_command = str(entry.get("content") or "").strip()
-                    if previous_command.startswith("$ "):
-                        previous_command = previous_command[2:].strip()
-                    if previous_command:
-                        executed_command_signatures.add(
-                            hashlib.sha256(previous_command.encode("utf-8")).hexdigest()
-                        )
-            except Exception as exc:
-                logger.debug("Previous command checkpoint unavailable: %s", exc)
         active_specialist_index = 0
         cooldown_providers = set()
         provider_failures = {}
@@ -1744,7 +1730,7 @@ class AgentLoopCoordinator:
                             "This is your ONE recovery attempt. Review the previous tool results and errors. "
                             "Do not repeat any tool name with the same arguments from the repeated batch. "
                             "Choose a materially different, safe next action using the available tools, "
-                            "or stop and report the exact verified limitation in Russian. "
+                            "or stop and report the exact verified limitation in the user's language. "
                             "Do not claim that an action succeeded unless a tool result confirms it."
                         ),
                     })
@@ -1755,7 +1741,7 @@ class AgentLoopCoordinator:
                     "content": (
                         "A repeated tool-call loop continued after the one recovery attempt. "
                         "Do not call tools again. Explain the observed result or limitation and "
-                        "provide the best supported final response in Russian."
+                        "provide the best supported final response in the user's language."
                     ),
                 })
                 force_no_tools = True
@@ -1811,16 +1797,25 @@ class AgentLoopCoordinator:
                 if tool_name == "execute_command":
                     command_text = str(guard_args.get("command") or "").strip()
                     command_signature = hashlib.sha256(command_text.encode("utf-8")).hexdigest()
-                    if command_signature in executed_command_signatures:
-                        error_text = "Остановка: агент повторно запросил уже выполненную команду. Используй сохранённый результат и выбери другой шаг."
-                        self._persist_failed_task_message(
-                            session_id=session_id, user_id=user_id, project_id=project_id,
-                            error_text=error_text,
+                    cached_command_result = executed_command_results.get(command_signature)
+                    if cached_command_result is not None:
+                        logger.info(
+                            "[AgentCoordinator] Reusing cached command result instead of re-executing: session=%s",
+                            session_id,
                         )
-                        yield {"status": "error", "error_code": "REPEATED_COMMAND", "error": error_text}
-                        yield {"status": "done"}
-                        return
-                    executed_command_signatures.add(command_signature)
+                        cached_json = json.dumps(cached_command_result, ensure_ascii=False)
+                        yield {
+                            "status": "tool_end",
+                            "tool_id": tool_id,
+                            "tool_name": tool_name,
+                            "result": cached_json,
+                        }
+                        agent_messages.append({
+                            "role": "tool",
+                            "tool_call_id": tool_id,
+                            "content": cached_json,
+                        })
+                        continue
                     if tool_execution_counts[tool_name] > 5:
                         error_text = "Остановка: достигнут лимит 5 shell-команд за один запуск. Результаты сохранены; продолжение возможно с последнего подтверждённого шага."
                         self._persist_failed_task_message(
@@ -1958,6 +1953,9 @@ class AgentLoopCoordinator:
                 # as a native multimodal tool result so vision-capable models can inspect it.
                 image_data_url = result.get("image_data_url") if tool_name in ("desktop_screenshot", "browser_screenshot") else None
                 public_result = {key: value for key, value in result.items() if key != "image_data_url"}
+                if tool_name == "execute_command" and cmd_str:
+                    command_signature = hashlib.sha256(cmd_str.strip().encode("utf-8")).hexdigest()
+                    executed_command_results[command_signature] = public_result
                 self._persist_tool_result_memory(
                     session_id=session_id, user_id=user_id, project_id=project_id,
                     tool_id=str(tool_id), tool_name=tool_name,
