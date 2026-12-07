@@ -307,6 +307,21 @@ class AgentLoopCoordinator:
         return min(values), max(values)
 
     @staticmethod
+    def _is_provider_rate_limit_error(error_text: Any, error_code: Any = "") -> bool:
+        """Recognize provider quota/throughput limits so AUTO can fail over immediately."""
+        code = str(error_code or "").strip().lower()
+        text = str(error_text or "").lower()
+        if code in {"rate_limit", "rate_limit_exceeded", "ratelimit", "too_many_requests", "429"}:
+            return True
+        return any(marker in text for marker in (
+            "ratelimiterror", "rate limit", "rate_limit_exceeded",
+            "too many requests", "http 429", "status code 429",
+            "error code: 429", "input tokens per minute",
+            "tokens per minute (itpm)", "requests per minute",
+            "requests per day", "quota exceeded",
+        ))
+
+    @staticmethod
     def _is_context_limit_error(error_text: Any) -> bool:
         text = str(error_text or "").lower()
         markers = (
@@ -1624,6 +1639,33 @@ class AgentLoopCoordinator:
                         self._conversation_repo.append_trace(
                             session_id, "SKIP", f"{model_id}: provider rejected tool calling"
                         )
+                    active_specialist_index += 1
+                    continue
+
+                if self._is_provider_rate_limit_error(error_details, error_code):
+                    # A quota/TPM limit is a provider-level transient failure, not
+                    # a reason to expose an error or try more models on that provider.
+                    cooldown_providers.add(provider)
+                    provider_failures[provider] = "Rate limit reached; switching to another enabled provider."
+                    cooldown_seconds = max(60, int(error_retry_after or 0))
+                    self._cooldown_models[model_id] = time.time() + cooldown_seconds
+                    if self._rotation_service:
+                        try:
+                            self._rotation_service.mark_model_failed(
+                                model_id, provider, "provider_rate_limit"
+                            )
+                        except Exception:
+                            logger.debug(
+                                "[AgentCoordinator] Could not persist rate-limit cooldown for %s",
+                                provider, exc_info=True,
+                            )
+                    handoff_message = (
+                        f"{provider}: rate limit reached; skipping the rest of this provider "
+                        "and trying the next enabled provider."
+                    )
+                    logger.warning("[AgentCoordinator] PROVIDER RATE LIMIT session=%s %s", session_id, handoff_message)
+                    if self._conversation_repo:
+                        self._conversation_repo.append_trace(session_id, "HANDOFF", handoff_message)
                     active_specialist_index += 1
                     continue
 
