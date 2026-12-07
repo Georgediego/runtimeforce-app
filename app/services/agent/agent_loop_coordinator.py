@@ -1295,6 +1295,7 @@ class AgentLoopCoordinator:
         provider_failures = {}
         attempted_providers = set()
         force_no_tools = False
+        loop_recovery_attempted = False
         error_details = ""
         # Tool catalog was filtered before routing so incompatible models
         # never receive requests they cannot execute.
@@ -1709,9 +1710,32 @@ class AgentLoopCoordinator:
             tool_loop_err = loop_detector.check_tool_loop(tool_calls)
             if tool_loop_err:
                 agent_messages.append({"role": "assistant", "content": iteration_text})
+                if not loop_recovery_attempted:
+                    loop_recovery_attempted = True
+                    logger.warning(
+                        "[AgentCoordinator] Repeated tool batch detected; allowing one bounded recovery attempt. session=%s",
+                        session_id,
+                    )
+                    agent_messages.append({
+                        "role": "system",
+                        "content": (
+                            "The same tool-call batch has been repeated and was blocked before execution. "
+                            "This is your ONE recovery attempt. Review the previous tool results and errors. "
+                            "Do not repeat any tool name with the same arguments from the repeated batch. "
+                            "Choose a materially different, safe next action using the available tools, "
+                            "or stop and report the exact verified limitation in Russian. "
+                            "Do not claim that an action succeeded unless a tool result confirms it."
+                        ),
+                    })
+                    continue
+
                 agent_messages.append({
                     "role": "system",
-                    "content": "Repeated identical tool calls were detected. Do not call tools again. Explain the observed result or limitation and provide the best supported final response.",
+                    "content": (
+                        "A repeated tool-call loop continued after the one recovery attempt. "
+                        "Do not call tools again. Explain the observed result or limitation and "
+                        "provide the best supported final response in Russian."
+                    ),
                 })
                 force_no_tools = True
                 continue
