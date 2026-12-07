@@ -81,11 +81,45 @@ def main() -> int:
         print("Check it with: journalctl --user -u runtimeforce.service -n 80", file=sys.stderr)
         return 1
 
-    print(f"RuntimeForce IDE: {url}")
+    print(f"RuntimeForce Operator: {url}")
     try:
-        subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except OSError:
-        pass
+        import gi
+        gi.require_version("Gtk", "3.0")
+        gi.require_version("WebKit2", "4.1")
+        from gi.repository import Gtk, WebKit2
+
+        window = Gtk.Window(title="RuntimeForce Operator")
+        window.set_default_size(1440, 920)
+        window.set_position(Gtk.WindowPosition.CENTER)
+        window.connect("destroy", Gtk.main_quit)
+
+        view = WebKit2.WebView()
+        settings = view.get_settings()
+        settings.set_property("enable-developer-extras", False)
+        view.load_uri(url)
+        window.add(view)
+
+        def open_popup(parent, navigation_action):
+            popup_window = Gtk.Window(title="RuntimeForce")
+            popup_window.set_default_size(980, 760)
+            popup_view = WebKit2.WebView()
+            popup_view.load_uri(navigation_action.get_request().get_uri())
+            popup_window.add(popup_view)
+            popup_window.connect("destroy", lambda *_: popup_window.destroy())
+            popup_window.show_all()
+            return popup_view
+
+        view.connect("create", open_popup)
+        window.show_all()
+        Gtk.main()
+        return 0
+    except (ImportError, ValueError, RuntimeError) as exc:
+        print(f"Native WebKit shell unavailable: {exc}", file=sys.stderr)
+        print("Opening RuntimeForce in the default browser instead.", file=sys.stderr)
+        try:
+            subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            return 1
     return 0
 
 
