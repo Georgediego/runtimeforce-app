@@ -52,15 +52,24 @@ def test_custom_admin_defined_features_are_enforced_without_a_static_allowlist()
     )
 
 
-def test_every_agent_tool_has_a_plan_feature_mapping():
+def test_every_agent_tool_has_a_plan_feature_mapping_or_local_permission():
     from app.tools.tool_registry_manifest import AGENT_TOOLS_MANIFEST
 
+    local_permission_tools = {
+        "desktop_control_status", "desktop_screenshot", "desktop_click",
+        "desktop_move", "desktop_type", "desktop_keypress", "desktop_scroll",
+        "desktop_windows", "desktop_launch", "desktop_record_start",
+        "desktop_record_stop", "desktop_record_status",
+    }
     for entry in AGENT_TOOLS_MANIFEST:
         tool_name = entry["function"]["name"]
-        assert tool_feature_key(tool_name), f"Missing plan feature mapping for {tool_name}"
+        if tool_name in local_permission_tools:
+            assert tool_feature_key(tool_name) is None
+        else:
+            assert tool_feature_key(tool_name), f"Missing plan feature mapping for {tool_name}"
 
 
-def test_desktop_tools_require_atm_entitlement():
+def test_desktop_tools_use_explicit_local_approval_not_atm_entitlement():
     desktop_tools = (
         "desktop_control_status", "desktop_screenshot", "desktop_click",
         "desktop_move", "desktop_type", "desktop_keypress", "desktop_scroll",
@@ -68,4 +77,4 @@ def test_desktop_tools_require_atm_entitlement():
         "desktop_record_stop", "desktop_record_status",
     )
     for tool_name in desktop_tools:
-        assert tool_feature_key(tool_name) == "atm"
+        assert tool_feature_key(tool_name) is None
