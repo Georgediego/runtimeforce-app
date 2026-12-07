@@ -227,7 +227,7 @@ def test_router_rejects_orpheus_even_if_it_is_manually_selected():
 
 
 
-def test_model_tier_classification_never_infers_free_from_provider_name():
+def test_free_provider_tier_classification_and_openrouter_explicit_free_marker():
     groq_model = ModelMetadata(
         id="groq/llama-3.3-70b-versatile", provider="groq",
         name="llama-3.3-70b-versatile", tier="unknown",
@@ -245,8 +245,8 @@ def test_model_tier_classification_never_infers_free_from_provider_name():
         name="qwen3:8b", tier="local",
     )
 
-    assert classify_model_tier(groq_model) == "unknown"
-    assert classify_model_tier(gemini_model) == "unknown"
+    assert classify_model_tier(groq_model) == "free"
+    assert classify_model_tier(gemini_model) == "free"
     assert classify_model_tier(free_openrouter) == "free"
     assert classify_model_tier(local_model) == "local"
 
