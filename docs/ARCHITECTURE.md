@@ -25,7 +25,7 @@ The tool categories are illustrative, not a closed list.
 Cloud inference sends prompts/context from the local app directly to the configured provider. Local inference uses the configured local runtime. Account and entitlement requests go to RuntimeForce SaaS over HTTPS. The SaaS server does not receive local project files, local memory, SSH private keys, or BYOK provider keys during normal local execution.
 
 ## Digital Organizer
-The current Organizer scans direct child files inside a user-selected directory under the home directory, classifies by extension, detects exact duplicates by SHA-256, creates a preview and plan hash, requires approval, moves files into `Organized/`, verifies hashes, and records steps in SQLCipher. This is one workflow; its path and scanning rules are not global Operator restrictions.
+The current Organizer scans direct child files inside a user-selected directory under the home directory, classifies by extension, detects exact duplicates by SHA-256, creates a preview and plan hash, requires approval, moves files into `Organized/`, verifies hashes, and records steps in SQLCipher. This is one workflow; its path and scanning rules are not global Operator restrictions. Its former `/operator` UI and API were retired on 2026-12-07; the service is currently not user-reachable (see the capability table in `docs/OPERATOR.md`).
 
 ## Desktop permissions
 Desktop Control uses the existing in-process service. A task requiring desktop access requests explicit local-session permission. On Wayland, XDG Desktop Portal and PipeWire provide OS-mediated access. RuntimeForce must not bypass OS consent. Permission checks protect relevant actions; they must not prohibit a task category.

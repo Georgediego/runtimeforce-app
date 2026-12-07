@@ -8,9 +8,13 @@ The product must not be narrowed to an IDE, Digital Organizer, browser assistant
 ## Current foundation
 - Local-first FastAPI runtime and encrypted task/state storage.
 - Agent orchestration and LiteLLM provider integration.
-- Existing editor, terminal, project/workspace, SSH/SFTP, Git/GitHub, browser automation, Desktop Control, local/cloud model, memory, and BitNet capabilities.
-- Ubuntu-first Digital Organizer as one concrete Operator workflow.
-- Local permission handling for Desktop Control, including Wayland portal integration.
+- Implemented as agent tools: workspace files, terminal, Desktop Control (with Wayland portal consent).
+- Partially integrated: Git (no push/GitHub API tools), browser (isolated Chromium, no profile/downloads), SSH/SFTP (only the selected SSH workspace), memory (automatic retrieval, no explicit tool).
+- Confirmation gates for out-of-workspace file access, git commits, security-sensitive writes, and external website interactions; tool output is treated as untrusted data.
+- Not exposed: Ubuntu-first Digital Organizer service (its UI/API were retired; not an agent tool).
+- Planned: generic connected-service/API adapters.
+
+See the capability table in `docs/OPERATOR.md` for details.
 
 ## Strategic engineering priorities
 1. **Unified tool execution:** make existing capabilities discoverable and callable through a consistent Operator tool contract.

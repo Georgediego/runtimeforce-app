@@ -14,25 +14,27 @@ RuntimeForce must not impose arbitrary product-level restrictions based on task 
 6. Observe results, recover from failures, and adapt.
 7. Verify the outcome and report evidence.
 
-## Current implemented workflow: Digital Organizer
-The Ubuntu-first Digital Organizer is one concrete workflow, not the scope of the Operator. Open `/operator`, select an existing directory inside the user's home directory, preview proposed moves, and approve the exact plan hash.
+## Capability status for the general agent loop
+Status is based on source and tests as of 2026-12-07. "Implemented" means the agent loop can call it as a tool; a UI feature alone does not count.
 
-This implementation scans direct child files only; skips hidden files, subfolders, symlinks, and existing `Organized/` content; classifies common file types; detects exact duplicates by SHA-256; moves files into `Organized/`; verifies destination hashes; and stores task/step results in encrypted local SQLCipher storage. It does not permanently delete files.
+| Capability | Status | What the agent loop can do today | Gaps |
+| --- | --- | --- | --- |
+| Workspace files | Implemented | `read_workspace_file`, `write_workspace_file`, `apply_code_patch`, `scan_workspace`, `search_grep` in the selected workspace; paths outside it after user approval of the exact operation | — |
+| Terminal | Implemented | `execute_command` through the command approval dialog | — |
+| Git | Partially integrated | `git_status`, `git_diff`, `git_log`, `git_commit` (commit requires approval) | No push, branch, merge, or GitHub API tools; these run only via `execute_command` with approval |
+| Browser | Partially integrated | Isolated headless Chromium: launch, navigate, inspect, screenshot, click, fill, type, press, scroll; external-site clicks/presses require approval | No user browser profile or saved logins, no downloads/uploads, no multi-tab handling |
+| Desktop Control | Implemented | Screenshot, windows, launch, mouse, keyboard, scroll, screen recording with local consent (X11 / Wayland portal) | — |
+| SSH/SFTP | Partially integrated | When the selected workspace is an SSH workspace, the file and terminal tools run on that host (SFTP for files) | No tool to choose another host or transfer files between local and remote in one task |
+| Memory | Partially integrated | Relevant chat and tool memory is retrieved into context automatically; tool results are stored | No tool to search, edit, or delete memory explicitly |
+| Digital Organizer | Not exposed | `OperatorService` (preview, plan-hash approval, verified moves) exists with tests | Its HTTP API and UI were retired on 2026-12-07 and it is not an agent tool |
+| Connected services / APIs | Planned | — | No generic authenticated API or service adapter |
+
+## Digital Organizer (service only)
+The Ubuntu-first Digital Organizer is one concrete workflow, not the scope of the Operator. Its service scans direct child files of a user-selected directory inside the home directory; skips hidden files, subfolders, symlinks, and existing `Organized/` content; classifies common file types; detects exact duplicates by SHA-256; requires approval of the exact plan hash; moves files into `Organized/`; verifies destination hashes; and stores task/step results in encrypted local SQLCipher storage. It does not permanently delete files.
 
 These limits apply only to this Organizer implementation. They do not restrict other Operator tasks from using other directories, applications, websites, or tools when the relevant capability and permissions are available.
 
-## Existing capability families
-RuntimeForce contains editor/projects, terminal, workspaces, SSH/SFTP, Git/GitHub, browser automation, Desktop Control, cloud and local LLM providers, Microsoft BitNet, memory, and encrypted storage. Check current source to determine which capabilities are callable by the general Operator; an existing UI feature is not automatically an integrated Operator tool.
+The former `/operator` page and `/api/v1/operator/*` endpoints were removed (commit `e9c0c9a1`). Until the Organizer is exposed again, as a UI or as an agent tool, it is not a user-reachable feature.
 
 ## Desktop permissions
 Desktop interaction may require explicit local-session permission. On Wayland, the desktop environment may also request XDG Desktop Portal permission. These mechanisms protect the user's computer; they do not limit the kinds of tasks users may request.
-
-## Organizer API
-- `GET /api/v1/operator/tasks`
-- `POST /api/v1/operator/tasks/organize`
-- `GET /api/v1/operator/tasks/{task_id}`
-- `POST /api/v1/operator/tasks/{task_id}/approve`
-- `POST /api/v1/operator/tasks/{task_id}/cancel`
-- `GET /api/v1/operator/capabilities`
-
-These Organizer endpoints are not the complete future API contract for universal task execution.
