@@ -98,6 +98,7 @@ export class ChatWSClient {
                 model_lock: options.model_lock || null,
                 temperature: options.temperature || 0.2,
                 enabled_models: options.enabled_models || null,
+                allowed_model_tiers: Array.isArray(options.allowed_model_tiers) ? options.allowed_model_tiers : null,
                 atm_architect_model: options.atm_architect_model || null,
                 atm_engineer_model: options.atm_engineer_model || null,
                 atm_tester_model: options.atm_tester_model || null,
