@@ -306,3 +306,31 @@ def test_local_mode_is_local_only_even_when_tier_filters_are_disabled():
         allowed_model_tiers=[],
     )
     assert routed == ["ollama/qwen3:8b"]
+
+def test_auto_route_respects_free_only_tier_filter():
+    registry = LLMRegistryService()
+    registry.clear_provider_models("groq")
+    registry.clear_provider_models("openrouter")
+    registry.register_model(ModelMetadata(
+        id="groq/free-model", provider="groq", name="Free model",
+        context_window=32000, tier="free",
+        capabilities=["chat_completion", "code", "text"],
+    ))
+    registry.register_model(ModelMetadata(
+        id="openrouter/anthropic/paid-model", provider="openrouter", name="Paid model",
+        context_window=128000, tier="pro",
+        capabilities=["chat_completion", "code", "text", "reasoning"],
+    ))
+
+    routed = LLMRouterService(registry).build_route(
+        strategy="auto",
+        model_lock=None,
+        plan="free",
+        provider_keys={"groq": "configured", "openrouter": "configured"},
+        scores={},
+        user_prompt="Explain this code",
+        allowed_model_tiers=["free"],
+    )
+
+    assert routed == ["groq/free-model"]
+
