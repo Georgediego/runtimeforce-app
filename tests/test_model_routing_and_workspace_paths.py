@@ -172,10 +172,12 @@ def test_workspace_file_operations_are_advertised_in_auto_mode():
 def test_workspace_task_routing_prefers_enabled_tool_capable_models():
     registry = LLMRegistryService()
     registry.clear_provider_models("groq")
-    registry.register_model(LLMRegistryService().get_model("groq/llama-3.3-70b-versatile"))
-    registry.register_model(
-        LLMRegistryService().get_model("groq/qwen-2.5-coder-32b")
-    )
+    llama_model = LLMRegistryService().get_model("groq/llama-3.3-70b-versatile")
+    llama_model.tier = "free"
+    coder_model = LLMRegistryService().get_model("groq/qwen-2.5-coder-32b")
+    coder_model.tier = "free"
+    registry.register_model(llama_model)
+    registry.register_model(coder_model)
     registry.get_model("groq/qwen-2.5-coder-32b").supports_function_calling = False
     router = LLMRouterService(registry)
 
