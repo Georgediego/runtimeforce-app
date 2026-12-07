@@ -223,3 +223,59 @@ def test_gated_action_without_approval_channel_fails_closed(dirs):
 
     assert result["error_code"] == "ACTION_NOT_APPROVED"
     assert not (outside / "x.txt").exists()
+
+
+class _FakePage:
+    def __init__(self, url):
+        self.url = url
+
+
+@pytest.mark.parametrize("url,expected", [
+    ("http://127.0.0.1:5173/", None),
+    ("http://localhost:3000/app", None),
+    ("http://app.localhost/", None),
+    ("about:blank", None),
+    ("https://shop.example.com/cart", "https://shop.example.com"),
+])
+def test_external_origin_classification(url, expected):
+    from app.tools.tool_action_policy import external_origin
+    assert external_origin(url) == expected
+
+
+def test_external_site_click_requires_approval_and_local_click_does_not(dirs, monkeypatch):
+    from app.tools import browser_vision_service as browser_module
+
+    workspace, _ = dirs
+    service = CommandApprovalService(SQLiteDB())
+    driver = _driver(workspace, service)
+    executed = []
+
+    async def fake_execute(name, args, user_id):
+        executed.append((name, args))
+        return {"success": True}
+
+    monkeypatch.setattr(browser_module.browser_vision_service, "execute", fake_execute)
+    sessions = browser_module.browser_vision_service._sessions
+
+    async def run():
+        sessions["user-1"] = {"page": _FakePage("https://shop.example.com/checkout")}
+        denied, prompts = await _dispatch_with_decision(
+            service, driver, "browser_click", {"selector": "#buy"}, "deny",
+        )
+        sessions["user-1"] = {"page": _FakePage("http://127.0.0.1:8080/")}
+        local, local_prompts = await _dispatch_with_decision(
+            service, driver, "browser_click", {"selector": "#buy"}, "deny",
+        )
+        return denied, prompts, local, local_prompts
+
+    try:
+        denied, prompts, local, local_prompts = asyncio.run(run())
+    finally:
+        sessions.pop("user-1", None)
+
+    assert denied["error_code"] == "ACTION_NOT_APPROVED"
+    assert "https://shop.example.com/checkout" in prompts[0]["command"]
+    assert "click #buy" in prompts[0]["command"]
+    assert local == {"success": True}
+    assert local_prompts == []
+    assert executed == [("browser_click", {"selector": "#buy"})]

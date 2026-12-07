@@ -27,6 +27,7 @@ Status: implemented for the agent loop's workspace and Git tools.
 - **File access outside the selected workspace** (`read_workspace_file`, `write_workspace_file`, `apply_code_patch`, `scan_workspace`, `search_grep` with an absolute path or `..` escaping the root) is allowed after the user approves the exact operation. The dialog shows the full target path; writes also show a content or patch preview. The approved operation runs through a driver scoped to that single file or directory, with the local user's OS permissions, and without the project's stored credentials, SSH sessions, or command grants. Read approvals can be granted for the session per directory.
 - **Git commits** (`git_commit`) show the repository, staged paths, and commit message in one approval; the underlying `git add`/`git commit` commands do not prompt again.
 - **Writes to security-sensitive files** (`.env*`, `.ssh/`, `.aws/`, `.gnupg/`, `*credentials*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`) require approval even inside the workspace.
+- **External website interactions** (`browser_click`, `browser_press` on a page whose host is not `localhost`/`127.0.0.1`/`::1`/`*.localhost`) show the exact action and page URL, because they can submit forms, post content, or start purchases. Session approval applies per site origin. Local development pages need no approval.
 - Non-shell actions can be approved only once or for the current session; persistent and project-wide command grants never apply to them. Without an approval channel the action fails closed.
 
 ## Untrusted content handling
