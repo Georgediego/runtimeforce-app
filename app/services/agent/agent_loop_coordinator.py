@@ -1238,6 +1238,7 @@ class AgentLoopCoordinator:
         provider_failures = {}
         attempted_providers = set()
         force_no_tools = False
+        error_details = ""
         # Tool catalog was filtered before routing so incompatible models
         # never receive requests they cannot execute.
 
