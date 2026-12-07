@@ -30,7 +30,7 @@ Wayland permissions are granted by the compositor through XDG Desktop Portal. Ru
 
 ## Just-in-time Desktop Control consent
 
-- A desktop tool call made while disarmed creates a pending approval request and waits for the user's decision (maximum wait: 180 seconds).
+- A task classified as requiring desktop access creates a pending approval request before model execution and waits for the user's decision (maximum wait: 180 seconds). A tool-level guard provides the same protection for other execution paths.
 - The local UI polls the authenticated permission endpoint and displays an allow/deny dialog automatically.
 - Allowing the request arms Desktop Control for the current local session; Wayland still requires compositor-controlled XDG Desktop Portal permission.
 - Denying the request fails the pending tool call. No setting or stored preference silently grants desktop access.
