@@ -527,26 +527,53 @@ class AgentLoopCoordinator:
         strategy_clean = str(strategy or "auto").strip().lower()
         llm_router = getattr(self, "_llm_router", None)
         provider_keys_repo = getattr(self, "_provider_keys_repo", None)
-        if strategy_clean in {"auto", "coding", "atm", "local"} and llm_router and provider_keys_repo:
+        if strategy_clean in {"auto", "coding", "atm", "local"} and provider_keys_repo:
             try:
-                provider_keys = provider_keys_repo.get_all_provider_keys(user_id) or {}
-                connected = {
-                    str(provider).lower() for provider, value in provider_keys.items()
-                    if value and str(value).strip()
+                selected_map = provider_keys_repo.get_all_selected_models(user_id) or {}
+                selected_ids = {
+                    model_id
+                    for model_ids in selected_map.values()
+                    if isinstance(model_ids, list)
+                    for model_id in model_ids
+                    if isinstance(model_id, str) and model_id.strip()
                 }
-                discovered = llm_router.registry.get_available_models()
-                model_ids = []
-                for model in discovered:
-                    provider = str(getattr(model, "provider", "") or "").lower()
-                    if provider not in connected:
-                        continue
-                    if strategy_clean == "local" and classify_model_tier(model) != "local":
-                        continue
-                    if LLMRouterService.is_text_model(model):
-                        model_ids.append(model.id)
-                return sorted(set(model_ids))
+                # Settings -> Providers is the source of truth for enabled models.
+                # Intersect with the current registry so stale selections cannot route.
+                if selected_map:
+                    if enabled_models is not None:
+                        selected_ids.intersection_update(
+                            model_id for model_id in enabled_models
+                            if isinstance(model_id, str) and model_id.strip()
+                        )
+                    if llm_router:
+                        selected_ids = {
+                            model_id for model_id in selected_ids
+                            if LLMRouterService.is_text_model(model_id)
+                            and llm_router.registry.get_model(model_id) is not None
+                        }
+                    if strategy_clean == "local" and llm_router:
+                        selected_ids = {
+                            model_id for model_id in selected_ids
+                            if classify_model_tier(llm_router.registry.get_model(model_id)) == "local"
+                        }
+                    return sorted(selected_ids)
+
+                # Backward-compatible discovery for accounts without saved selections.
+                if llm_router:
+                    provider_keys = provider_keys_repo.get_all_provider_keys(user_id) or {}
+                    connected = {
+                        str(provider).strip().lower() for provider, value in provider_keys.items()
+                        if value and str(value).strip()
+                    }
+                    return sorted({
+                        model.id for model in llm_router.registry.get_available_models()
+                        if str(getattr(model, "provider", "") or "").strip().lower() in connected
+                        and (strategy_clean != "local" or classify_model_tier(model) == "local")
+                        and LLMRouterService.is_text_model(model)
+                    })
+                return []
             except Exception as exc:
-                logger.warning("[AgentCoordinator] Connected model discovery failed: %s", exc)
+                logger.warning("[AgentCoordinator] Enabled model resolution failed: %s", exc)
                 return []
 
         selected_map = {}
