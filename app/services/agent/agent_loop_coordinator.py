@@ -15,6 +15,7 @@ from app.core.interfaces.workspace_driver_interface import IWorkspaceDriver
 from app.services.agent.agent_loop_detector import AgentLoopDetector
 from app.services.agent.agent_regex_fallback import AgentRegexFallbackParser
 from app.services.llm.llm_router_service import LLMRouterService
+from app.services.llm.llm_registry_service import classify_model_tier
 from app.tools.tool_registry_manifest import AGENT_TOOLS_MANIFEST
 from app.tools.tool_dispatcher_service import ToolDispatcherService
 from app.core.security.entitlements import tool_feature_key
@@ -572,6 +573,7 @@ class AgentLoopCoordinator:
         atm_critic_model: Optional[str] = None,
         atm_designer_model: Optional[str] = None,
         existing_message_id: Optional[int] = None,
+        allowed_model_tiers: Optional[List[str]] = None,
     ) -> AsyncGenerator[Dict[str, Any], None]:
         user_prompt = messages[-1].get("content", "") if messages else ""
         strategy_upper = (strategy or "AUTO").upper()
@@ -1031,6 +1033,7 @@ class AgentLoopCoordinator:
                     required_capability="vision" if desktop_task_requested else "chat_completion",
                     preferred_capabilities=routing_capabilities,
                     task_type=routing_task_type,
+                    allowed_model_tiers=allowed_model_tiers,
                 )
                 for mid in routed_model_ids:
                     prov = mid.split("/", 1)[0] if "/" in mid else "unknown"

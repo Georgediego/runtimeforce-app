@@ -9,6 +9,21 @@ from dataclasses import dataclass, field
 logger = logging.getLogger("runtimeforce.service.llm.registry")
 
 DEFAULT_CAPABILITIES = ["chat_completion", "code", "text"]
+LOCAL_MODEL_PROVIDERS = {"ollama", "lm_studio", "local", "bitnet"}
+
+
+def classify_model_tier(model) -> str:
+    """Return a verified routing tier; unknown cloud pricing is never treated as Free."""
+    model_id = str(getattr(model, "id", "") or model or "").strip().lower()
+    provider = str(getattr(model, "provider", "") or "").strip().lower()
+    tier = str(getattr(model, "tier", "") or "").strip().lower()
+    if tier == "local" or provider in LOCAL_MODEL_PROVIDERS or model_id.startswith(("local/", "bitnet/")):
+        return "local"
+    if tier == "free" or model_id.endswith(":free"):
+        return "free"
+    if tier in {"pro", "standard", "paid"}:
+        return "pro"
+    return "unknown"
 
 @dataclass
 class ModelMetadata:
@@ -20,21 +35,21 @@ class ModelMetadata:
     max_input_tokens: Optional[int] = None
     pricing: Dict[str, float] = field(default_factory=lambda: {"input": 0.0, "output": 0.0})
     capabilities: List[str] = field(default_factory=lambda: list(DEFAULT_CAPABILITIES))
-    tier: str = "free"
+    tier: str = "unknown"
     description: str = ""
     supports_function_calling: bool = True
 
 PRESEEDED_MODELS = [
     # Groq (500-1000 tok/s LPU)
-    ModelMetadata("groq/llama-3.3-70b-versatile", "groq", "llama-3.3-70b-versatile", 128000, 8192, tier="free", capabilities=["chat_completion", "code", "text", "reasoning"]),
-    ModelMetadata("groq/llama-3.1-8b-instant", "groq", "llama-3.1-8b-instant", 128000, 8192, tier="free", capabilities=["chat_completion", "code", "text"]),
-    ModelMetadata("groq/qwen-2.5-coder-32b", "groq", "qwen-2.5-coder-32b", 32768, 8192, tier="free", capabilities=["chat_completion", "code", "text"]),
+    ModelMetadata("groq/llama-3.3-70b-versatile", "groq", "llama-3.3-70b-versatile", 128000, 8192, tier="unknown", capabilities=["chat_completion", "code", "text", "reasoning"]),
+    ModelMetadata("groq/llama-3.1-8b-instant", "groq", "llama-3.1-8b-instant", 128000, 8192, tier="unknown", capabilities=["chat_completion", "code", "text"]),
+    ModelMetadata("groq/qwen-2.5-coder-32b", "groq", "qwen-2.5-coder-32b", 32768, 8192, tier="unknown", capabilities=["chat_completion", "code", "text"]),
     # Gemini (Google) - updated for 2026 endpoints
-    ModelMetadata("gemini/gemini-2.5-flash", "gemini", "gemini-2.5-flash", 1000000, 8192, tier="free", capabilities=["chat_completion", "code", "text", "vision"]),
-    ModelMetadata("gemini/gemini-2.0-flash", "gemini", "gemini-2.0-flash", 1000000, 8192, tier="free", capabilities=["chat_completion", "code", "text", "vision"]),
-    ModelMetadata("gemini/gemini-1.5-flash", "gemini", "gemini-1.5-flash", 1000000, 8192, tier="free", capabilities=["chat_completion", "code", "text", "vision"]),
-    ModelMetadata("gemini/gemini-3.1-pro-preview", "gemini", "gemini-3.1-pro-preview", 2000000, 8192, tier="free", capabilities=["chat_completion", "code", "text", "reasoning"]),
-    ModelMetadata("gemini/gemini-1.5-pro", "gemini", "gemini-1.5-pro", 2000000, 8192, tier="free", capabilities=["chat_completion", "code", "text", "reasoning"]),
+    ModelMetadata("gemini/gemini-2.5-flash", "gemini", "gemini-2.5-flash", 1000000, 8192, tier="unknown", capabilities=["chat_completion", "code", "text", "vision"]),
+    ModelMetadata("gemini/gemini-2.0-flash", "gemini", "gemini-2.0-flash", 1000000, 8192, tier="unknown", capabilities=["chat_completion", "code", "text", "vision"]),
+    ModelMetadata("gemini/gemini-1.5-flash", "gemini", "gemini-1.5-flash", 1000000, 8192, tier="unknown", capabilities=["chat_completion", "code", "text", "vision"]),
+    ModelMetadata("gemini/gemini-3.1-pro-preview", "gemini", "gemini-3.1-pro-preview", 2000000, 8192, tier="unknown", capabilities=["chat_completion", "code", "text", "reasoning"]),
+    ModelMetadata("gemini/gemini-1.5-pro", "gemini", "gemini-1.5-pro", 2000000, 8192, tier="unknown", capabilities=["chat_completion", "code", "text", "reasoning"]),
     # Cerebras
     ModelMetadata("cerebras/llama3.1-8b", "cerebras", "llama3.1-8b", 8192, 4096, tier="pro", capabilities=["chat_completion", "code", "text"]),
     ModelMetadata("cerebras/llama3.3-70b", "cerebras", "llama3.3-70b", 8192, 4096, tier="pro", capabilities=["chat_completion", "code", "text", "reasoning"]),

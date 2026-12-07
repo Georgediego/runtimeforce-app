@@ -163,6 +163,9 @@ async def ws_chat_endpoint(websocket: WebSocket, session_id: str):
 
             model_lock = data.get("model_lock")
             enabled_models = data.get("enabled_models")
+            allowed_model_tiers = data.get("allowed_model_tiers")
+            if allowed_model_tiers is not None and not isinstance(allowed_model_tiers, list):
+                allowed_model_tiers = []
             logger.info(
                 "[WS] ROUTE session=%s project=%s strategy=%s model_lock=%s enabled_model_count=%s",
                 session_id, project_id, strategy, model_lock or "auto",
@@ -212,6 +215,7 @@ async def ws_chat_endpoint(websocket: WebSocket, session_id: str):
                     atm_critic_model=atm_critic,
                     atm_designer_model=atm_designer,
                     existing_message_id=existing_message_id,
+                    allowed_model_tiers=allowed_model_tiers,
                 )
 
                 with container.command_approval_service.context(session_id=session_id, project_id=project_id):

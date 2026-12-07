@@ -4,7 +4,7 @@ import pytest
 from app.services.agent.role_router_service import RoleRouterService
 from app.services.agent.agent_loop_coordinator import AgentLoopCoordinator
 from app.services.llm.llm_discovery_service import LLMDiscoveryService
-from app.services.llm.llm_registry_service import LLMRegistryService, ModelMetadata
+from app.services.llm.llm_registry_service import LLMRegistryService, ModelMetadata, classify_model_tier
 from app.services.llm.llm_router_service import LLMRouterService
 from app.services.workspace.workspace_local_driver import WorkspaceLocalDriver
 
@@ -221,4 +221,65 @@ def test_router_rejects_orpheus_even_if_it_is_manually_selected():
             provider_keys={"groq": "configured"},
             scores={},
             enabled_models=["groq/canopylabs/orpheus-v1-english"],
+        )
+
+
+
+def test_model_tier_classification_never_infers_free_from_provider_name():
+    groq_model = ModelMetadata(
+        id="groq/llama-3.3-70b-versatile", provider="groq",
+        name="llama-3.3-70b-versatile", tier="unknown",
+    )
+    gemini_model = ModelMetadata(
+        id="gemini/gemini-3.1-pro-preview", provider="gemini",
+        name="gemini-3.1-pro-preview", tier="unknown",
+    )
+    free_openrouter = ModelMetadata(
+        id="openrouter/vendor/model:free", provider="openrouter",
+        name="vendor/model:free", tier="free",
+    )
+    local_model = ModelMetadata(
+        id="ollama/qwen3:8b", provider="ollama",
+        name="qwen3:8b", tier="local",
+    )
+
+    assert classify_model_tier(groq_model) == "unknown"
+    assert classify_model_tier(gemini_model) == "unknown"
+    assert classify_model_tier(free_openrouter) == "free"
+    assert classify_model_tier(local_model) == "local"
+
+
+def test_router_enforces_tier_filters_for_auto_and_atm():
+    registry = LLMRegistryService()
+    registry.clear_all()
+    registry.register_model(ModelMetadata(
+        id="openrouter/vendor/free-model:free", provider="openrouter",
+        name="free-model", tier="free",
+    ))
+    registry.register_model(ModelMetadata(
+        id="openai/gpt-paid", provider="openai",
+        name="gpt-paid", tier="pro",
+    ))
+    registry.register_model(ModelMetadata(
+        id="ollama/qwen3:8b", provider="ollama",
+        name="qwen3:8b", tier="local",
+    ))
+    router = LLMRouterService(registry)
+
+    for mode in ("auto", "coding"):
+        routed = router.build_route(
+            strategy=mode, model_lock=None, plan="pro",
+            provider_keys={"openrouter": "key", "openai": "key", "ollama": "http://localhost:11434"},
+            scores={}, enabled_models=[
+                "openrouter/vendor/free-model:free", "openai/gpt-paid", "ollama/qwen3:8b"
+            ],
+            allowed_model_tiers=["free"],
+        )
+        assert routed == ["openrouter/vendor/free-model:free"]
+
+    with pytest.raises(ValueError, match="No model tiers are enabled"):
+        router.build_route(
+            strategy="auto", model_lock=None, plan="pro",
+            provider_keys={"openai": "key"}, scores={},
+            enabled_models=["openai/gpt-paid"], allowed_model_tiers=[],
         )

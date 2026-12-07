@@ -5,7 +5,7 @@ import logging
 import re
 from typing import List, Dict, Any, Optional
 from app.core.interfaces.rotation_service_interface import IRotationService
-from app.services.llm.llm_registry_service import LLMRegistryService, ModelMetadata
+from app.services.llm.llm_registry_service import LLMRegistryService, ModelMetadata, classify_model_tier
 
 logger = logging.getLogger("runtimeforce.service.llm.router")
 
@@ -53,15 +53,7 @@ class LLMRouterService:
     def _is_free_model(model: ModelMetadata) -> bool:
         model_id = str(model.id or "").lower()
         tier = str(model.tier or "").lower()
-        if tier in ("free", "local") or model_id.endswith(":free"):
-            return True
-        if str(model.provider or "").lower() == "openrouter":
-            pricing = model.pricing or {}
-            try:
-                return float(pricing.get("input", 1) or 0) == 0 and float(pricing.get("output", 1) or 0) == 0
-            except (TypeError, ValueError):
-                return False
-        return False
+        return classify_model_tier(model) == "free"
 
     def autoselect_models_for_provider(self, provider_id: str) -> List[str]:
         """Enable only a small set of strong, cost-conscious models for a provider."""
@@ -115,6 +107,7 @@ class LLMRouterService:
         required_capability: str = "chat_completion",
         preferred_capabilities: Optional[List[str]] = None,
         task_type: Optional[str] = None,
+        allowed_model_tiers: Optional[List[str]] = None,
     ) -> List[str]:
         strategy_clean = (strategy or "auto").strip().lower()
 
@@ -129,12 +122,27 @@ class LLMRouterService:
                     raise ValueError(f"Selected model '{model_lock}' is not a supported text-generation model.")
                 if enabled_models is not None and model_lock not in enabled_models:
                     raise ValueError(f"Selected model '{model_lock}' is not enabled in Settings -> Providers.")
+                if allowed_model_tiers is not None:
+                    allowed_tiers = {str(t).lower() for t in allowed_model_tiers}
+                    selected_metadata = self.registry.get_model(model_lock)
+                    selected_tier = classify_model_tier(selected_metadata) if selected_metadata else "unknown"
+                    if selected_tier not in allowed_tiers:
+                        raise ValueError(f"Selected model '{model_lock}' is excluded by the active model tier filters.")
                 logger.info(f"[LLMRouter] MANUAL strategy active: locked strictly to '{model_lock}'")
                 return [model_lock]
 
         all_models = self.registry.get_available_models(required_capability=required_capability)
         candidates = []
         enabled_set = set(enabled_models) if enabled_models is not None else None
+        allowed_tiers = (
+            {str(t).strip().lower() for t in allowed_model_tiers if str(t).strip()}
+            if allowed_model_tiers is not None else {"free", "pro", "local"}
+        )
+        allowed_tiers.intersection_update({"free", "pro", "local"})
+        if not allowed_tiers:
+            raise ValueError("No model tiers are enabled. Select Free, Pro, or Local.")
+        if strategy_clean == "local":
+            allowed_tiers = {"local"}
         prompt_tokens_est = len(user_prompt) // 4 if user_prompt else 0
         preferred = {
             str(capability).strip().lower()
@@ -163,6 +171,8 @@ class LLMRouterService:
             if not self.is_text_model(m):
                 continue
             if enabled_set is not None and m.id not in enabled_set:
+                continue
+            if classify_model_tier(m) not in allowed_tiers:
                 continue
             if self.rotation_service and not self.rotation_service.is_model_available(m.id):
                 continue

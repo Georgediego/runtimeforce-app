@@ -193,7 +193,6 @@ export const chatUIController = {
         const allowFree = localStorage.getItem("rf_filter_tier_free") !== "false";
         const allowPro = localStorage.getItem("rf_filter_tier_pro") !== "false";
         const allowLocal = localStorage.getItem("rf_filter_tier_local") !== "false";
-        const freeProviders = new Set(["gemini", "groq"]);
         const localProviders = new Set(["ollama", "lm_studio", "local", "bitnet"]);
         const enabled = [];
         let hasAnySavedConfig = false;
@@ -233,10 +232,12 @@ export const chatUIController = {
                     const provider = metadata?.provider || String(providerId).toLowerCase();
                     const tier = metadata?.tier || "";
                     const isLocal = tier === "local" || localProviders.has(provider);
-                    const isFree = tier === "free"
-                        || modelId.toLowerCase().endsWith(":free")
-                        || freeProviders.has(provider);
-                    if (isLocal ? !allowLocal : isFree ? !allowFree : !allowPro) return;
+                    const modelTier = isLocal ? "local"
+                        : tier === "free" || modelId.toLowerCase().endsWith(":free") ? "free"
+                        : ["pro", "standard", "paid"].includes(tier) ? "pro"
+                        : "unknown";
+                    if (modelTier === "unknown") return;
+                    if (modelTier === "local" ? !allowLocal : modelTier === "free" ? !allowFree : !allowPro) return;
                     if (!enabled.includes(modelId)) enabled.push(modelId);
                 });
             });
@@ -247,6 +248,14 @@ export const chatUIController = {
         // AUTO and ATM are strictly limited to models explicitly enabled in Settings.
         // An empty selection must never turn into an unrestricted provider fallback.
         return [];
+    },
+
+    getAllowedModelTiers() {
+        const tiers = [];
+        if (localStorage.getItem("rf_filter_tier_free") !== "false") tiers.push("free");
+        if (localStorage.getItem("rf_filter_tier_pro") !== "false") tiers.push("pro");
+        if (localStorage.getItem("rf_filter_tier_local") !== "false") tiers.push("local");
+        return tiers;
     },
 
     getATMModels() {
@@ -708,6 +717,7 @@ export const chatUIController = {
                 strategy,
                 model_lock: modelLock,
                 enabled_models: explicitEnabled,
+                allowed_model_tiers: this.getAllowedModelTiers(),
                 atm_architect_model: atmModels.architect,
                 atm_engineer_model: atmModels.engineer,
                 atm_designer_model: atmModels.designer,

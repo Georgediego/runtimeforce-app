@@ -12,7 +12,6 @@ logger = logging.getLogger("runtimeforce.service.llm.discovery")
 class DiscoveryError(Exception):
     pass
 
-FREE_PROVIDERS = {"groq", "gemini"}
 NO_TOOL_CALLING_MODEL_MARKERS = {
     "groq": ("allam-2-7b",),
 }
@@ -274,7 +273,7 @@ class LLMDiscoveryService:
                 id=model_id, provider=provider, name=mid,
                 context_window=int(reported_context or 0),
                 max_input_tokens=safe_input,
-                tier=("free" if provider in FREE_PROVIDERS else "pro" if provider in {"sambanova", "cerebras"} else "standard"),
+                tier=("pro" if provider in {"openai", "anthropic", "deepseek", "xai", "sambanova", "cerebras"} else "unknown"),
                 capabilities=caps,
                 supports_function_calling=bool(
                     item.get("supports_function_calling")
@@ -352,7 +351,7 @@ class LLMDiscoveryService:
                 id=model_id, provider=provider, name=mid,
                 context_window=item.get("inputTokenLimit", 1000000),
                 max_output_tokens=item.get("outputTokenLimit", 8192),
-                tier="free", capabilities=caps,
+                tier="unknown", capabilities=caps,
                 supports_function_calling=True
             )
             self.registry.register_model(meta)

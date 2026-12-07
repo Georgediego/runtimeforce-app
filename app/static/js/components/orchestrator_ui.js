@@ -247,18 +247,22 @@ export const orchestratorUIController = {
         const allowLocal = localStorage.getItem("rf_filter_tier_local") !== "false";
         const enabledSet = await this.getEnabledModelsSet();
         const localProviders = new Set(["ollama", "lm_studio", "local", "bitnet"]);
-        const freeProviders = new Set(["gemini", "groq"]);
 
         return models.filter((m) => {
             const provider = String(m.provider || "").toLowerCase();
             const tier = String(m.tier || "").toLowerCase();
             const isLocal = tier === "local" || localProviders.has(provider);
-            if (isLocal && !allowLocal) return false;
-            if (!isLocal && tier === "free" && !allowFree) return false;
-            if (!isLocal && tier !== "free" && !freeProviders.has(provider) && !allowPro) return false;
+            const modelTier = isLocal ? "local"
+                : tier === "free" || String(m.id || "").toLowerCase().endsWith(":free") ? "free"
+                : ["pro", "standard", "paid"].includes(tier) ? "pro"
+                : "unknown";
+            if (modelTier === "unknown") return false;
+            if (modelTier === "local" && !allowLocal) return false;
+            if (modelTier === "free" && !allowFree) return false;
+            if (modelTier === "pro" && !allowPro) return false;
             const providerFeature = isLocal ? "local_models" : ["openai", "anthropic", "deepseek", "xai", "sambanova", "cerebras"].includes(provider) ? "full_pro_byok" : "local_byok";
             if (this._features[providerFeature] !== true) return false;
-            if (enabledSet.size > 0 && !enabledSet.has(m.id)) return false;
+            if (!enabledSet.has(m.id)) return false;
             return true;
         });
     },
