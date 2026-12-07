@@ -6,6 +6,7 @@
 
 ### Changed
 - Decouple local Desktop Control availability from the legacy ATM plan feature; explicit local user approval and OS permissions remain mandatory.
+- Launch Ubuntu builds in a native GTK/WebKitGTK desktop window instead of an external browser, with a browser fallback when the system WebKit runtime is unavailable.
 
 ## [2.0.0] - 2026-12-07
 
