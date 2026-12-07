@@ -245,8 +245,7 @@ export const chatUIController = {
             console.warn("Failed to get enabled models list:", e);
         }
         if (hasAnySavedConfig) return enabled;
-        // AUTO and ATM are strictly limited to models explicitly enabled in Settings.
-        // An empty selection must never turn into an unrestricted provider fallback.
+        // No manually selected model list is required for automatic routing.
         return [];
     },
 
@@ -711,7 +710,7 @@ export const chatUIController = {
             await wsClient.connect();
             const strategy = document.getElementById("strategy-select")?.value || "auto";
             const modelLock = strategy === "manual" ? (document.getElementById("model-lock-select")?.value || null) : null;
-            const explicitEnabled = await this.getEnabledModelsList();
+            const explicitEnabled = strategy === "manual" ? await this.getEnabledModelsList() : null;
             const atmModels = this.getATMModels();
             const sent = wsClient.send(agentPayloadPrompt, {
                 strategy,

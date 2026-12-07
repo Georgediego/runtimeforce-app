@@ -245,7 +245,6 @@ export const orchestratorUIController = {
         const allowFree = localStorage.getItem("rf_filter_tier_free") !== "false";
         const allowPro = localStorage.getItem("rf_filter_tier_pro") !== "false";
         const allowLocal = localStorage.getItem("rf_filter_tier_local") !== "false";
-        const enabledSet = await this.getEnabledModelsSet();
         const localProviders = new Set(["ollama", "lm_studio", "local", "bitnet"]);
 
         return models.filter((m) => {
@@ -262,14 +261,12 @@ export const orchestratorUIController = {
             if (modelTier === "pro" && !allowPro) return false;
             const providerFeature = isLocal ? "local_models" : ["openai", "anthropic", "deepseek", "xai", "sambanova", "cerebras"].includes(provider) ? "full_pro_byok" : "local_byok";
             if (this._features[providerFeature] !== true) return false;
-            if (!enabledSet.has(m.id)) return false;
             return true;
         });
     },
 
     async populateATMDropdowns() {
-        // ATM role overrides are not currently wired through the coordinator's per-role execution path.
-        // Keep this legacy selector local-only until each role has a real server route.
+        // Each role gets the same tier- and entitlement-constrained discovered pool.
         const filtered = await this._filterModelsByTier(this._cachedModels);
         const roles = ["architect", "engineer", "designer", "tester", "critic"];
         roles.forEach((roleKey) => {
@@ -312,16 +309,18 @@ export const orchestratorUIController = {
             this._cachedModels = allModels;
 
             const filteredModels = await this._filterModelsByTier(allModels);
+            const enabledSet = await this.getEnabledModelsSet();
+            const manualModels = filteredModels.filter((model) => enabledSet.has(model.id));
 
             const panels = [{ optionsContainerId: "model-lock-options" }];
             panels.forEach((p) => {
                 const container = document.getElementById(p.optionsContainerId);
                 if (!container) return;
                 let optionsHTML = `<div data-value="" class="option-item px-2 py-1 hover:bg-[var(--ide-accent)] hover:text-black cursor-pointer rounded bg-[var(--ide-elevated-2)] font-bold">Auto (recommended)</div>`;
-                if (!filteredModels.length) {
-                    optionsHTML += `<div class="option-item px-2 py-1 text-[var(--ide-text-muted)] cursor-not-allowed rounded" style="pointer-events: none;">No models selected. Open Providers to choose models.</div>`;
+                if (!manualModels.length) {
+                    optionsHTML += `<div class="option-item px-2 py-1 text-[var(--ide-text-muted)] cursor-not-allowed rounded" style="pointer-events: none;">Select a model in Providers to use Manual mode.</div>`;
                 } else {
-                    filteredModels.forEach((m) => {
+                    manualModels.forEach((m) => {
                         const modelId = this._escapeHtml(m.id);
                         const modelName = this._escapeHtml(m.name);
                         const provider = this._escapeHtml(m.provider);

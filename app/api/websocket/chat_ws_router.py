@@ -172,8 +172,9 @@ async def ws_chat_endpoint(websocket: WebSocket, session_id: str):
                 len(enabled_models) if isinstance(enabled_models, list) else "server-selected"
             )
 
-            # If frontend omitted enabled_models, strictly pull from SQLite
-            if enabled_models is None:
+            # Auto/ATM/Local use all discovered models behind configured provider keys.
+            # Manual remains restricted to the explicit Settings -> Providers selection.
+            if enabled_models is None and strategy not in {"auto", "coding", "atm", "local"}:
                 selected_map = container.provider_keys_repo.get_all_selected_models(user_id)
                 if selected_map:
                     enabled_models = []

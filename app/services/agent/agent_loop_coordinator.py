@@ -520,33 +520,47 @@ class AgentLoopCoordinator:
 
         return prepared, estimate, limit, removed
 
-    def _resolve_strict_whitelist(self, enabled_models: Optional[List[str]], user_id: str) -> List[str]:
-        """Return only models explicitly enabled by this user in Settings."""
+    def _resolve_strict_whitelist(
+        self, enabled_models: Optional[List[str]], user_id: str, strategy: str = "auto"
+    ) -> List[str]:
+        """Auto/ATM use every discovered model with a configured provider; Manual stays user-locked."""
+        strategy_clean = str(strategy or "auto").strip().lower()
+        if strategy_clean in {"auto", "coding", "atm", "local"} and self._llm_router and self._provider_keys_repo:
+            try:
+                provider_keys = self._provider_keys_repo.get_all_provider_keys(user_id) or {}
+                connected = {
+                    str(provider).lower() for provider, value in provider_keys.items()
+                    if value and str(value).strip()
+                }
+                discovered = self._llm_router.registry.get_available_models()
+                model_ids = []
+                for model in discovered:
+                    provider = str(getattr(model, "provider", "") or "").lower()
+                    if provider not in connected:
+                        continue
+                    if strategy_clean == "local" and classify_model_tier(model) != "local":
+                        continue
+                    if LLMRouterService.is_text_model(model):
+                        model_ids.append(model.id)
+                return sorted(set(model_ids))
+            except Exception as exc:
+                logger.warning("[AgentCoordinator] Connected model discovery failed: %s", exc)
+                return []
+
         selected_map = {}
         if self._provider_keys_repo:
             try:
                 selected_map = self._provider_keys_repo.get_all_selected_models(user_id) or {}
             except Exception as exc:
                 logger.warning("[AgentCoordinator] Selected-model lookup failed: %s", exc)
-
         selected_ids = {
-            model_id
-            for model_ids in selected_map.values()
-            if isinstance(model_ids, list)
-            for model_id in model_ids
-            if isinstance(model_id, str) and model_id.strip()
+            model_id for model_ids in selected_map.values() if isinstance(model_ids, list)
+            for model_id in model_ids if isinstance(model_id, str) and model_id.strip()
         }
-        if enabled_models is None:
-            requested_ids = selected_ids
-        else:
-            requested_ids = selected_ids.intersection(
-                model_id for model_id in enabled_models
-                if isinstance(model_id, str) and model_id.strip()
-            )
-        return sorted(
-            model_id for model_id in requested_ids
-            if LLMRouterService.is_text_model(model_id)
+        requested_ids = selected_ids if enabled_models is None else selected_ids.intersection(
+            model_id for model_id in enabled_models if isinstance(model_id, str) and model_id.strip()
         )
+        return sorted(model_id for model_id in requested_ids if LLMRouterService.is_text_model(model_id))
 
     @staticmethod
     def _contains_conversational_refusal(text: str) -> bool:
@@ -743,7 +757,7 @@ class AgentLoopCoordinator:
         )
         requires_tool_calling = bool(allowed_tools)
 
-        strict_enabled = self._resolve_strict_whitelist(enabled_models, user_id)
+        strict_enabled = self._resolve_strict_whitelist(enabled_models, user_id, strategy_upper)
         if strict_enabled is not None:
             # Enforce entitlements using the registry metadata for the exact model.
             # Free cloud models (Gemini/Groq and free OpenRouter entries) need no
@@ -1087,6 +1101,23 @@ class AgentLoopCoordinator:
             eligible_models.append(model)
 
         candidate_models = eligible_models
+        if strategy_upper in ("ATM", "CODING"):
+            role_preferences = {
+                "architect": atm_architect_model,
+                "engineer": atm_engineer_model,
+                "designer": atm_designer_model,
+                "tester": atm_tester_model,
+                "critic": atm_critic_model,
+            }
+            preferred_model = role_preferences.get(routing_role.strip().lower())
+            if preferred_model:
+                preferred_candidate = next(
+                    (model for model in candidate_models if model.get("model_id") == preferred_model), None
+                )
+                if preferred_candidate:
+                    candidate_models = [preferred_candidate] + [
+                        model for model in candidate_models if model.get("model_id") != preferred_model
+                    ]
         local_providers = ("ollama", "lm_studio", "bitnet")
         if strategy_upper == "LOCAL":
             candidate_models = [
