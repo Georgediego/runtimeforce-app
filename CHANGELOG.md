@@ -1,3 +1,8 @@
+## [2.0.1] - 2026-12-08
+
+### Fixed
+- A fresh installation crashed on first start with `no such table: projects`: the workspace migration caught the stdlib `sqlite3.OperationalError`, but the database is SQLCipher, which raises its own class. The migration now checks the schema first. A test boots the app on an empty home directory.
+
 ## [2.0.0] - 2026-12-08
 
 RuntimeForce 2.0: the local-first Personal AI Operator. Includes the unreleased 2.0 development work listed below.

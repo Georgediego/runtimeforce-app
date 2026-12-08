@@ -40,12 +40,17 @@ class WorkspaceDBRepository:
         duplicates only the per-project workspace record. New projects remain
         disconnected until the user configures them explicitly.
         """
-        try:
-            projects = conn.execute(
-                "SELECT * FROM projects ORDER BY is_active DESC, updated_at DESC, created_at DESC"
-            ).fetchall()
-        except sqlite3.OperationalError:
+        # On a fresh database the projects table does not exist yet. Check the
+        # schema instead of catching stdlib sqlite3 errors: the connection is
+        # SQLCipher, whose OperationalError is a different class.
+        has_projects = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='projects'"
+        ).fetchone()
+        if not has_projects:
             return
+        projects = conn.execute(
+            "SELECT * FROM projects ORDER BY is_active DESC, updated_at DESC, created_at DESC"
+        ).fetchall()
 
         project_counts = {}
         for row in projects:
