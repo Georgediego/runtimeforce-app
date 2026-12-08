@@ -1,3 +1,9 @@
+runtimeforce (2.0.1) unstable; urgency=high
+
+  * Fix first start on a fresh installation (no such table: projects).
+
+ -- Georgediego <203426657+Georgediego@users.noreply.github.com>  Tue, 08 Dec 2026 20:30:00 +0400
+
 runtimeforce (2.0.0) unstable; urgency=medium
 
   * RuntimeForce 2.0: local-first Personal AI Operator.
