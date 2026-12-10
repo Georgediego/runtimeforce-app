@@ -216,6 +216,7 @@ class ContextBuilderService(IContextBuilder):
             "Packing whole nodes under the memory budget",
             active_node_ids=[str(n.get("id")) for n in selected_nodes[:12] if n.get("id")],
         )
+        memory_candidates = list(selected_nodes)  # scored, before packing: callers repack per model budget
         compiled_context, packed_nodes, initial_tokens = retrieval.pack(selected_nodes, max_context_tokens)
         selected_nodes = packed_nodes
         self.last_metrics = {
@@ -275,6 +276,7 @@ class ContextBuilderService(IContextBuilder):
             "cache_hit": cache_hit,
             "budget": budget,
             "compiled_memory_context": compiled_context,
+            "memory_candidates": memory_candidates,
             "nodes_count": len(active_node_ids),
             "active_node_ids": active_node_ids,
             "active_edge_ids": active_edge_ids,

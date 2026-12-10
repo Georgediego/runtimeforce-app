@@ -4,6 +4,7 @@ LLM Router Service — task-aware routing constrained to user-enabled models.
 from app.services.memory.token_estimator import estimate_tokens
 import logging
 import re
+import time
 from typing import List, Dict, Any, Optional
 from app.core.interfaces.rotation_service_interface import IRotationService
 from app.services.llm.llm_registry_service import LLMRegistryService, ModelMetadata, classify_model_tier, tier_exclusion_reason
@@ -110,7 +111,10 @@ class LLMRouterService:
         preferred_capabilities: Optional[List[str]] = None,
         task_type: Optional[str] = None,
         allowed_model_tiers: Optional[List[str]] = None,
+        profile: Optional[Any] = None,
+        request_plan: Optional[Any] = None,
     ) -> List[str]:
+        route_started = time.perf_counter()
         strategy_clean = (strategy or "auto").strip().lower()
 
         if strategy_clean == "manual":
@@ -213,8 +217,11 @@ class LLMRouterService:
                 exclusions[m.id] = "has no API key (add one in Settings → Providers)"
                 continue
 
-            if m.context_window > 0 and prompt_tokens_est > 0 and m.context_window < prompt_tokens_est:
-                exclusions[m.id] = "context window is too small for this request"
+            # R7.5: the whole request (system, tools, prompt, attachments, output
+            # reserve; memory and history can shrink) must fit, not just the prompt.
+            needed = int(getattr(request_plan, "minimum", 0) or 0) or prompt_tokens_est
+            if m.context_window > 0 and needed > 0 and m.context_window < needed:
+                exclusions[m.id] = f"context window is too small for this request (needs ~{needed} tokens)"
                 continue
 
             candidates.append(m)
@@ -249,8 +256,26 @@ class LLMRouterService:
             prompt_lower,
         ))
 
+        quality_bar = int(getattr(profile, "quality_bar", 0) or 0)
+        sensitive = getattr(profile, "privacy", "normal") == "sensitive"
+        tracker = getattr(self, "quota_tracker", None)
+        planned = int(getattr(request_plan, "total", 0) or 0)
+
+        def demote(m: ModelMetadata) -> tuple:
+            """Soft rules: never exclude, only order (R2 failover stays the safety net)."""
+            no_headroom = 0
+            if tracker is not None and planned:
+                try:
+                    no_headroom = 0 if tracker.headroom(str(m.provider or "").lower(), m.id, planned)["ok"] else 1
+                except Exception:
+                    no_headroom = 0
+            below_bar = 1 if quality_bar and self.model_quality_score(m) < quality_bar else 0
+            not_local = 1 if sensitive and classify_model_tier(m) != "local" else 0
+            return (no_headroom, not_local, below_bar)
+
         if strategy_clean in ("coding", "atm"):
             candidates.sort(key=lambda m: (
+                *demote(m),
                 -capability_fit(m),
                 0 if "code" in (m.capabilities or []) else 1,
                 -self.model_quality_score(m),
@@ -278,7 +303,8 @@ class LLMRouterService:
             context_score = int(m.context_window or 0)
             if not needs_long_context:
                 context_score = min(context_score, 128000)
-            return (-fit, -quality, -smart_score, 0 if is_free else 1, -context_score)
+            return (*demote(m), -fit, -quality, -smart_score, 0 if is_free else 1, -context_score)
 
         candidates.sort(key=router_score)
+        self.last_route_ms = round((time.perf_counter() - route_started) * 1000, 2)
         return [m.id for m in candidates]

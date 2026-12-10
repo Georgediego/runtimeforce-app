@@ -22,6 +22,8 @@ from app.core.security.entitlements import tool_feature_key, provider_feature_ke
 from app.tools.desktop_control_service import desktop_control_service
 
 from app.services.memory.token_estimator import estimate_tokens
+from app.services.memory import memory_retrieval_service as memory_retrieval
+from app.services.llm.task_profile import plan_context, profile_task
 from app.services.agent.context_guard import (
     UsageMeter, cap_history_message, cap_memory_context, estimate_output_tokens, expire_screenshots,
 )
@@ -31,6 +33,8 @@ MAX_AGENT_ITERATIONS = 25
 # Global cap on model requests per task (all candidates, all iterations) so a
 # task can never retry forever; ends with a clear message.
 MAX_MODEL_ATTEMPTS_PER_TASK = 40
+# Rough size of the fixed runtime directives in the system prompt (R7.5 plan).
+CORE_DIRECTIVE_TOKENS = 500
 NO_LOCK_SENTINELS = (None, "", "auto")
 
 # Master Directive enforcing 100% empirical verification and zero flattery
@@ -539,6 +543,32 @@ class AgentLoopCoordinator:
             else:
                 lines.extend(f"• {provider}/{name}: {reason}" for name, reason in sorted(entries))
         return "\n".join(lines)
+
+    def _repack_memory_for_candidate(
+        self, messages: List[Dict[str, Any]], memory_text: str, memory_candidates: List[Dict[str, Any]],
+        request_plan: Any, model_id: str, provider: str,
+    ) -> List[Dict[str, Any]]:
+        """R7.5: size the memory pack for this candidate instead of dropping it whole when it does not fit."""
+        if not memory_text or not memory_candidates or not messages or messages[0].get("role") != "system":
+            return messages
+        system = str(messages[0].get("content") or "")
+        if memory_text not in system:
+            return messages
+        limit = self._request_limit_for_model(model_id, provider)
+        if request_plan is not None:
+            fit = request_plan.fit(limit)
+            if "memory" not in fit["shrunk"]:
+                return messages  # the pack already fits this candidate
+            budget = int(fit["memory_budget"])
+        else:
+            budget = limit // 5
+        budget = max(0, min(budget, int(limit * 0.25), 3000))
+        repacked, _nodes, _tokens = memory_retrieval.pack(memory_candidates, budget)
+        if repacked == memory_text:
+            return messages
+        first = dict(messages[0])
+        first["content"] = system.replace(memory_text, repacked)
+        return [first, *messages[1:]]
 
     def _ensure_failure_recorded(self, model_id: str, provider: str, error_details: Any) -> None:
         """Report a failed attempt unless the orchestrator already did (no double counting)."""
@@ -1265,6 +1295,7 @@ class AgentLoopCoordinator:
             self._conversation_repo.append_trace(session_id, "PHASE", "Retrieving context...")
 
         memory_context_str = ""
+        memory_candidates: List[Dict[str, Any]] = []
         if self._context_builder and not desktop_task_requested and not browser_vision_task_requested:
             try:
                 # Memory retrieval precedes model routing: independent of provider and orchestrator mode.
@@ -1326,6 +1357,7 @@ class AgentLoopCoordinator:
                     await asyncio.gather(context_task, return_exceptions=True)
                     raise
                 memory_context_str = cap_memory_context(context_res.get("compiled_memory_context", ""))
+                memory_candidates = context_res.get("memory_candidates") or []
                 active_memory_ids = context_res.get("active_node_ids", [])
                 yield {
                     "status": "memory_graph",
@@ -1411,8 +1443,24 @@ class AgentLoopCoordinator:
             except Exception:
                 pass
 
+        task_profile = profile_task(
+            user_prompt,
+            [str((t.get("function") or {}).get("name") or "") for t in (allowed_tools or [])],
+            needs_vision=bool(desktop_task_requested),
+        )
+        request_plan = plan_context(
+            str(proj_context or "") + str(proj_rules or ""),
+            allowed_tools, recent_history[-6:] if isinstance(recent_history, list) else [],
+            memory_context_str, user_prompt, task_profile,
+            attachments=1 if desktop_task_requested else 0,
+            base_system_tokens=CORE_DIRECTIVE_TOKENS,
+        )
+        logger.info("[AgentCoordinator] TASK PROFILE session=%s %s plan=%s", session_id,
+                    task_profile.as_dict(), request_plan.as_dict())
         if self._llm_router:
             try:
+                if self._quota_tracker is not None:
+                    self._llm_router.quota_tracker = self._quota_tracker
                 routed_model_ids = self._llm_router.build_route(
                     strategy=strategy_upper,
                     model_lock=model_lock if strategy_upper == "MANUAL" else None,
@@ -1425,6 +1473,8 @@ class AgentLoopCoordinator:
                     preferred_capabilities=routing_capabilities,
                     task_type=routing_task_type,
                     allowed_model_tiers=allowed_model_tiers,
+                    profile=task_profile,
+                    request_plan=request_plan,
                 )
                 for mid in routed_model_ids:
                     prov = mid.split("/", 1)[0] if "/" in mid else "unknown"
@@ -1754,8 +1804,11 @@ class AgentLoopCoordinator:
                 # The role selected for this task is used consistently in trace/UI events.
                 current_step_role = routing_role
 
+                candidate_messages = self._repack_memory_for_candidate(
+                    agent_messages, memory_context_str, memory_candidates, request_plan, model_id, provider,
+                )
                 request_messages, request_tokens, request_limit, removed_history = self._prepare_messages_for_model(
-                    agent_messages, model_id, provider, model_tools
+                    candidate_messages, model_id, provider, model_tools
                 )
                 # First recovery tier: compact tool descriptions without changing
                 # tool names, argument schemas, task text, or execution state.
