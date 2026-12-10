@@ -69,3 +69,11 @@ Measured on the real loop with fake providers (`tests/test_context_cost_guard.py
 | same task, bytes sent to providers | 1.72 MB | 0.52 MB |
 | 15-step task with 32 KB tool output per step | completed, max request 6.7k tokens (Groq limit 7k), 68k tokens total | same, now counted by the meter |
 | runaway task | bounded only by iteration/tool caps | stops at the task budget |
+
+## R5 process health (2026-12-10)
+
+- Soak (`tests/test_process_health.py`): 50 consecutive mocked tasks after a 10-task warm-up on one coordinator with a real SQLCipher DB: RSS +0.2 MB, threads 2→2, open files 9→9, DB +200 KB (chat rows). Per-process maps (usage meter, cooldowns) are bounded. No leak found.
+- Unhandled exception inside the agent loop: before, it escaped to the WebSocket handler, which sent the raw exception text (e.g. `'unexpected'`), closed the socket and saved nothing. After, `run_agent_loop` ends the task with "The task stopped because of an internal error (KeyError)…", saves it to the chat and emits `done`.
+- `/health` runs the self-check: database, data directory writable, encryption key, provider configuration (count only), UI files, process stats. 200 with `ok`/`degraded`, 503 with `fail`. No secret values.
+- Startup self-check: a fatal check stops startup with one readable line ("RuntimeForce cannot start. database: …").
+- systemd: restart delay 5 s growing to 120 s, at most 10 starts per 10 minutes. New installs get it from the installer (server dev, not deployed yet) and the .deb unit; existing installs get a drop-in `~/.config/systemd/user/runtimeforce-app.service.d/10-restart-policy.conf` written by the app at startup.

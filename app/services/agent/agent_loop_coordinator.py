@@ -892,7 +892,39 @@ class AgentLoopCoordinator:
         t_lower = text.lower()
         return any(re.search(pat, t_lower) for pat in REFUSAL_PATTERNS)
 
-    async def run_agent_loop(
+    async def run_agent_loop(self, session_id: str, *args, **kwargs) -> AsyncGenerator[Dict[str, Any], None]:
+        """Run a task; any unexpected exception ends it with a clear message, never a silent stall."""
+        stream = self._run_agent_loop_unguarded(session_id, *args, **kwargs)
+        finished = False
+        try:
+            async for event in stream:
+                if event.get("status") == "done":
+                    finished = True
+                yield event
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.exception("[AgentCoordinator] UNHANDLED session=%s", session_id)
+            err_msg = (
+                f"The task stopped because of an internal error ({type(exc).__name__}). "
+                "Nothing else will run for this request; you can retry it. "
+                "If it happens again, send the diagnostics bundle from Settings."
+            )
+            if self._conversation_repo:
+                try:
+                    self._persist_failed_task_message(
+                        session_id=session_id, user_id=kwargs.get("user_id", "default_user"),
+                        project_id=kwargs.get("project_id"), error_text=err_msg,
+                    )
+                except Exception:
+                    logger.debug("Could not persist internal-error message", exc_info=True)
+            yield {"status": "error", "error_code": "INTERNAL_ERROR", "error": err_msg}
+            if not finished:
+                yield {"status": "done"}
+        finally:
+            await stream.aclose()
+
+    async def _run_agent_loop_unguarded(
         self,
         session_id: str,
         messages: List[Dict[str, Any]],

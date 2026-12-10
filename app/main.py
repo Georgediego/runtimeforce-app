@@ -1,6 +1,7 @@
 """
 RuntimeForce IDE — FastAPI main application entry point with LiteLLM & HuggingFace Log Suppression.
 """
+import asyncio
 import os
 import re
 import base64
@@ -21,6 +22,7 @@ os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 
 from fastapi import FastAPI, Request, Response, BackgroundTasks, HTTPException
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from fastapi.middleware.cors import CORSMiddleware
@@ -55,11 +57,28 @@ logging.basicConfig(
 # logger level explicitly so RF_LOG_LEVEL still takes effect in that case.
 logging.getLogger().setLevel(LOG_LEVEL)
 
+from app.core.self_check import fatal_summary, run_self_check
+from app.core.service_unit import ensure_restart_policy
+
 logger = logging.getLogger("runtimeforce.main")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("🚀 RuntimeForce IDE starting... (log level: %s)", LOG_LEVEL_NAME)
+    report = run_self_check(container)
+    for check in report["checks"]:
+        logger.info("[SelfCheck] %s: %s (%s)", check["name"], check["state"], check["detail"])
+    if report["status"] == "fail":
+        message = fatal_summary(report)
+        logger.critical(message)
+        print(message, file=sys.stderr, flush=True)
+        raise RuntimeError(message)
+    if os.environ.get("INVOCATION_ID"):  # running under systemd
+        try:
+            policy = await asyncio.to_thread(ensure_restart_policy)
+            logger.info("[SelfCheck] systemd restart policy: %s", policy)
+        except Exception as exc:
+            logger.warning("[SelfCheck] could not install the restart policy: %s", exc)
     yield
     logger.info("🛑 RuntimeForce IDE shutting down...")
     try:
@@ -395,4 +414,5 @@ async def index(request: Request):
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "service": "runtimeforce-app"}
+    report = await asyncio.to_thread(run_self_check, container)
+    return JSONResponse(report, status_code=503 if report["status"] == "fail" else 200)
