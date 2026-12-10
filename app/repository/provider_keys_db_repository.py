@@ -44,6 +44,12 @@ class ProviderKeysDBRepository:
         )
         conn.commit()
 
+    def list_user_ids(self) -> List[str]:
+        """User ids that have provider keys (no key material)."""
+        rows = self.db.get_connection().execute(
+            "SELECT user_id, count(*) AS n FROM provider_keys GROUP BY user_id ORDER BY n DESC").fetchall()
+        return [str(r["user_id"]) for r in rows if r["user_id"]]
+
     def get_all_provider_keys(self, user_id: str) -> Dict[str, str]:
         conn = self.db.get_connection()
         cur = conn.cursor()
