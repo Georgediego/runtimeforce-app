@@ -56,6 +56,7 @@ from app.services.agent.architect_agent_service import ArchitectAgentService
 from app.services.agent.role_router_service import RoleRouterService
 from app.services.agent.agent_loop_coordinator import AgentLoopCoordinator
 from app.services.agent.context_guard import UsageMeter
+from app.services.memory.memory_compaction_service import MemoryCompactionService
 
 # Git & OAuth Services
 from app.services.git.github_api_service import GitHubApiService
@@ -156,12 +157,14 @@ class ApplicationContainer:
             embeddings_repo=self.embeddings_repo
         )
         self.file_intelligence_service = FileIntelligenceService(graph_memory=self.graph_memory_service)
+        self.memory_compaction_service = MemoryCompactionService(self.graph_repo, self.embeddings_repo)
         self.context_builder_service = ContextBuilderService(
             graph_memory=self.graph_memory_service,
             decision_repo=self.decision_repo,
             graph_traversal=self.graph_traversal_service,
             context_cache=self.context_cache_service,
-            embeddings_repo=self.embeddings_repo
+            embeddings_repo=self.embeddings_repo,
+            compaction=self.memory_compaction_service,
         )
         self.decision_recorder_service = DecisionRecorderService(
             decision_repo=self.decision_repo,

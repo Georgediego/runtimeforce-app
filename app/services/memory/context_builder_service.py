@@ -28,7 +28,9 @@ class ContextBuilderService(IContextBuilder):
         graph_traversal: GraphTraversalService,
         context_cache: ContextCacheService,
         embeddings_repo: EmbeddingsDBRepository,
+        compaction: Optional[Any] = None,
     ):
+        self.compaction = compaction
         self.graph_memory = graph_memory
         self.decision_repo = decision_repo
         self.graph_traversal = graph_traversal
@@ -81,61 +83,40 @@ class ContextBuilderService(IContextBuilder):
         # created, so graph traversal cannot jump into another chat session.
         persist_started = await begin(
             "graph_persist", "Persisting project memory graph",
-            "Updating the current conversation and query nodes",
+            "Updating the current conversation node",
         )
         graph_persisted = False
         session_node_id = ""
-        query_key = None
-        query_node_id = None
+        session_attributes: Dict[str, Any] = {}
         try:
             session_key = hashlib.sha256(f"{user_id}:{project_id}:{session_id}".encode("utf-8")).hexdigest()[:24]
             session_node_id = f"session-{session_key}"
-            query_key = hashlib.sha256(
-                f"{user_id}:{project_id}:{session_id}:{time.time_ns()}".encode("utf-8")
-            ).hexdigest()[:24]
-            query_node_id = f"memory-query-{query_key}"
+            # M0: no per-prompt nodes. The session's single Conversation node holds
+            # the latest prompt and, below, the latest retrieval.
+            session_attributes = {
+                "source": "orchestrator_context",
+                "session_id": session_id,
+                "last_prompt": (user_prompt or "")[:2000],
+                "selected_memory_nodes": 0,
+            }
             self.graph_memory.record_entity(
                 node_id=session_node_id,
                 user_id=user_id,
                 project_id=project_id,
                 node_type="Conversation",
                 label=(user_prompt or "Conversation context")[:120],
-                attributes={
-                    "source": "orchestrator_context",
-                    "session_id": session_id,
-                    "last_prompt": (user_prompt or "")[:2000],
-                    "selected_memory_nodes": 0,
-                },
-            )
-            self.graph_memory.record_entity(
-                node_id=query_node_id,
-                user_id=user_id,
-                project_id=project_id,
-                node_type="MemoryQuery",
-                label=(user_prompt or "Memory query")[:120],
-                attributes={
-                    "source": "orchestrator_memory_query",
-                    "session_id": session_id,
-                    "prompt_excerpt": (user_prompt or "")[:1000],
-                },
-            )
-            self.graph_memory.graph_repo.add_edge(
-                edge_id=f"edge-query-{query_key}",
-                source_id=session_node_id,
-                target_id=query_node_id,
-                relation_type="CONTAINS_QUERY",
-                weight=1.0,
+                attributes=session_attributes,
             )
             graph_persisted = True
         except Exception:
             logger.exception("Failed to persist project/session graph footprint")
         await record(
             "graph_persist", "Persisting project memory graph",
-            "Session conversation nodes saved" if graph_persisted else "Graph persistence failed; see local service log",
+            "Session conversation node saved" if graph_persisted else "Graph persistence failed; see local service log",
             persist_started,
-            active_node_ids=[value for value in (session_node_id, query_node_id) if value] if graph_persisted else [],
-            node_count=2 if graph_persisted else 0,
-            edge_count=1 if graph_persisted else 0,
+            active_node_ids=[session_node_id] if graph_persisted else [],
+            node_count=1 if graph_persisted else 0,
+            edge_count=0,
         )
 
         stage_started = await begin("intent", "Intent analysis", "Extracting search terms from the prompt")
@@ -281,27 +262,31 @@ class ContextBuilderService(IContextBuilder):
             trimmed_tokens = TokenBudgetAllocator.estimate_tokens(compiled_context)
             logger.info(f"Context trimmed from {initial_tokens} to {trimmed_tokens} tokens for max_context_tokens={max_context_tokens}")
 
-        # Persist the actual retrieval result as graph edges for this memory query.
-        matched_ids = []
-        for node in selected_nodes[:12]:
-            matched_id = str(node.get("id") or "")
-            if not matched_id:
-                continue
-            matched_ids.append(matched_id)
-            if query_node_id:
-                try:
-                    edge_suffix = hashlib.sha256(matched_id.encode("utf-8")).hexdigest()[:12]
-                    self.graph_memory.graph_repo.add_edge(
-                        edge_id=f"edge-query-{query_key}-{edge_suffix}",
-                        source_id=query_node_id,
-                        target_id=matched_id,
-                        relation_type="RETRIEVED",
-                        weight=float(node.get("traversal_weight") or 1.0),
-                    )
-                except Exception:
-                    logger.exception("Failed to link memory query %s to node %s", query_node_id, matched_id)
+        # M0: the latest retrieval is one rolling record on the session node,
+        # not a new node plus edges per prompt.
+        matched_ids = [str(node.get("id")) for node in selected_nodes[:12] if node.get("id")]
+        if graph_persisted:
+            try:
+                session_attributes.update({
+                    "selected_memory_nodes": len(matched_ids),
+                    "last_retrieval": {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "node_ids": matched_ids},
+                })
+                self.graph_memory.graph_repo.add_node(
+                    session_node_id, user_id, project_id, "Conversation",
+                    (user_prompt or "Conversation context")[:120], session_attributes,
+                )
+            except Exception:
+                logger.exception("Failed to record the latest retrieval for session %s", session_id)
+        compaction_result = {}
+        if self.compaction is not None:
+            try:
+                compaction_result = await asyncio.to_thread(
+                    self.compaction.maybe_compact, user_id, project_id, session_id,
+                )
+            except Exception:
+                logger.exception("Memory compaction failed for session %s", session_id)
 
-        active_node_ids = [value for value in (query_node_id,) if value] + matched_ids
+        active_node_ids = ([session_node_id] if session_node_id else []) + matched_ids
         active_edge_ids = []
         if active_node_ids:
             placeholders = ",".join("?" for _ in active_node_ids)
@@ -338,5 +323,6 @@ class ContextBuilderService(IContextBuilder):
                 "selected_nodes": len(active_node_ids),
                 "decisions": len(decisions),
                 "context_tokens": initial_tokens,
+                "compaction": compaction_result,
             },
         }
