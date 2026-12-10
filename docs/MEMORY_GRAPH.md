@@ -13,3 +13,27 @@
 | edges | 3,081 | 276 |
 | DB size | 1.84 MB | 0.70 MB |
 | time for 200 prompts | 14.8 s | 7.5 s |
+
+# Need-to-know retrieval (R7.2, 2026-12-10)
+
+Implemented in `app/services/memory/memory_retrieval_service.py` and `ContextBuilderService`:
+1. Gate: greetings, acknowledgements and prompts without content words get no memory; references to earlier work ("as before", "снова", "the error above") force retrieval.
+2. Seeds: hybrid search top 8 plus an FTS5 keyword step (`memory_fts`, external content over `node_embeddings`, kept in sync by triggers; the 3 longest content terms, prefix match for Russian inflection). The old per-keyword `LIKE '%kw%'` scans over JSON are gone.
+3. Relevance floors: absolute 0.34 and relative 0.5 × best. Relevance is content-word overlap with a crude stem, plus the vector score only when it is strong. Below the floor a node is excluded, not just ranked lower.
+4. Expansion only from seeds above the floor: depth 1, depth 2 for debugging/architecture prompts, never through the session hub node, at most 5 neighbours per node; neighbours must pass a lower floor (0.25).
+5. Rerank: relevance first; freshness, importance and usage only break ties (weight 0.1). Near-duplicates (word Jaccard > 0.8) are dropped.
+6. Packing: whole nodes under a hard token budget (the caller's `max_context_tokens`, 3000 from the coordinator): L1 (label + 200 chars) for every selected node, the top 3 upgraded to L2 (1500 chars) while the budget allows; a node is never cut. Token counts use the language-aware estimator (`token_estimator.py`).
+7. Per-request metrics in the builder result (`metrics`): gate decision, memory tokens, nodes injected, L2 nodes, assembly time.
+
+Fixture `tests/memory_fixture.py`: one session with 5 topics (English and Russian) and 40 noise messages; 5 content prompts and 5 trivial ones.
+
+| | Before | After |
+| --- | --- | --- |
+| memory tokens per content prompt (mean) | 1,095 | 156 |
+| nodes injected per content prompt | 11 | 2.8 |
+| precision (share of injected nodes on the asked topic) | 0.31 | 1.00 |
+| recall (share of the topic's nodes injected) | 0.89 | 0.74 |
+| memory tokens for trivial prompts (median) | 1,375 | 0 |
+| assembly p95 | 23 ms | 13 ms |
+
+Recall is lower by design (small, precise pack); the pull tools `memory_search` / `memory_expand` (R7.6, planned) are meant to recover the rest on demand. Planned, not done yet: per-node token counts stored at index time (R7.3), stale-file detection by content hash.

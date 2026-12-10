@@ -21,6 +21,24 @@ CREATE TABLE IF NOT EXISTS memory_embedding_meta (
 );
 """
 
+# R7.2: keyword retrieval through FTS5 instead of LIKE '%kw%' scans over JSON.
+FTS_SCHEMA = """
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
+    text_content, content='node_embeddings', content_rowid='rowid',
+    tokenize='unicode61 remove_diacritics 2'
+);
+CREATE TRIGGER IF NOT EXISTS memory_fts_ai AFTER INSERT ON node_embeddings BEGIN
+    INSERT INTO memory_fts(rowid, text_content) VALUES (new.rowid, new.text_content);
+END;
+CREATE TRIGGER IF NOT EXISTS memory_fts_ad AFTER DELETE ON node_embeddings BEGIN
+    INSERT INTO memory_fts(memory_fts, rowid, text_content) VALUES ('delete', old.rowid, old.text_content);
+END;
+CREATE TRIGGER IF NOT EXISTS memory_fts_au AFTER UPDATE OF text_content ON node_embeddings BEGIN
+    INSERT INTO memory_fts(memory_fts, rowid, text_content) VALUES ('delete', old.rowid, old.text_content);
+    INSERT INTO memory_fts(rowid, text_content) VALUES (new.rowid, new.text_content);
+END;
+"""
+
 class EmbeddingsDBRepository(IEmbeddingSearch):
     def __init__(self, db_manager: DatabaseConnectionManager, embedding_engine: IEmbeddingEngine):
         self.db = db_manager
@@ -32,6 +50,63 @@ class EmbeddingsDBRepository(IEmbeddingSearch):
         conn.executescript(SCHEMA)
         conn.commit()
         self._ensure_stable_vectors()
+        self.fts_available = self._ensure_fts()
+
+    def _ensure_fts(self) -> bool:
+        conn = self.db.get_connection()
+        try:
+            existed = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_fts'"
+            ).fetchone()
+            conn.executescript(FTS_SCHEMA)
+            if not existed:
+                conn.execute("INSERT INTO memory_fts(memory_fts) VALUES ('rebuild')")
+            conn.commit()
+            return True
+        except Exception as exc:
+            logger.warning("FTS5 unavailable; keyword memory search disabled: %s", exc)
+            return False
+
+    @staticmethod
+    def _fts_query(terms: List[str]) -> str:
+        parts = []
+        for term in terms:
+            clean = re.sub(r"[^\w.-]", "", term)
+            if len(clean) < 3:
+                continue
+            # Prefix match tolerates Russian and English inflection.
+            stem = clean[:max(4, len(clean) - 2)] if len(clean) >= 7 and re.search(r"[а-яё]", clean) else clean
+            parts.append('"' + stem.replace('"', "") + '"*')
+        return " OR ".join(parts)
+
+    def keyword_search(
+        self, terms: List[str], project_id: str, user_id: str, session_id: str, limit: int = 8,
+    ) -> List[Dict[str, Any]]:
+        """FTS5 lookup of the strongest terms inside one chat session."""
+        if not getattr(self, "fts_available", False) or not session_id:
+            return []
+        query = self._fts_query(terms)
+        if not query:
+            return []
+        try:
+            rows = self.db.get_connection().execute(
+                """
+                SELECT gn.id AS node_id, gn.label, gn.node_type, gn.attributes_json,
+                       gn.score_importance, gn.usage_count, gn.last_used_at,
+                       ne.text_content, bm25(memory_fts) AS rank
+                FROM memory_fts
+                JOIN node_embeddings AS ne ON ne.rowid = memory_fts.rowid
+                JOIN graph_nodes AS gn ON gn.id = ne.node_id
+                WHERE memory_fts MATCH ? AND gn.project_id = ? AND gn.user_id = ?
+                  AND json_extract(gn.attributes_json, '$.session_id') = ?
+                ORDER BY rank LIMIT ?
+                """,
+                (query, project_id, user_id, session_id, int(limit)),
+            ).fetchall()
+        except Exception as exc:
+            logger.warning("FTS memory search failed: %s", exc)
+            return []
+        return [dict(row) for row in rows]
 
     def _ensure_stable_vectors(self) -> None:
         """Rebuild legacy vectors once because Python hash() changes between processes."""
@@ -161,6 +236,8 @@ class EmbeddingsDBRepository(IEmbeddingSearch):
                 except (TypeError, ValueError):
                     vector_score = 0.0
             item["score"] = (0.65 * vector_score) + (0.35 * lexical_score)
+            item["vector_score"] = vector_score
+            item["lexical_score"] = lexical_score
             item.pop("vector_json", None)
             ranked.append(item)
 
