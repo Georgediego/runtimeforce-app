@@ -1,5 +1,28 @@
 ## [Unreleased]
 
+### Reliability (R1–R6)
+- Failure-injection suite: the real agent loop against fake Groq/OpenRouter/Gemini endpoints, 20 failure scenarios × 10 tasks. Before 182/200 runs ended with a completed task or a clear message (1 hang, 17 silent endings); now 200/200.
+- Failover: errors are classified (bad key, no access, quota, no credits, rate limit, server error, context length, interrupted stream, timeout). Retry-After and "try again in" are honoured (a 429 now pauses a model 21 s instead of 180 s), backoff has jitter, a bad key disables the provider with "update it in Settings → Providers", and a task stops after 40 model requests with a clear message.
+- Tool-call history works across providers: calls and results are paired, ids are made portable, Ollama gets object arguments. Adapter checks for 11 providers: 30/35 → 35/35 (fake wire formats).
+- Context and cost guard: memory and history caps, only the newest screenshot stays attached (a 6-screenshot task sends 0.52 MB instead of 1.72 MB), token budgets per task (600k) and per day (5M), configurable.
+- Process health: an unexpected error ends the task with a message instead of a stuck stream; startup self-check with /health 503 on fatal problems; systemd restart policy with backoff.
+- "Copy diagnostics" in Settings → Updates: versions, health, provider states, usage, quotas, memory size, recent log lines; secrets are redacted (test plants 19 secrets, 0 leak).
+
+### Routing and memory (R7)
+- Memory graph no longer grows without bound: duplicates merged, old sessions summarised, caps per session and project. A 200-prompt chat: 701 → 277 nodes, 1.84 → 0.70 MB.
+- Need-to-know memory: trivial prompts get no memory; others get the most relevant entries (hybrid vector + keyword search) packed to a budget. Memory per prompt 1,095 → 145 tokens, precision 0.31 → 1.00, recall 0.89 → 0.74.
+- Token counts use a real tokenizer (cl100k, offline) with a language-aware fallback; request estimate error +150% → +11%.
+- Provider quotas are learned from rate-limit headers and 429 bodies; requests that would exceed a window wait or go to another model (simulated Groq window: 10 → 0 rate-limit errors).
+- Task profile and context plan: models whose context window cannot fit even the shrunk request are skipped with the reason; models without quota headroom, weaker models for complex tasks and cloud models for prompts containing credentials are tried later; memory is repacked for small-window models instead of dropped.
+- `memory_search` and `memory_expand` tools let the agent pull more memory from the current chat (capped per call and per task).
+- Routing and memory metrics (estimate vs provider-reported usage, limit errors per 100 tasks, memory tokens, routing time) in the diagnostics bundle. Tokens per request in a memory-heavy chat: 1,472 → 672.
+
+### Offline
+- The offline verification key is refreshed while online (daily, and immediately when a new offline token is signed by an unknown key), so a server key rotation no longer breaks offline use. After a rotation the previous key only verifies older tokens, for at most 30 days.
+
+### Release
+- The version lives in `app/config.py`; `scripts/set_version.py` (run by semantic-release) updates it, `debian/changelog`, this file and the packaging README; a test checks they agree.
+
 ### Interface refresh (2.1)
 - First run: the empty chat explains what the operator does, offers example tasks and, when no model is connected, a "connect a model" step that opens Providers.
 - Accessibility: navigation icons are real buttons with names, every control has an accessible name, visible keyboard focus everywhere, settings is a labelled dialog, smallest text is 11px, muted text meets WCAG AA (5.4:1 dark, 5.1:1 light), reduced-motion support.

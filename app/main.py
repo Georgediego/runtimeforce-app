@@ -59,6 +59,7 @@ logging.getLogger().setLevel(LOG_LEVEL)
 
 from app.core.self_check import fatal_summary, run_self_check
 from app.core.service_unit import ensure_restart_policy
+from app.config import config as app_config
 from app.services.support.diagnostics_bundle import install_log_capture
 
 install_log_capture()
@@ -102,8 +103,8 @@ async def lifespan(app: FastAPI):
         logger.warning(f"Browser cleanup failed: {e}")
 
 app = FastAPI(
-    title="RuntimeForce IDE",
-    version="2.0.1",
+    title=app_config.APP_NAME,
+    version=app_config.VERSION,
     docs_url=None,
     redoc_url=None,
     lifespan=lifespan,
