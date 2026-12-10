@@ -6,9 +6,34 @@ import { providersUIController } from "./providers_ui_controller.js";
 import { showToast, showConfirm } from "./toast_ui_controller.js";
 import { eventBus } from "../core/event_bus.js";
 import { updateNotificationService } from "../services/update_notification_service.js?v=updates-check-diagnostics-2";
-import { desktopControlApi } from "../core/api_http_client.js";
+import { desktopControlApi, supportApi } from "../core/api_http_client.js";
 
 export const settingsUIController = {
+    async copyDiagnostics() {
+        const button = document.getElementById("rf-diagnostics-copy-btn");
+        const status = document.getElementById("rf-diagnostics-status");
+        if (button) button.disabled = true;
+        if (status) status.textContent = "Collecting diagnostics...";
+        try {
+            const text = JSON.stringify(await supportApi.diagnostics(), null, 2);
+            try {
+                await navigator.clipboard.writeText(text);
+                if (status) status.textContent = "Copied. Paste it into the support chat.";
+            } catch {
+                const link = document.createElement("a");
+                link.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+                link.download = "runtimeforce-diagnostics.json";
+                link.click();
+                URL.revokeObjectURL(link.href);
+                if (status) status.textContent = "Clipboard unavailable: saved runtimeforce-diagnostics.json instead.";
+            }
+        } catch (error) {
+            if (status) status.textContent = `Could not collect diagnostics: ${error.message}`;
+        } finally {
+            if (button) button.disabled = false;
+        }
+    },
+
     init() {
         document.getElementById("close-settings-btn")?.addEventListener("click", () => this.close());
         const modal = document.getElementById("settings-modal");
@@ -33,6 +58,7 @@ export const settingsUIController = {
                 status.textContent = "GitHub is temporarily unavailable";
             }
         });
+        document.getElementById("rf-diagnostics-copy-btn")?.addEventListener("click", () => this.copyDiagnostics());
         document.getElementById("clear-chat-btn")?.addEventListener("click", () => {
             const history = document.getElementById("chat-history");
             if (history) history.innerHTML = "";

@@ -77,3 +77,11 @@ Measured on the real loop with fake providers (`tests/test_context_cost_guard.py
 - `/health` runs the self-check: database, data directory writable, encryption key, provider configuration (count only), UI files, process stats. 200 with `ok`/`degraded`, 503 with `fail`. No secret values.
 - Startup self-check: a fatal check stops startup with one readable line ("RuntimeForce cannot start. database: …").
 - systemd: restart delay 5 s growing to 120 s, at most 10 starts per 10 minutes. New installs get it from the installer (server dev, not deployed yet) and the .deb unit; existing installs get a drop-in `~/.config/systemd/user/runtimeforce-app.service.d/10-restart-policy.conf` written by the app at startup.
+
+## R6 diagnostics bundle (2026-12-10)
+
+Settings → Software Updates → **Copy diagnostics** (`GET /api/v1/support/diagnostics`, login required, `no-store`). One JSON document: versions (app, commit, Python, LiteLLM, FastAPI, httpx, SQLCipher), the `/health` self-check, provider states and cooldowns, token usage, the last 100 warnings/errors from an in-memory log buffer, and the traces of the last 5 tasks (chat ids replaced by task-1…5). Prompts and file contents are not collected.
+
+Redaction (`app/services/support/diagnostics_bundle.py`): exact values of every provider key of every user, the master key (raw, hex, base64) and secret-looking environment variables; then patterns for API-key prefixes, bearer tokens, JWTs, PEM private keys, `name=value` with secret-looking names, credentials in URLs and query strings, and long opaque tokens; the home directory becomes `~`.
+
+`tests/test_diagnostics_bundle.py` plants secrets in provider keys, environment variables, provider errors, cooldown reasons, task traces and log lines (including a key with no recognizable shape) and checks that none appears in the bundle, while model names, retry times and error types stay readable.

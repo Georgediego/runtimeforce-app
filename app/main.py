@@ -59,6 +59,9 @@ logging.getLogger().setLevel(LOG_LEVEL)
 
 from app.core.self_check import fatal_summary, run_self_check
 from app.core.service_unit import ensure_restart_policy
+from app.services.support.diagnostics_bundle import install_log_capture
+
+install_log_capture()
 
 logger = logging.getLogger("runtimeforce.main")
 

@@ -262,6 +262,7 @@ export const auditApi = {
 };
 
 export const supportApi = {
+    diagnostics: () => request("/api/v1/support/diagnostics", { timeoutMs: 60000 }),
     createTicket: (subject, description, diagnostics = null) =>
         request("/api/v1/support/tickets", {
             method: "POST",
