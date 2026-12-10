@@ -25,6 +25,7 @@ from app.services.memory.token_estimator import estimate_tokens
 from app.services.memory import memory_retrieval_service as memory_retrieval
 from app.services.memory import memory_tools as memory_tool_module
 from app.services.llm.task_profile import plan_context, profile_task
+from app.services.agent.route_telemetry import LIMIT_ERROR_TYPES, RouteTelemetry
 from app.services.agent.context_guard import (
     UsageMeter, cap_history_message, cap_memory_context, estimate_output_tokens, expire_screenshots,
 )
@@ -107,8 +108,11 @@ class AgentLoopCoordinator:
         llm_router: Optional[LLMRouterService] = None,
         usage_meter: Optional[UsageMeter] = None,
         quota_tracker: Optional[Any] = None,
+        route_telemetry: Optional[RouteTelemetry] = None,
     ):
         self._quota_tracker = quota_tracker
+        self._telemetry = route_telemetry or RouteTelemetry()
+        self._task_stats: Dict[str, Dict[str, Any]] = {}
         self._orchestrator = orchestrator_service
         self._usage_meter = usage_meter or UsageMeter(path=None)
         self._architect_agent = architect_agent
@@ -957,10 +961,13 @@ class AgentLoopCoordinator:
         """Run a task; any unexpected exception ends it with a clear message, never a silent stall."""
         stream = self._run_agent_loop_unguarded(session_id, *args, **kwargs)
         finished = False
+        had_error = False
         try:
             async for event in stream:
                 if event.get("status") == "done":
                     finished = True
+                elif event.get("status") == "error":
+                    had_error = True
                 yield event
         except asyncio.CancelledError:
             raise
@@ -984,6 +991,15 @@ class AgentLoopCoordinator:
                 yield {"status": "done"}
         finally:
             await stream.aclose()
+            stats = self._task_stats.pop(session_id, None)
+            if stats is not None:
+                try:
+                    self._telemetry.record_task(
+                        outcome="error" if had_error else "ok", limit_errors=stats.get("limit_errors", 0),
+                        memory=stats.get("memory"), route_ms=stats.get("route_ms", 0.0),
+                        attempts=stats.get("attempts", 0))
+                except Exception:
+                    logger.debug("Task telemetry failed", exc_info=True)
 
     async def _run_agent_loop_unguarded(
         self,
@@ -1388,6 +1404,7 @@ class AgentLoopCoordinator:
                     raise
                 memory_context_str = cap_memory_context(context_res.get("compiled_memory_context", ""))
                 memory_candidates = context_res.get("memory_candidates") or []
+                self._task_stats.setdefault(session_id, {})["memory"] = context_res.get("metrics") or {}
                 active_memory_ids = context_res.get("active_node_ids", [])
                 yield {
                     "status": "memory_graph",
@@ -1773,6 +1790,9 @@ class AgentLoopCoordinator:
             agent_messages.append(cap_history_message({"role": m["role"], "content": m["content"]}))
         usage_task_id = f"{session_id}:{time.time_ns()}"
         memory_tool_usage: Dict[str, int] = {"calls": 0, "tokens": 0}
+        task_stats = self._task_stats.setdefault(session_id, {})
+        task_stats.update({"limit_errors": 0, "attempts": 0,
+                           "route_ms": float(getattr(self._llm_router, "last_route_ms", 0.0) or 0.0)})
 
         final_text = ""
         tool_execution_counts: Dict[str, int] = {}
@@ -1998,6 +2018,7 @@ class AgentLoopCoordinator:
                 has_chunk_error, error_details = False, ""
                 error_code = ""
                 error_retry_after = 0
+                attempt_usage: Dict[str, int] = {}
                 is_stream_dropped = False
                 candidate_output_chunks: List[Dict[str, Any]] = []
 
@@ -2024,6 +2045,10 @@ class AgentLoopCoordinator:
                         yield chunk
                     elif status == "tool_calls":
                         tool_calls = chunk.get("calls", [])
+                    elif status == "usage":
+                        attempt_usage = {"input": int(chunk.get("prompt_tokens") or 0),
+                                         "output": int(chunk.get("completion_tokens") or 0),
+                                         "latency_ms": int(chunk.get("latency_ms") or 0)}
                     elif status == "error":
                         has_chunk_error = True
                         error_details = chunk.get("error", "Unknown")
@@ -2050,6 +2075,22 @@ class AgentLoopCoordinator:
 
                 if self._quota_tracker is not None:
                     self._quota_tracker.release(provider, model_id, request_tokens)
+                attempt_error_type = ""
+                if has_chunk_error:
+                    try:
+                        from app.services.llm.llm_rotation_service import LLMRotationService
+                        attempt_error_type = LLMRotationService.classify_error(str(error_details or ""))
+                    except Exception:
+                        attempt_error_type = "generic"
+                    if attempt_error_type in LIMIT_ERROR_TYPES:
+                        task_stats["limit_errors"] = task_stats.get("limit_errors", 0) + 1
+                task_stats["attempts"] = task_stats.get("attempts", 0) + 1
+                self._telemetry.record_attempt(
+                    model=model_id, provider=provider, estimated_input=request_tokens,
+                    actual_input=attempt_usage.get("input", 0), actual_output=attempt_usage.get("output", 0),
+                    outcome="error" if has_chunk_error else "ok", error_type=attempt_error_type,
+                    latency_ms=attempt_usage.get("latency_ms", 0), profile=task_profile.as_dict(),
+                )
                 self._usage_meter.record(usage_task_id, output_tokens=estimate_output_tokens(
                     "".join(str(c.get("content") or "") for c in candidate_output_chunks), tool_calls,
                 ))
