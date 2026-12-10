@@ -9,7 +9,7 @@ The product must not be narrowed to an IDE, Digital Organizer, browser assistant
 - Local-first FastAPI runtime and encrypted task/state storage.
 - Agent orchestration and LiteLLM provider integration.
 - Implemented as agent tools: workspace files, terminal, Desktop Control (with Wayland portal consent).
-- Partially integrated: Git (no push/GitHub API tools), browser (isolated Chromium, no profile/downloads), SSH/SFTP (only the selected SSH workspace), memory (automatic retrieval, no explicit tool).
+- Partially integrated: Git (no push/GitHub API tools), browser (isolated Chromium, no profile/downloads), SSH/SFTP (only the selected SSH workspace), memory (automatic retrieval with a relevance gate, plus `memory_search`/`memory_expand` tools offered with workspace tools; scoped to the current chat; no UI or tool to edit or delete individual entries).
 - Confirmation gates for out-of-workspace file access, git commits, security-sensitive writes, and external website interactions; tool output is treated as untrusted data.
 - Not exposed: Ubuntu-first Digital Organizer service (its UI/API were retired; not an agent tool).
 - Planned: generic connected-service/API adapters.
