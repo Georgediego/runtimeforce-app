@@ -49,9 +49,9 @@ class LicenseService(ILicenseService):
             if not isinstance(data, dict) or not isinstance(data.get("features", {}), dict):
                 raise ValueError("Invalid entitlements response")
             offline_token = data.pop("offline_token", None)
-            store_offline_token(token, offline_token)
             if offline_token:
-                await ensure_public_key_pinned()
+                await ensure_public_key_pinned(offline_token)
+            store_offline_token(token, offline_token)
             result = {
                 **data,
                 "valid": True,
