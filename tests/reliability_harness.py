@@ -478,7 +478,7 @@ def run_one(task: Task, scenario: Scenario, monkeypatch) -> Result:
             outcome = "unclear_error"
         else:
             outcome = "silent"
-    return Result(task.name, scenario.name, outcome, duplicates, leak, message[:300], round(seconds, 2), dict(providers.calls))
+    return Result(task.name, scenario.name, outcome, duplicates, leak, message[:1000], round(seconds, 2), dict(providers.calls))
 
 
 def summarize(results: List[Result]) -> Dict[str, Any]:

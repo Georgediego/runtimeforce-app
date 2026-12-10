@@ -24,6 +24,9 @@ from app.tools.desktop_control_service import desktop_control_service
 logger = logging.getLogger("runtimeforce.service.agent.coordinator")
 
 MAX_AGENT_ITERATIONS = 25
+# Global cap on model requests per task (all candidates, all iterations) so a
+# task can never retry forever; ends with a clear message.
+MAX_MODEL_ATTEMPTS_PER_TASK = 40
 NO_LOCK_SENTINELS = (None, "", "auto")
 
 # Master Directive enforcing 100% empirical verification and zero flattery
@@ -527,6 +530,18 @@ class AgentLoopCoordinator:
             else:
                 lines.extend(f"• {provider}/{name}: {reason}" for name, reason in sorted(entries))
         return "\n".join(lines)
+
+    def _ensure_failure_recorded(self, model_id: str, provider: str, error_details: Any) -> None:
+        """Report a failed attempt unless the orchestrator already did (no double counting)."""
+        if not self._rotation_service:
+            return
+        reason_fn = getattr(self._rotation_service, "unavailability_reason", None)
+        if callable(reason_fn) and reason_fn(model_id):
+            return
+        try:
+            self._rotation_service.mark_model_failed(model_id, provider, str(error_details or "failed"))
+        except Exception:
+            logger.debug("[AgentCoordinator] Could not record failure for %s", model_id, exc_info=True)
 
     def _failure_reason(self, model_id: str, error_details: Any) -> str:
         """Human reason for a failed attempt, preferring the rotation service's classification."""
@@ -1547,6 +1562,7 @@ class AgentLoopCoordinator:
         completed_browser_tools: set[str] = set()
         total_tool_executions = 0
         active_specialist_index = 0
+        model_attempts = 0
         cooldown_providers = set()
         provider_failures = {}
         attempted_providers = set()
@@ -1699,6 +1715,22 @@ class AgentLoopCoordinator:
                     }
 
                 attempted_providers.add(provider)
+                model_attempts += 1
+                if model_attempts > MAX_MODEL_ATTEMPTS_PER_TASK:
+                    reasons = self._unavailable_models_message(model_notes) if model_notes else ""
+                    err_msg = (
+                        f"Stopped after {MAX_MODEL_ATTEMPTS_PER_TASK} model requests in this task to avoid an endless retry loop. "
+                        "Try again later, simplify the task, or select more models in Settings → Providers."
+                        + (f"\n{reasons}" if reasons else "")
+                    )
+                    logger.error("[AgentCoordinator] ATTEMPT CAP session=%s attempts=%s", session_id, model_attempts - 1)
+                    if self._conversation_repo:
+                        self._persist_failed_task_message(
+                            session_id=session_id, user_id=user_id, project_id=project_id, error_text=err_msg,
+                        )
+                    yield {"status": "error", "error_code": "MODEL_ATTEMPT_CAP", "error": err_msg}
+                    yield {"status": "done"}
+                    return
                 logger.info(
                     "[AgentCoordinator] MODEL TRY session=%s iteration=%s model=%s provider=%s strategy=%s",
                     session_id, iteration, model_id, provider, strategy_upper
@@ -1845,20 +1877,16 @@ class AgentLoopCoordinator:
                     # A quota/TPM limit is a provider-level transient failure, not
                     # a reason to expose an error or try more models on that provider.
                     cooldown_providers.add(provider)
-                    cooldown_seconds = max(60, int(error_retry_after or 0))
-                    provider_failures[provider] = f"rate limit reached; retry in ~{cooldown_seconds}s"
+                    # The orchestrator already reported this failure to the rotation
+                    # service, which chose the pause from Retry-After or backoff.
+                    cooldown_seconds = max(1, int(error_retry_after or 60))
+                    self._ensure_failure_recorded(model_id, provider, error_details)
+                    provider_failures[provider] = (
+                        self._failure_reason(model_id, error_details)
+                        if self._rotation_service else f"rate limit reached; retry in ~{cooldown_seconds}s"
+                    )
                     model_notes[model_id] = provider_failures[provider]
                     self._cooldown_models[model_id] = time.time() + cooldown_seconds
-                    if self._rotation_service:
-                        try:
-                            self._rotation_service.mark_model_failed(
-                                model_id, provider, "provider_rate_limit"
-                            )
-                        except Exception:
-                            logger.debug(
-                                "[AgentCoordinator] Could not persist rate-limit cooldown for %s",
-                                provider, exc_info=True,
-                            )
                     handoff_message = (
                         f"{provider}: rate limit reached; skipping the rest of this provider "
                         "and trying the next enabled provider."
@@ -1882,11 +1910,13 @@ class AgentLoopCoordinator:
                     continue
 
                 if is_stream_dropped:
-                    model_notes[model_id] = "the response stream was interrupted"
+                    self._ensure_failure_recorded(model_id, provider, error_details or "stream dropped")
+                    model_notes[model_id] = (
+                        self._failure_reason(model_id, error_details) if self._rotation_service
+                        else "the response stream was interrupted"
+                    )
                     logger.warning(f"[AgentCoordinator] Model {model_id} failed: {error_details}. Failing over.")
-                    self._cooldown_models[model_id] = time.time() + 300
-                    if self._rotation_service:
-                        self._rotation_service.mark_model_failed(model_id, provider, error_details or "stream_dropped")
+                    self._cooldown_models[model_id] = time.time() + max(1, int(error_retry_after or 60))
                     iteration_text = ""
                     active_specialist_index += 1
                     continue
@@ -1899,9 +1929,8 @@ class AgentLoopCoordinator:
                     err_msg = f"Model '{model_id}' returned empty response. Switching candidate..."
                     if self._conversation_repo:
                         self._conversation_repo.append_trace(session_id, "SKIP", err_msg)
-                    self._cooldown_models[model_id] = time.time() + 300
-                    if self._rotation_service:
-                        self._rotation_service.mark_model_failed(model_id, provider, failure_text)
+                    self._cooldown_models[model_id] = time.time() + max(1, int(error_retry_after or 60))
+                    self._ensure_failure_recorded(model_id, provider, failure_text)
                     model_notes[model_id] = (
                         self._failure_reason(model_id, failure_text) if failure_text != "empty_response"
                         else "returned an empty response"
@@ -1913,9 +1942,8 @@ class AgentLoopCoordinator:
                     iteration_success = True
                     break
 
-                self._cooldown_models[model_id] = time.time() + 300
-                if self._rotation_service:
-                    self._rotation_service.mark_model_failed(model_id, provider, error_details or "failed")
+                self._cooldown_models[model_id] = time.time() + max(1, int(error_retry_after or 60))
+                self._ensure_failure_recorded(model_id, provider, error_details or "failed")
                 model_notes[model_id] = self._failure_reason(model_id, error_details or "no response")
                 active_specialist_index += 1
 
