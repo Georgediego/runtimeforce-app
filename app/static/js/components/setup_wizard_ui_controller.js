@@ -138,7 +138,7 @@ export const setupWizardUIController = {
                 step1Desc.className = "text-[11px] text-amber-400 font-semibold";
             }
             if (step1Btn) {
-                step1Btn.textContent = "Configure Providers →";
+                step1Btn.textContent = "Add provider";
                 step1Btn.className = "px-3.5 py-1.5 rounded-lg bg-[var(--ide-accent)] text-black text-xs font-bold hover:brightness-110 cursor-pointer shadow-md";
             }
         }
@@ -171,7 +171,7 @@ export const setupWizardUIController = {
                 step2Desc.className = "text-[11px] text-amber-400 font-semibold";
             }
             if (step2Btn) {
-                step2Btn.textContent = "Configure Project →";
+                step2Btn.textContent = "Set up project";
                 step2Btn.className = "px-3.5 py-1.5 rounded-lg bg-[var(--ide-accent)] text-black text-xs font-bold hover:brightness-110 cursor-pointer shadow-md";
             }
         }
