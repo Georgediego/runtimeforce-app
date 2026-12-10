@@ -94,3 +94,14 @@ Redaction (`app/services/support/diagnostics_bundle.py`): exact values of every 
 - Limits are estimates; the R2 reactive failover remains the safety net. Quota windows are in the diagnostics bundle.
 
 Simulation (`tests/test_quota_tracker.py`): fake Groq enforcing 6000 tokens per minute with real-shaped headers and 429 text, 12 consecutive tasks inside one window: 429 responses 10 without the tracker, 0 with it; 12/12 tasks completed.
+
+## R7.5 TaskProfile and ContextPlan (2026-12-10)
+
+`app/services/llm/task_profile.py`, used by the coordinator before routing and by `LLMRouterService.build_route`.
+- TaskProfile (rules, 0.05 ms): complexity low/medium/high, tools needed and tool groups, vision, privacy (`sensitive` when the prompt carries a credential), expected output size, destructive intent (`rm -rf`, `drop table`, force push, "удали все…"; never low complexity).
+- ContextPlan: priced items (system, tool schemas, history, memory pack, prompt, screenshots, output reserve by expected size) and `fit(limit)` that shrinks memory, then history, then tools.
+- Router: excludes a model only when even the shrunk request (`minimum`) does not fit its context window (before: only the prompt length was checked), with "needs ~N tokens" in the reason. Soft ordering, never exclusion: models without quota headroom (R7.4) go last; for high complexity models with quality prior below 90 go after stronger ones; for sensitive prompts local models go first.
+- Coordinator: the memory pack is repacked per candidate to the budget its request limit leaves (`fit(limit)["memory_budget"]`, at most 25% of the limit and 3000 tokens) instead of the whole memory section being dropped when a small-window model is tried.
+- Overhead: profile + plan + route over 50 models p95 1.8 ms (route alone 1.3 ms); target was 30 ms.
+
+Planned, not done: per-step profile recomputation inside the loop, escalation to the next quality tier after a failed verification, privacy routing to an approved-provider list (today: local models are only preferred, not enforced), output reserve driving `max_tokens`.
