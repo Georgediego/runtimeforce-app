@@ -55,7 +55,7 @@ class ContextBuilderService(IContextBuilder):
                 rows = conn.execute(
                     """
                     SELECT n.id, n.label, n.node_type, n.attributes_json, n.score_importance,
-                           n.usage_count, n.last_used_at, ne.text_content, e.weight
+                           n.usage_count, n.last_used_at, ne.text_content, ne.token_count, e.weight
                     FROM graph_edges AS e
                     JOIN graph_nodes AS n ON n.id = CASE WHEN e.source_id=? THEN e.target_id ELSE e.source_id END
                     LEFT JOIN node_embeddings AS ne ON ne.node_id = n.id

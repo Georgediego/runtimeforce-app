@@ -6,6 +6,7 @@ Injects context into AI agent prompts via AgentContextBuilder.
 """
 
 from typing import Optional, Dict, Any, List
+from app.services.memory.token_estimator import estimate_tokens
 import logging
 from datetime import datetime
 
@@ -134,7 +135,7 @@ class ProjectContextService:
             Validation result dictionary
         """
         # Rough token estimation (4 chars ≈ 1 token)
-        estimated_tokens = len(context_prompt) // 4
+        estimated_tokens = estimate_tokens(context_prompt)
 
         is_within_limit = estimated_tokens <= max_tokens
 
@@ -194,7 +195,7 @@ class ProjectContextService:
         # Calculate tokens per section
         section_tokens = []
         for section in sections:
-            tokens = len(section['content']) // 4
+            tokens = estimate_tokens(section["content"])
             section_tokens.append({
                 **section,
                 'tokens': tokens,

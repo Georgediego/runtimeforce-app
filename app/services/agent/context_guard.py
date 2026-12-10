@@ -81,7 +81,8 @@ def expire_screenshots(messages: List[Dict[str, Any]], keep: int = MAX_ATTACHED_
 
 def estimate_output_tokens(text: str, tool_calls: Optional[List[Dict[str, Any]]] = None) -> int:
     payload = str(text or "") + json.dumps(tool_calls or [], ensure_ascii=False, default=str)
-    return int(len(payload) / 2.2) + 8
+    from app.services.memory.token_estimator import estimate_tokens
+    return estimate_tokens(payload) + 8
 
 
 class UsageMeter:

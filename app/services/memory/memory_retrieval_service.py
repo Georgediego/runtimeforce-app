@@ -213,6 +213,9 @@ def pack(nodes: Sequence[Dict[str, Any]], budget_tokens: int) -> Tuple[str, List
     for index, (node, level) in enumerate(chosen):
         if upgraded >= MAX_L2 or level != 1:
             continue
+        stored = int(node.get("token_count") or 0)
+        if stored and stored > (budget_tokens - used) * 3 + L2_CHARS:
+            continue  # per-node count from index time: far too big to consider
         extra = estimate_tokens(render(node, 2)) - estimate_tokens(render(node, 1))
         if extra > 0 and used + extra <= budget_tokens:
             chosen[index] = (node, 2)

@@ -73,7 +73,7 @@ def test_oversized_active_prompt_is_not_silently_truncated():
     coordinator = _coordinator(max_input_tokens=1200)
     messages = [
         {"role": "system", "content": "system rules"},
-        {"role": "user", "content": "current task " + ("important " * 1000)},
+        {"role": "user", "content": "current task " + ("important " * 2000)},
     ]
     prepared, estimate, limit, removed = coordinator._prepare_messages_for_model(
         messages, "groq/test-model", "groq", []
@@ -109,7 +109,7 @@ def test_context_compaction_reduces_many_small_tool_results():
         {"role": "system", "content": "Core rules"},
         {"role": "user", "content": "Create app and verify it"},
         *[
-            {"role": "tool", "tool_call_id": f"tool-{i}", "content": f"RESULT-{i}-START " + ("output " * 500) + f" RESULT-{i}-END"}
+            {"role": "tool", "tool_call_id": f"tool-{i}", "content": f"RESULT-{i}-START " + ("output " * 1200) + f" RESULT-{i}-END"}
             for i in range(5)
         ],
     ]
@@ -218,7 +218,7 @@ def test_prompt_compaction_reserves_minimum_output_tokens():
         {
             "role": "system",
             "content": "Core rules.\n\n### KNOWLEDGE GRAPH & DECISION MEMORY:\n"
-                       + ("memory " * 7400),
+                       + ("memory " * 19500),
         },
         {"role": "user", "content": "current task"},
     ]

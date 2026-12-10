@@ -26,9 +26,8 @@ class TokenBudgetAllocator:
 
     @staticmethod
     def estimate_tokens(text: str) -> int:
-        if not text:
-            return 0
-        return len(text) // 4
+        from app.services.memory.token_estimator import estimate_tokens
+        return estimate_tokens(text)
 
     @staticmethod
     def get_provider_safe_budget(provider: str) -> int:
