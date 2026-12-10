@@ -606,7 +606,100 @@ class AgentLoopCoordinator:
         tools: Optional[List[Dict[str, Any]]],
     ) -> tuple[List[Dict[str, Any]], int, int, int]:
         prepared, estimate, limit, removed = self._prune_messages_for_model(messages, model_id, provider, tools)
+        prepared = self._normalize_tool_history(prepared, provider)
         return self._with_gemini_thought_signatures(prepared, provider), estimate, limit, removed
+
+    _SAFE_TOOL_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+
+    @classmethod
+    def _portable_tool_id(cls, tool_id: str) -> str:
+        """An id every provider accepts (OpenAI: <= 40 chars; Anthropic: [A-Za-z0-9_-])."""
+        tool_id = str(tool_id or "")
+        if cls._SAFE_TOOL_ID.match(tool_id):
+            return tool_id
+        base = tool_id.split("__thought__", 1)[0]
+        if cls._SAFE_TOOL_ID.match(base):
+            return base
+        return "call_" + hashlib.sha256(tool_id.encode("utf-8")).hexdigest()[:24]
+
+    @classmethod
+    def _normalize_tool_history(cls, messages: List[Dict[str, Any]], provider: str) -> List[Dict[str, Any]]:
+        """Make tool-call history valid for the target provider without touching stored history.
+
+        * every assistant tool call is answered by a tool message and every tool
+          message answers an earlier call (context pruning can break pairs);
+          an orphan result becomes a plain note, an unanswered call is dropped;
+        * call ids become portable for non-Gemini providers (LiteLLM embeds the
+          Gemini thought signature in the id, which OpenAI and others reject);
+        * Ollama (native /api/chat) gets JSON-object arguments and no provider metadata.
+        """
+        provider = (provider or "").lower()
+        keep_ids = provider in ("gemini", "vertex_ai", "vertex_ai_beta")
+        local_native = provider == "ollama"
+
+        answered = set()
+        pending: set = set()
+        for message in messages:
+            if message.get("role") == "assistant":
+                pending = {str(c.get("id")) for c in message.get("tool_calls") or [] if c.get("id")}
+            elif message.get("role") == "tool" and str(message.get("tool_call_id")) in pending:
+                answered.add(str(message.get("tool_call_id")))
+
+        result: List[Dict[str, Any]] = []
+        open_calls: set = set()
+        for message in messages:
+            role = message.get("role")
+            if role == "assistant" and message.get("tool_calls"):
+                calls = []
+                for call in message["tool_calls"]:
+                    original_id = str(call.get("id") or "")
+                    if original_id not in answered:
+                        continue
+                    call = dict(call)
+                    function = dict(call.get("function") or {})
+                    if not keep_ids:
+                        call["id"] = cls._portable_tool_id(original_id)
+                    if local_native:
+                        arguments = function.get("arguments")
+                        if isinstance(arguments, str):
+                            try:
+                                arguments = json.loads(arguments) if arguments.strip() else {}
+                            except json.JSONDecodeError:
+                                arguments = {"raw": arguments}
+                        function["arguments"] = arguments if isinstance(arguments, dict) else {}
+                        call.pop("provider_specific_fields", None)
+                        call.pop("extra_content", None)
+                    call["function"] = function
+                    calls.append(call)
+                open_calls = {str(c.get("id")) for c in calls}
+                message = dict(message)
+                if calls:
+                    message["tool_calls"] = calls
+                else:
+                    message.pop("tool_calls", None)
+                    if not str(message.get("content") or "").strip():
+                        continue
+                result.append(message)
+                continue
+            if role == "tool":
+                original_id = str(message.get("tool_call_id") or "")
+                target_id = original_id if keep_ids else cls._portable_tool_id(original_id)
+                if original_id in answered and target_id in open_calls:
+                    message = dict(message)
+                    message["tool_call_id"] = target_id
+                    result.append(message)
+                else:
+                    name = message.get("name") or "a tool"
+                    result.append({
+                        "role": "user",
+                        "content": f"Result of an earlier {name} call (its request was trimmed from the context):\n"
+                                   f"{message.get('content') or ''}",
+                    })
+                continue
+            if role in ("user", "system"):
+                open_calls = set()
+            result.append(message)
+        return result
 
     def _prune_messages_for_model(
         self, messages: List[Dict[str, Any]], model_id: str, provider: str,
