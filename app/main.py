@@ -76,6 +76,10 @@ async def lifespan(app: FastAPI):
         logger.critical(message)
         print(message, file=sys.stderr, flush=True)
         raise RuntimeError(message)
+    try:
+        await asyncio.to_thread(container.memory_compaction_service.purge_legacy)
+    except Exception as exc:
+        logger.warning("[SelfCheck] legacy memory cleanup skipped: %s", exc)
     if os.environ.get("INVOCATION_ID"):  # running under systemd
         try:
             policy = await asyncio.to_thread(ensure_restart_policy)

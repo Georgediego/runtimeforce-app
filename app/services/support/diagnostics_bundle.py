@@ -191,6 +191,8 @@ def build_bundle(container: Any) -> Dict[str, Any]:
     add("health", lambda: run_self_check(container))
     add("providers", lambda: container.llm_rotation_service.get_status())
     add("usage", lambda: container.agent_loop_coordinator._usage_meter.snapshot())
+    add("memory", lambda: {**container.memory_compaction_service.graph_size(),
+                           "db_mb": round(os.path.getsize(container.db_manager.db_path) / 1e6, 2)})
     add("recent_log", lambda: list(_recent_logs.records)[-100:])
     add("recent_tasks", lambda: _recent_traces(container))
     return redactor.value(sections)
