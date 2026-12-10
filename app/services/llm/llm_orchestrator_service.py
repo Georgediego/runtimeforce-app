@@ -23,6 +23,21 @@ STREAM_CLOUD_IDLE_TIMEOUT = 45.0
 STREAM_LOCAL_IDLE_TIMEOUT = 180.0
 MAX_EMPTY_ATTEMPTS = 1
 
+def _retry_after_from_exception(exc: BaseException) -> Optional[float]:
+    """Read Retry-After from the provider response attached to a LiteLLM exception."""
+    for source in (getattr(exc, "litellm_response_headers", None), getattr(getattr(exc, "response", None), "headers", None)):
+        try:
+            value = source.get("retry-after") if source is not None else None
+        except Exception:
+            value = None
+        if value:
+            try:
+                return float(value)
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
 def _is_midstream_error(error_str: str) -> bool:
     if not error_str:
         return False
@@ -430,6 +445,8 @@ class LLMOrchestratorService:
                 latency_ms = int((time.time() - start_time) * 1000)
                 if len(full_text.strip()) > 0 or bool(tool_calls_dict):
                     logger.info(f"[Orchestrator] {model_id} completed: {len(full_text)} chars in {latency_ms}ms")
+                    if self.rotation_service and hasattr(self.rotation_service, "report_success"):
+                        self.rotation_service.report_success(model_id, provider)
                     return
 
                 logger.warning(f"[Orchestrator] Model '{model_id}' returned 0 chars (attempt {attempt_count}/{MAX_EMPTY_ATTEMPTS})")
@@ -464,7 +481,10 @@ class LLMOrchestratorService:
                     }
                     return
 
-                if _is_midstream_error(error_str):
+                if _is_midstream_error(error_str) and not re.search(
+                    r"ServiceUnavailable|InternalServerError|BadGateway|RateLimitError|AuthenticationError|PermissionDenied",
+                    error_str,
+                ):
                     logger.warning(f"[Orchestrator] STREAM DROPPED provider={provider} model={model_id}: {error_str[:500]}")
                     if self.rotation_service:
                         self.rotation_service.report_failure(model_id, provider, error_str)
@@ -490,7 +510,9 @@ class LLMOrchestratorService:
 
                 failure_report = {"cooldown": 120, "type": "generic"}
                 if self.rotation_service:
-                    failure_report = self.rotation_service.report_failure(model_id, provider, error_str)
+                    failure_report = self.rotation_service.report_failure(
+                        model_id, provider, error_str, retry_after=_retry_after_from_exception(e),
+                    )
 
                 yield {
                     "status": "error",
