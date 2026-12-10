@@ -14,6 +14,7 @@ from app.services.memory.context_cache_service import ContextCacheService
 from app.services.memory.intent_analyzer_service import IntentAnalyzerService
 from app.services.memory.memory_ranking_service import MemoryRankingService
 from app.services.memory.token_budget_allocator import TokenBudgetAllocator
+from app.services.memory import memory_retrieval_service as retrieval
 from app.repository.decision_db_repository import DecisionDBRepository
 from app.repository.embeddings_db_repository import EmbeddingsDBRepository
 
@@ -31,11 +32,54 @@ class ContextBuilderService(IContextBuilder):
         compaction: Optional[Any] = None,
     ):
         self.compaction = compaction
+        self.last_metrics: Dict[str, Any] = {}
         self.graph_memory = graph_memory
         self.decision_repo = decision_repo
         self.graph_traversal = graph_traversal
         self.context_cache = context_cache
         self.embeddings_repo = embeddings_repo
+
+    def _expand(self, seeds: List[Dict[str, Any]], project_id: str, user_id: str,
+                session_id: str, depth: int) -> tuple:
+        """Neighbours of relevant seeds; never walk through the session hub; limited fan-out."""
+        if not seeds or depth <= 0:
+            return [], 0
+        conn = self.graph_memory.graph_repo.db.get_connection()
+        visited = {str(n["id"]) for n in seeds}
+        frontier = list(visited)
+        found: List[Dict[str, Any]] = []
+        edge_count = 0
+        for _level in range(depth):
+            next_frontier: List[str] = []
+            for node_id in frontier:
+                rows = conn.execute(
+                    """
+                    SELECT n.id, n.label, n.node_type, n.attributes_json, n.score_importance,
+                           n.usage_count, n.last_used_at, ne.text_content, e.weight
+                    FROM graph_edges AS e
+                    JOIN graph_nodes AS n ON n.id = CASE WHEN e.source_id=? THEN e.target_id ELSE e.source_id END
+                    LEFT JOIN node_embeddings AS ne ON ne.node_id = n.id
+                    WHERE (e.source_id=? OR e.target_id=?)
+                      AND n.project_id=? AND n.user_id=?
+                      AND json_extract(n.attributes_json, '$.session_id')=?
+                      AND n.node_type NOT IN ('Conversation')
+                    ORDER BY e.weight DESC LIMIT ?
+                    """,
+                    (node_id, node_id, node_id, project_id, user_id, session_id, retrieval.FAN_OUT),
+                ).fetchall()
+                edge_count += len(rows)
+                for row in rows:
+                    item = dict(row)
+                    if item["id"] in visited:
+                        continue
+                    visited.add(item["id"])
+                    item["_seed"] = False
+                    found.append(item)
+                    next_frontier.append(item["id"])
+            frontier = next_frontier
+            if not frontier:
+                break
+        return found, edge_count
 
     def calculate_token_budget(self, total_budget: int = 128000) -> Dict[str, int]:
         return TokenBudgetAllocator.calculate_allocation(total_budget)
@@ -119,148 +163,68 @@ class ContextBuilderService(IContextBuilder):
             edge_count=0,
         )
 
-        stage_started = await begin("intent", "Intent analysis", "Extracting search terms from the prompt")
-        intent = IntentAnalyzerService.analyze(user_prompt)
-        await record("intent", "Intent analysis", f"{len(intent.get('keywords', []))} search terms extracted", stage_started)
+        stage_started = await begin("intent", "Memory gate", "Deciding whether this request needs memory")
+        needed, gate_reason = retrieval.gate(user_prompt)
+        query_terms = retrieval.terms_of(user_prompt)
+        depth = retrieval.depth_for(user_prompt)
+        await record("intent", "Memory gate",
+                     f"{'retrieve' if needed else 'skip'}: {gate_reason} · {len(query_terms)} content terms · depth {depth}",
+                     stage_started)
 
-        stage_started = await begin("hybrid_search", "Hybrid memory search", "Querying SQLite and vector index")
-        quick_nodes = self.embeddings_repo.hybrid_search(
-            user_prompt, project_id, top_k=20, user_id=user_id, session_id=session_id
-        )
-        quick_ids = [str(n.get("node_id") or n.get("id")) for n in quick_nodes if n.get("node_id") or n.get("id")]
-        await record(
-            "hybrid_search", "Hybrid memory search",
-            f"{len(quick_nodes)} candidate nodes · SQLite/vector index",
-            stage_started, candidate_count=len(quick_nodes), active_node_ids=quick_ids,
-        )
-
-        stage_started = await begin("context_cache", "Context cache", "Bypassing volatile cache for authoritative graph retrieval")
-        # Memory correctness takes priority over a process-local cache: it can be stale
-        # after new messages, file indexing, edits, or an application restart.
-        cache_hit, candidate_nodes = False, quick_nodes
-        cached_ids = [str(n.get("node_id") or n.get("id")) for n in candidate_nodes if n.get("node_id") or n.get("id")]
-        await record(
-            "context_cache", "Context cache BYPASSED",
-            f"{len(candidate_nodes)} live candidates loaded from SQLite",
-            stage_started, cache_hit=False, candidate_count=len(candidate_nodes),
-            active_node_ids=cached_ids,
-        )
-
-        traversal_node_count = 0
-        traversal_edge_count = 0
-        if cache_hit:
-            logger.info(f"Context Cache HIT for session={session_id}. Using cached base + delta nodes.")
-            selected_nodes = candidate_nodes
-            await emit({
-                "operation": "graph_traversal_skipped",
-                "label": "Graph traversal skipped",
-                "detail": "Cache supplied the context; BFS was not needed",
-                "duration_ms": 0,
-            })
-        else:
-            logger.info(f"Context Cache MISS for session={session_id}. Running full BFS Graph Traversal pipeline.")
-            stage_started = await begin(
-                "graph_traversal", "SQLite graph traversal (BFS)",
-                "Searching connected nodes and relationships", active_node_ids=quick_ids,
+        quick_nodes: List[Dict[str, Any]] = []
+        selected_nodes: List[Dict[str, Any]] = []
+        traversal_node_count = traversal_edge_count = 0
+        cache_hit = False
+        if needed:
+            stage_started = await begin("hybrid_search", "Hybrid memory search", "Seeds from vectors and FTS5 keywords")
+            quick_nodes = self.embeddings_repo.hybrid_search(
+                user_prompt, project_id, top_k=retrieval.SEED_TOP_K, user_id=user_id, session_id=session_id
             )
-            start_node_ids = set(n["node_id"] for n in quick_nodes if "node_id" in n)
-            keyword_matches = 0
-            for kw in intent.get("keywords", []):
-                if len(kw) > 3:
-                    conn = self.graph_memory.graph_repo.db.get_connection()
-                    cur = conn.cursor()
-                    cur.execute(
-                        """
-                        SELECT id FROM graph_nodes
-                        WHERE project_id=? AND user_id=?
-                          AND json_extract(attributes_json, '$.session_id') = ?
-                          AND (label LIKE ? OR attributes_json LIKE ?)
-                        LIMIT 5
-                        """,
-                        (project_id, user_id, session_id, f"%{kw}%", f"%{kw}%")
-                    )
-                    rows = cur.fetchall()
-                    keyword_matches += len(rows)
-                    for row in rows:
-                        start_node_ids.add(row["id"])
-
-            subgraph = self.graph_traversal.traverse_from_nodes(
-                start_node_ids=list(start_node_ids),
-                project_id=project_id,
-                user_id=user_id,
-                depth=2,
-                depth_decay=0.7,
-                session_id=session_id,
-            )
-            traversed_nodes = subgraph.get("nodes", [])
-            traversed_edges = subgraph.get("edges", [])
-            traversal_node_count = len(traversed_nodes)
-            traversal_edge_count = len(traversed_edges)
-            try:
-                # Use the same 384-dimensional local engine that indexed graph nodes.
-                query_vector = self.embeddings_repo.embedding_engine.get_embedding(user_prompt)
-            except Exception as exc:
-                logger.warning("Memory ranking embedding unavailable; using lexical relevance: %s", exc)
-                query_vector = []
-            selected_nodes = MemoryRankingService.rank_nodes(
-                traversed_nodes, user_prompt, query_vector=query_vector
-            )
+            strongest = sorted(query_terms, key=len, reverse=True)[:retrieval.FTS_TERMS]
+            keyword_search = getattr(self.embeddings_repo, "keyword_search", None)
+            fts_nodes = keyword_search(strongest, project_id, user_id, session_id, retrieval.FTS_LIMIT) if callable(keyword_search) else []
+            by_id: Dict[str, Dict[str, Any]] = {}
+            for node in [*quick_nodes, *fts_nodes]:
+                node_id = str(node.get("node_id") or node.get("id") or "")
+                if node_id and node_id not in by_id:
+                    node["id"] = node_id
+                    node["_seed"] = True
+                    by_id[node_id] = node
+            seeds = retrieval.select(list(by_id.values()), query_terms)
             await record(
-                "graph_traversal", "SQLite graph traversal (BFS)",
-                f"{len(start_node_ids)} seeds · {traversal_node_count} nodes · {traversal_edge_count} edges",
-                stage_started, seed_count=len(start_node_ids), matched_keywords=keyword_matches,
-                node_count=traversal_node_count, edge_count=traversal_edge_count,
-                active_node_ids=[str(n.get("id")) for n in traversed_nodes if n.get("id")],
-                active_edge_ids=[str(edge.get("id")) for edge in traversed_edges if edge.get("id")],
+                "hybrid_search", "Hybrid memory search",
+                f"{len(quick_nodes)} vector + {len(fts_nodes)} keyword candidates · {len(seeds)} above the relevance floor",
+                stage_started, candidate_count=len(by_id), active_node_ids=[n["id"] for n in seeds],
             )
 
-        stage_started = await begin("decision_lookup", "Decision memory lookup", "Excluding legacy project-wide decisions from this session")
-        # Legacy decisions are project-wide and have no chat-session ownership.
-        # Exclude them rather than leak another chat's decisions into this session.
-        decisions = []
-        await record(
-            "decision_lookup", "Decision memory lookup",
-            "No cross-session decisions loaded",
-            stage_started, decision_count=len(decisions),
-        )
+            stage_started = await begin("graph_traversal", "Graph expansion", f"Depth {depth} from relevant seeds only")
+            expanded, traversal_edge_count = self._expand(seeds, project_id, user_id, session_id, depth)
+            traversal_node_count = len(expanded)
+            selected_nodes = retrieval.select([*seeds, *expanded], query_terms)
+            await record(
+                "graph_traversal", "Graph expansion",
+                f"{len(seeds)} seeds · {traversal_node_count} neighbours · {len(selected_nodes)} selected",
+                stage_started, seed_count=len(seeds), node_count=traversal_node_count,
+                edge_count=traversal_edge_count,
+                active_node_ids=[str(n.get("id")) for n in selected_nodes],
+            )
+
+        decisions: List[Dict[str, Any]] = []  # legacy decisions are project-wide; never mixed into a session
 
         stage_started = await begin(
             "context_assembly", "Assembling memory context",
-            "Ranking selected nodes and preparing model context",
+            "Packing whole nodes under the memory budget",
             active_node_ids=[str(n.get("id")) for n in selected_nodes[:12] if n.get("id")],
         )
-        parts = []
-        if decisions:
-            dec_lines = [f"- [{d['topic']}]: {d['decision']} (Rationale: {d['rationale']})" for d in decisions]
-            parts.append("### ARCHITECTURAL DECISION MEMORY:\n" + "\n".join(dec_lines))
-        if selected_nodes:
-            top_nodes = selected_nodes[:20]
-            node_ids = [str(node.get("id") or node.get("node_id") or "") for node in top_nodes]
-            indexed_text = self.embeddings_repo.get_text_for_nodes(
-                node_ids, project_id, user_id, session_id=session_id
-            )
-            node_lines = []
-            for node in top_nodes:
-                node_id = str(node.get("id") or node.get("node_id") or "")
-                try:
-                    attributes = json.loads(node.get("attributes_json") or "{}")
-                except (TypeError, ValueError):
-                    attributes = {}
-                detail = indexed_text.get(node_id) or attributes.get("summary") or attributes.get("content") or ""
-                label = str(node.get("label") or "Untitled memory")
-                node_lines.append(
-                    f"- [{str(node.get('node_type') or 'MEMORY').upper()}] {label}\n"
-                    f"  Details: {str(detail).strip()[:900]}"
-                )
-            parts.append("### RELEVANT KNOWLEDGE GRAPH NODES:\n" + "\n".join(node_lines))
-
-        compiled_context = "\n".join(parts)
-        initial_tokens = TokenBudgetAllocator.estimate_tokens(compiled_context)
-        max_char_limit = max_context_tokens * 4
-        if len(compiled_context) > max_char_limit:
-            compiled_context = compiled_context[:max_char_limit] + "\n[...graph memory capped...]"
-            trimmed_tokens = TokenBudgetAllocator.estimate_tokens(compiled_context)
-            logger.info(f"Context trimmed from {initial_tokens} to {trimmed_tokens} tokens for max_context_tokens={max_context_tokens}")
+        compiled_context, packed_nodes, initial_tokens = retrieval.pack(selected_nodes, max_context_tokens)
+        selected_nodes = packed_nodes
+        self.last_metrics = {
+            "gate": "retrieve" if needed else "skip", "gate_reason": gate_reason,
+            "memory_tokens": initial_tokens, "nodes_injected": len(packed_nodes),
+            "l2_nodes": sum(1 for n in packed_nodes if n.get("disclosure_level") == 2),
+            "budget_tokens": max_context_tokens,
+            "assembly_ms": round((time.perf_counter() - pipeline_started) * 1000, 1),
+        }
 
         # M0: the latest retrieval is one rolling record on the session node,
         # not a new node plus edges per prompt.
@@ -302,7 +266,7 @@ class ContextBuilderService(IContextBuilder):
         # Volatile context cache intentionally not updated; SQLite remains authoritative.
         await record(
             "context_ready", "Memory context assembled",
-            f"{len(active_node_ids)} nodes selected · {initial_tokens} estimated tokens",
+            f"{len(selected_nodes)} nodes injected · {initial_tokens} estimated tokens",
             stage_started, active_node_ids=active_node_ids, active_edge_ids=active_edge_ids,
         )
         return {
@@ -316,6 +280,7 @@ class ContextBuilderService(IContextBuilder):
             "active_edge_ids": active_edge_ids,
             "decisions_count": len(decisions),
             "trace": trace,
+            "metrics": dict(self.last_metrics),
             "graph_stats": {
                 "candidate_nodes": len(quick_nodes),
                 "traversed_nodes": traversal_node_count,
