@@ -311,8 +311,16 @@ class AgentLoopCoordinator:
         ))
 
     @staticmethod
-    def _browser_task_missing_steps(completed_tools: set[str]) -> List[str]:
-        """Required evidence for a browser test task; tool names are verified on success."""
+    def _browser_task_missing_steps(completed_tools: set[str], build_task: bool = True) -> List[str]:
+        """Required evidence for a browser task; tool names are verified on success.
+
+        Building and testing a web app needs the full evidence chain. Reading or
+        using an existing page only needs one successful browser action.
+        """
+        if not build_task:
+            if any(name.startswith("browser_") for name in completed_tools):
+                return []
+            return ["open the page in the browser"]
         requirements = {
             "write_workspace_file": "create the app files",
             "execute_command": "start the local server",
@@ -946,6 +954,17 @@ class AgentLoopCoordinator:
             task_intent_prompt,
             re.IGNORECASE,
         ))
+        # Only building or testing a web app needs files + server + screenshot evidence;
+        # "open this page and tell me X" must not be forced through that checklist.
+        browser_build_task = browser_vision_task_requested and bool(re.search(
+            r"\b(build|create|make|develop|implement|scaffold|write|code|test|verify|debug|fix)\b[^.?!]{0,80}"
+            r"\b(app|application|site|website|page|frontend|ui|game|component|dashboard|landing)\b|"
+            r"\blocalhost\b|\bplaywright\b|"
+            r"(созда|сдела|разработ|напиш|протестир|провер|исправ)[^.?!]{0,80}(прилож|сайт|страниц|интерфейс|игр)",
+            task_intent_prompt,
+            re.IGNORECASE,
+        ))
+        browser_guard_nudges = 0
         # Filesystem/workspace operations must never request local desktop consent.
         # Desktop Control is reserved for explicit GUI/screen interaction requests.
         desktop_task_requested = (
@@ -1938,21 +1957,28 @@ class AgentLoopCoordinator:
 
             if not tool_calls:
                 if browser_vision_task_requested:
-                    missing_steps = self._browser_task_missing_steps(completed_browser_tools)
+                    missing_steps = self._browser_task_missing_steps(completed_browser_tools, browser_build_task)
                     if missing_steps:
-                        if iteration < MAX_AGENT_ITERATIONS - 1:
+                        # Bounded: a model that keeps answering without acting gets two reminders,
+                        # then the task ends with a clear message instead of looping for minutes.
+                        if iteration < MAX_AGENT_ITERATIONS - 1 and browser_guard_nudges < 2:
+                            browser_guard_nudges += 1
                             agent_messages.append({"role": "assistant", "content": iteration_text})
                             agent_messages.append({
                                 "role": "user",
                                 "content": (
                                     "The task is not complete yet. Perform the missing verified steps: "
                                     + ", ".join(missing_steps)
-                                    + ". Do not repeat actions that already succeeded. "
-                                    "After checking the UI and JavaScript errors, take a final screenshot."
+                                    + ". Do not repeat actions that already succeeded."
+                                    + (" After checking the UI and JavaScript errors, take a final screenshot." if browser_build_task else "")
                                 ),
                             })
                             continue
-                        error_text = "Browser task incomplete. Unverified steps: " + ", ".join(missing_steps)
+                        error_text = (
+                            "Browser task incomplete: the model answered without doing these steps: "
+                            + ", ".join(missing_steps)
+                            + ". Try again, or pick a model with reliable tool calling in Settings → Providers."
+                        )
                         self._persist_failed_task_message(
                             session_id=session_id, user_id=user_id, project_id=project_id,
                             error_text=error_text,

@@ -30,6 +30,7 @@ class DesktopControlService:
         self._wayland_backend = None
         self._permission_requests: Dict[str, Dict[str, Any]] = {}
         self._permission_events: Dict[str, asyncio.Event] = {}
+        self._permission_waiters: Dict[str, int] = {}
 
     @staticmethod
     def _prepare_wayland_environment() -> None:
@@ -117,14 +118,26 @@ class DesktopControlService:
                     request["additional_actions"] = list(dict.fromkeys(
                         [*request.get("additional_actions", []), str(tool_name)[:80]]
                     ))[:10]
+            self._permission_waiters[user_id] = self._permission_waiters.get(user_id, 0) + 1
         try:
             await asyncio.wait_for(event.wait(), timeout=180)
+        except asyncio.CancelledError:
+            # The task was stopped while waiting: do not leave a pending dialog or a
+            # stale event behind for the next task.
+            with self._lock:
+                self._permission_waiters[user_id] = max(0, self._permission_waiters.get(user_id, 1) - 1)
+                if not self._permission_waiters[user_id] and self._permission_events.get(user_id) is event:
+                    self._permission_requests.pop(user_id, None)
+                    self._permission_events.pop(user_id, None)
+            raise
         except asyncio.TimeoutError as exc:
             with self._lock:
+                self._permission_waiters[user_id] = max(0, self._permission_waiters.get(user_id, 1) - 1)
                 self._permission_requests.pop(user_id, None)
                 self._permission_events.pop(user_id, None)
             raise PermissionError("Desktop Control approval timed out. Submit the task again when ready.") from exc
         with self._lock:
+            self._permission_waiters[user_id] = max(0, self._permission_waiters.get(user_id, 1) - 1)
             request = self._permission_requests.pop(user_id, {})
             self._permission_events.pop(user_id, None)
             armed = self._armed_user == user_id
