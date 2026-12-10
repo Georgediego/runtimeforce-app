@@ -1,3 +1,4 @@
+import os
 import logging
 from typing import Any, Dict, Optional
 
@@ -54,6 +55,7 @@ from app.services.llm.llm_rotation_service import LLMRotationService
 from app.services.agent.architect_agent_service import ArchitectAgentService
 from app.services.agent.role_router_service import RoleRouterService
 from app.services.agent.agent_loop_coordinator import AgentLoopCoordinator
+from app.services.agent.context_guard import UsageMeter
 
 # Git & OAuth Services
 from app.services.git.github_api_service import GitHubApiService
@@ -204,6 +206,7 @@ class ApplicationContainer:
             provider_keys_repo=self.provider_keys_repo,
             role_router=self.role_router_service,
             llm_router=self.llm_router,
+            usage_meter=UsageMeter(path=os.path.join(os.path.dirname(self.db_manager.db_path), "usage_meter.json")),
         )
         
         self.register(EventBus, self.event_bus, name="event_bus")
