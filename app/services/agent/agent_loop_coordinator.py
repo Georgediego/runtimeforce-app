@@ -23,6 +23,7 @@ from app.tools.desktop_control_service import desktop_control_service
 
 from app.services.memory.token_estimator import estimate_tokens
 from app.services.memory import memory_retrieval_service as memory_retrieval
+from app.services.memory import memory_tools as memory_tool_module
 from app.services.llm.task_profile import plan_context, profile_task
 from app.services.agent.context_guard import (
     UsageMeter, cap_history_message, cap_memory_context, estimate_output_tokens, expire_screenshots,
@@ -543,6 +544,32 @@ class AgentLoopCoordinator:
             else:
                 lines.extend(f"• {provider}/{name}: {reason}" for name, reason in sorted(entries))
         return "\n".join(lines)
+
+    async def _run_memory_tool(
+        self, tool_name: str, args: Dict[str, Any], session_id: str, user_id: str, project_id: str,
+        usage: Dict[str, int],
+    ) -> Dict[str, Any]:
+        """memory_search / memory_expand with per-task caps (calls and tokens)."""
+        if not self._graph_memory:
+            return {"success": False, "error": "Memory is not available in this session."}
+        if usage["calls"] >= memory_tool_module.TASK_CALLS or usage["tokens"] >= memory_tool_module.TASK_TOKENS:
+            return {"success": False, "error_code": "MEMORY_TOOL_BUDGET",
+                    "error": "Memory lookup budget for this task is used up; continue with what you have."}
+        tools = memory_tool_module.MemoryTools(self._graph_memory.embeddings_repo, self._graph_memory.graph_repo)
+        remaining = memory_tool_module.TASK_TOKENS - usage["tokens"]
+        if tool_name == "memory_search":
+            result = await asyncio.to_thread(
+                tools.search, str(args.get("query") or ""), project_id, user_id, session_id,
+                min(memory_tool_module.SEARCH_CALL_TOKENS, remaining))
+        else:
+            result = await asyncio.to_thread(
+                tools.expand, str(args.get("node_id") or ""), project_id, user_id, session_id,
+                min(memory_tool_module.EXPAND_CALL_TOKENS, remaining))
+        usage["calls"] += 1
+        usage["tokens"] += int(result.get("tokens") or 0)
+        logger.info("[AgentCoordinator] MEMORY TOOL %s session=%s tokens=%s calls=%s",
+                    tool_name, session_id, result.get("tokens"), usage["calls"])
+        return result
 
     def _repack_memory_for_candidate(
         self, messages: List[Dict[str, Any]], memory_text: str, memory_candidates: List[Dict[str, Any]],
@@ -1160,6 +1187,9 @@ class AgentLoopCoordinator:
             desktop_intent_prompt if desktop_task_requested else task_intent_prompt,
             strategy_upper, workspace_task_requested, desktop_task_requested,
         )
+        if allowed_tools and not desktop_task_requested and not browser_vision_task_requested and self._graph_memory:
+            # R7.6 pull tools: the agent can ask for more memory than the small injected pack.
+            allowed_tools = [*allowed_tools, *memory_tool_module.MANIFEST]
         requires_tool_calling = bool(allowed_tools)
 
         strict_enabled = self._resolve_strict_whitelist(enabled_models, user_id, strategy_upper)
@@ -1742,6 +1772,7 @@ class AgentLoopCoordinator:
         for m in trimmed_history:
             agent_messages.append(cap_history_message({"role": m["role"], "content": m["content"]}))
         usage_task_id = f"{session_id}:{time.time_ns()}"
+        memory_tool_usage: Dict[str, int] = {"calls": 0, "tokens": 0}
 
         final_text = ""
         tool_execution_counts: Dict[str, int] = {}
@@ -2381,11 +2412,16 @@ class AgentLoopCoordinator:
                         else 45.0 if tool_name in ("desktop_screenshot", "desktop_record_start", "desktop_record_stop", "browser_launch", "browser_navigate", "browser_screenshot")
                         else 30.0
                     )
-                    tool_task = asyncio.create_task(
-                        ToolDispatcherService.dispatch(
-                            tool_name, arguments_json, driver, user_id=user_id
+                    if tool_name in memory_tool_module.MEMORY_TOOL_NAMES:
+                        tool_task = asyncio.create_task(self._run_memory_tool(
+                            tool_name, guard_args, session_id, user_id, project_id, memory_tool_usage,
+                        ))
+                    else:
+                        tool_task = asyncio.create_task(
+                            ToolDispatcherService.dispatch(
+                                tool_name, arguments_json, driver, user_id=user_id
+                            )
                         )
-                    )
                     tool_started_at = asyncio.get_running_loop().time()
                     result = None
                     while result is None:
@@ -2463,11 +2499,12 @@ class AgentLoopCoordinator:
                 if tool_name == "execute_command" and cmd_str:
                     command_signature = hashlib.sha256(cmd_str.strip().encode("utf-8")).hexdigest()
                     executed_command_results[command_signature] = public_result
-                self._persist_tool_result_memory(
-                    session_id=session_id, user_id=user_id, project_id=project_id,
-                    tool_id=str(tool_id), tool_name=tool_name,
-                    arguments=arguments_json, result=public_result,
-                )
+                if tool_name not in memory_tool_module.MEMORY_TOOL_NAMES:  # memory must not feed on itself
+                    self._persist_tool_result_memory(
+                        session_id=session_id, user_id=user_id, project_id=project_id,
+                        tool_id=str(tool_id), tool_name=tool_name,
+                        arguments=arguments_json, result=public_result,
+                    )
                 yield {
                     "status": "tool_end",
                     "tool_id": tool_id,

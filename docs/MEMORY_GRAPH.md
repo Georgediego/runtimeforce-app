@@ -53,3 +53,11 @@ Measured against the cl100k count of the same text (`tests/test_token_estimator.
 | memory: `len // 4` on Russian prose | about −45% (undercount) | +10% |
 
 Not measured yet: provider-reported `usage` (fake providers in R1 do not report it); planned with routing telemetry in R7.7.
+
+# Pull tools (R7.6, 2026-12-10)
+
+`memory_search(query)` and `memory_expand(node_id)` (`app/services/memory/memory_tools.py`) are offered together with workspace tools (not for desktop or browser-vision tasks, not for plain chat without tools). They are executed by the coordinator, not the workspace dispatcher, stay inside the current chat session, and their results are not written back into memory.
+- Caps: search 600 tokens per call, expand 1,200 per call (cut at whole lines), per task 6 calls and 3,000 tokens; then the tool answers "budget used up".
+- Schema cost: under 250 tokens per request.
+- Fixture (R7.2 topics): recall of the push pack alone 0.74; push pack plus one `memory_search` with the user's prompt 0.79, precision still ≥ 0.75. The remaining misses share no words with the prompt (for example "6 passed" for the parse_config topic); a model that searches with its own follow-up query can find them, but that is not measured here.
+- End-to-end: a fake model calls `memory_search` inside the real agent loop; the result returns to the model, no workspace tool runs, nothing is stored as a new memory node.
