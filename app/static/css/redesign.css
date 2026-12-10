@@ -1,0 +1,369 @@
+/*
+ * RuntimeForce 2.1 interface refresh.
+ * Keeps the neon-green palette; adds a spacing and type scale, WCAG AA text
+ * contrast, visible keyboard focus, a responsive layout for narrow windows,
+ * and empty/onboarding states. Loaded after main.css and agent-graph.css.
+ */
+
+:root {
+    /* Spacing scale (4px base). */
+    --rf-space-1: 4px;
+    --rf-space-2: 8px;
+    --rf-space-3: 12px;
+    --rf-space-4: 16px;
+    --rf-space-5: 24px;
+    --rf-space-6: 32px;
+    --rf-space-7: 48px;
+
+    /* Type scale. 11px is the smallest size used anywhere. */
+    --rf-text-xs: 11px;
+    --rf-text-sm: 13px;
+    --rf-text-base: 14px;
+    --rf-text-lg: 16px;
+    --rf-text-xl: 20px;
+    --rf-text-2xl: 24px;
+
+    --rf-radius-sm: 8px;
+    --rf-radius-md: 12px;
+    --rf-radius-lg: 16px;
+
+    --rf-focus: #07f77a;
+    --rf-accent-text: #07f77a;
+}
+
+/* Contrast: muted text was #64748b (3.2:1 on elevated surfaces); now >= 5.4:1. */
+html.dark,
+html:not(.light) {
+    --ide-text-muted: #8b9bb0;
+}
+html.light {
+    --ide-text-muted: #5f6b7a;
+    --ide-text-secondary: #4b5563;
+    --rf-focus: #00804a;
+    --rf-accent-text: #00804a;
+}
+html.light .text-\[var\(--ide-accent\)\],
+html.light .text-brand-accent {
+    color: var(--rf-accent-text) !important;
+}
+
+body {
+    font-size: var(--rf-text-base);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+}
+
+/* Visible keyboard focus everywhere; mouse clicks keep the calm look. */
+:focus-visible {
+    outline: 2px solid var(--rf-focus) !important;
+    outline-offset: 2px !important;
+    border-radius: 6px;
+}
+#prompt-input:focus-visible {
+    outline: none !important;
+}
+.input-focus-ring:has(#prompt-input:focus-visible) {
+    box-shadow: 0 0 0 2px var(--rf-focus) !important;
+}
+
+.sidebar-icon {
+    border: 0;
+    background: transparent;
+    border-radius: var(--rf-radius-sm);
+    color: var(--ide-text-muted);
+}
+.sidebar-icon:hover,
+.sidebar-icon.active {
+    color: var(--ide-text-primary);
+}
+
+/* Comfortable hit targets for icon buttons (WCAG 2.5.8: 24px minimum). */
+#refresh-sessions-btn,
+#new-chat-btn,
+#refresh-projects-btn,
+#add-project-btn,
+#refresh-tree-btn,
+#attach-btn {
+    min-width: 28px;
+    min-height: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--rf-radius-sm);
+}
+#refresh-sessions-btn:hover,
+#new-chat-btn:hover,
+#refresh-projects-btn:hover,
+#add-project-btn:hover,
+#refresh-tree-btn:hover,
+#attach-btn:hover {
+    background: var(--ide-hover);
+}
+#send-btn {
+    width: 36px;
+    height: 36px;
+}
+#send-btn:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}
+
+/* Buttons used by the new states. */
+.rf-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--rf-space-2);
+    min-height: 36px;
+    padding: 0 var(--rf-space-4);
+    border-radius: var(--rf-radius-md);
+    font-size: var(--rf-text-sm);
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: filter .15s ease, background .15s ease;
+}
+.rf-btn-primary {
+    background: var(--ide-accent);
+    color: #04140b;
+    border: 0;
+}
+.rf-btn-primary:hover {
+    filter: brightness(1.08);
+}
+
+/* Empty chat state with first-run onboarding. */
+.rf-empty-state {
+    margin: auto;
+    width: 100%;
+    max-width: 620px;
+    padding: var(--rf-space-6) var(--rf-space-4);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: var(--rf-space-3);
+}
+.rf-empty-state[hidden] {
+    display: none;
+}
+.rf-empty-icon {
+    width: 48px;
+    height: 48px;
+    display: grid;
+    place-items: center;
+    border-radius: var(--rf-radius-lg);
+    color: var(--ide-accent);
+    background: rgba(7, 247, 122, .08);
+    border: 1px solid var(--ide-border-subtle);
+}
+html.light .rf-empty-icon {
+    color: var(--rf-accent-text);
+}
+.rf-empty-title {
+    font-size: var(--rf-text-xl);
+    font-weight: 700;
+    color: var(--ide-text-primary);
+    letter-spacing: -0.01em;
+}
+.rf-empty-text {
+    font-size: var(--rf-text-sm);
+    color: var(--ide-text-secondary);
+    max-width: 46ch;
+}
+.rf-onboarding-card {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: var(--rf-space-3);
+    padding: var(--rf-space-3) var(--rf-space-4);
+    margin-top: var(--rf-space-2);
+    text-align: left;
+    border-radius: var(--rf-radius-md);
+    border: 1px solid rgba(245, 158, 11, .45);
+    background: rgba(245, 158, 11, .08);
+    color: var(--ide-warning);
+}
+.rf-onboarding-card.hidden {
+    display: none;
+}
+.rf-onboarding-card > div {
+    flex: 1;
+}
+.rf-onboarding-title {
+    font-size: var(--rf-text-sm);
+    font-weight: 700;
+    color: var(--ide-text-primary);
+}
+.rf-onboarding-text {
+    font-size: var(--rf-text-xs);
+    color: var(--ide-text-secondary);
+}
+.rf-suggestions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--rf-space-2);
+    margin-top: var(--rf-space-3);
+    list-style: none;
+    padding: 0;
+}
+.rf-suggestion {
+    width: 100%;
+    min-height: 44px;
+    padding: var(--rf-space-3) var(--rf-space-4);
+    text-align: left;
+    font-size: var(--rf-text-sm);
+    color: var(--ide-text-primary);
+    background: var(--ide-elevated);
+    border: 1px solid var(--ide-border-subtle);
+    border-radius: var(--rf-radius-md);
+    cursor: pointer;
+    transition: border-color .15s ease, background .15s ease;
+}
+.rf-suggestion:hover {
+    border-color: var(--ide-accent);
+    background: var(--ide-elevated-2);
+}
+
+/* Empty lists explain themselves instead of showing a blank column. */
+#sessions-list:empty::before,
+#projects-list:empty::before,
+#file-tree:empty::before {
+    display: block;
+    padding: var(--rf-space-4) var(--rf-space-3);
+    font-size: var(--rf-text-xs);
+    line-height: 1.5;
+    color: var(--ide-text-muted);
+}
+#sessions-list:empty::before {
+    content: "No sessions yet. Start a task in the chat; it appears here.";
+}
+#projects-list:empty::before {
+    content: "No projects yet. Use + to add one with its own folder or SSH host.";
+}
+#file-tree:empty::before {
+    content: "No workspace connected for this project.";
+}
+
+/* Loading skeleton used while lists load. */
+.rf-skeleton {
+    height: 12px;
+    margin: var(--rf-space-2) var(--rf-space-3);
+    border-radius: 6px;
+    background: linear-gradient(90deg, var(--ide-elevated) 25%, var(--ide-elevated-2) 50%, var(--ide-elevated) 75%);
+    background-size: 200% 100%;
+    animation: rf-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes rf-shimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+}
+
+/* Narrow windows and phones: chat takes the full width; side panels become drawers. */
+@media (max-width: 760px) {
+    .rf-system-monitor {
+        display: none !important;
+    }
+    #left-sidebar {
+        width: 52px !important;
+    }
+    #file-explorer-col,
+    #right-sidebar-col {
+        position: fixed;
+        top: 56px;
+        bottom: 0;
+        z-index: 45;
+        width: min(86vw, 320px) !important;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, .55);
+    }
+    #file-explorer-col {
+        left: 52px;
+    }
+    #right-sidebar-col {
+        right: 0;
+    }
+    .rf-suggestions {
+        grid-template-columns: 1fr;
+    }
+    .rf-onboarding-card {
+        flex-wrap: wrap;
+    }
+    .rf-onboarding-card .rf-btn {
+        width: 100%;
+    }
+    .rf-empty-state {
+        padding-top: var(--rf-space-5);
+    }
+    #setup-wizard-modal > div {
+        max-height: calc(100vh - 32px);
+        overflow-y: auto;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
+        scroll-behavior: auto !important;
+    }
+}
+
+/* Settings dialog on narrow windows: tabs on top, content below. */
+@media (max-width: 760px) {
+    #settings-modal {
+        padding: 12px !important;
+    }
+    .rf-settings-shell {
+        flex-direction: column;
+        height: calc(100vh - 24px) !important;
+    }
+    #settings-panel {
+        width: 100% !important;
+        padding: 16px 16px 8px !important;
+        border-right: 0 !important;
+        border-bottom: 1px solid var(--ide-border-subtle);
+    }
+    #settings-panel h2 {
+        margin-bottom: 8px !important;
+    }
+    #settings-panel nav {
+        display: flex;
+        gap: 4px;
+        overflow-x: auto;
+    }
+    #settings-panel nav > * + * {
+        margin-top: 0 !important;
+    }
+    #settings-panel .settings-nav-btn {
+        width: auto !important;
+        white-space: nowrap;
+        min-height: 36px;
+    }
+    .rf-settings-body {
+        padding: 16px !important;
+    }
+    /* Workspace tabs: icons only, labels stay available to screen readers. */
+    .rf-center-workspace-tabs .right-tab-btn > span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+    }
+    .rf-center-workspace-tabs .right-tab-btn {
+        min-width: 40px !important;
+        padding-inline: 10px !important;
+    }
+}
+
+/* Setup assistant buttons keep their label on one line. */
+#wiz-btn-providers,
+#wiz-btn-project {
+    white-space: nowrap;
+    padding-inline: 16px;
+}

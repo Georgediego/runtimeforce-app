@@ -1,3 +1,11 @@
+## [Unreleased]
+
+### Interface refresh (2.1)
+- First run: the empty chat explains what the operator does, offers example tasks and, when no model is connected, a "connect a model" step that opens Providers.
+- Accessibility: navigation icons are real buttons with names, every control has an accessible name, visible keyboard focus everywhere, settings is a labelled dialog, smallest text is 11px, muted text meets WCAG AA (5.4:1 dark, 5.1:1 light), reduced-motion support.
+- Narrow windows and phones: the chat takes the full width, side panels open as drawers (Esc or a tap on the chat closes them), settings stacks its tabs on top, workspace tabs show icons only.
+- Empty lists (sessions, projects, files) say what to do instead of staying blank. Setup assistant copy no longer says "Start Coding".
+
 ## [2.0.1] - 2026-12-08
 
 ### Fixed
