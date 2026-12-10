@@ -21,7 +21,8 @@ Implemented means: in the code on `dev` and covered by the named tests. Numbers 
 | Routing and memory metrics in diagnostics (R7.7) | Implemented | `tests/test_route_telemetry.py` |
 | Offline entitlement key refresh and rotation | Implemented | `tests/test_offline_entitlements.py` |
 | Live-provider measurement of estimate error and limit errors | Planned | counters accumulate in `routing_metrics`; no live run yet |
-| Per-step re-profiling, escalation after failed verification, enforced provider allowlist for private tasks, output reserve as `max_tokens` | Planned | — |
+| Per-step re-profiling, escalation after two failed tool steps, approved providers for private tasks, output cap from expected size | Implemented | `tests/test_r7_gaps.py` |
+| Settings UI for approved private providers | Planned | API `GET/PUT /api/v1/models/private-providers` and env `RF_PRIVATE_PROVIDERS` exist; no UI yet |
 | Memory across chats, editing or deleting single memory entries | Planned | — |
 
 # Failure-injection suite (R1)
@@ -153,3 +154,11 @@ R7 before/after (before = dev 2c6e7f4c, the start of R7; same fixtures):
 | R1 matrix | 200/200 | 200/200 | `scripts/reliability_report.py` |
 
 Not yet measured against real providers: estimate error and limit errors per 100 tasks come from simulations; the live numbers accumulate in `routing_metrics` of the diagnostics bundle as the app is used.
+
+## R7 gaps closed (2026-12-10)
+
+`tests/test_r7_gaps.py`, real agent loop with fake providers.
+- Per-step re-profiling: after each tool step the profile can only get stricter. A credential in a tool result makes the task private; one failed step raises low to medium complexity, two consecutive failed steps raise it to high. The context plan is recomputed from the current conversation, so memory repacking sees the grown history.
+- Escalation: after two consecutive steps whose tool calls all failed, the next request goes to the strongest remaining candidate with a higher quality prior (at most two escalations per task; never in Manual mode or with a locked model). Test: weak model, two failed steps, the third request goes to the stronger model.
+- Approved providers for private tasks: not configured by default (local models are only preferred, as in R7.5). When configured (`PUT /api/v1/models/private-providers`, `routing_policy.json` next to the database, or env `RF_PRIVATE_PROVIDERS`; `local` means any local runtime), a prompt with a credential goes only to listed providers, and a credential appearing in a tool result moves the rest of the task to them. If none is available the task stops with `PRIVATE_PROVIDERS_ONLY` before anything is sent. No settings UI yet.
+- Output cap: `max_tokens` follows the expected output size (small 2,048, medium 3,000, large up to the model maximum, before: always up to 4,096). Lower `max_tokens` also lowers the TPM reserved per request. If an answer is cut off (`finish_reason=length`), the cap is lifted for the rest of the task; the cut answer itself is not retried.

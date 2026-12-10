@@ -170,3 +170,22 @@ async def list_models(
         "hardware": _get_system_hardware()
     }
 
+
+
+class PrivateProvidersRequest(BaseModel):
+    providers: Optional[list] = None  # None removes the restriction; "local" means any local runtime
+
+
+@router.get("/private-providers")
+async def get_private_providers(user_id: str = Depends(require_authenticated_user)):
+    """Providers allowed for tasks whose prompt or tool results contain credentials (null = not restricted)."""
+    from app.services.llm import routing_policy
+    return {"private_providers": routing_policy.private_providers(),
+            "from_env": bool(os.environ.get("RF_PRIVATE_PROVIDERS", "").strip())}
+
+
+@router.put("/private-providers")
+async def set_private_providers(payload: PrivateProvidersRequest,
+                                user_id: str = Depends(require_authenticated_user)):
+    from app.services.llm import routing_policy
+    return routing_policy.set_private_providers(payload.providers)
