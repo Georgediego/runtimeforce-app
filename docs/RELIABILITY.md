@@ -45,3 +45,11 @@ Classification order: context length → bad key (401) → no access to the mode
 | Gemini 503 inside a stream | "stream interrupted" | "the provider's server failed" |
 | 3 server errors on one provider within 2 min | — | provider paused with backoff |
 | Retry loop | bounded only by 25 iterations × candidates | at most 40 model requests per task, then a clear message |
+
+## R3 tool-call and history compatibility (2026-12-10)
+
+`tests/test_provider_adapters_roundtrip.py`: fake endpoints for OpenAI, Groq, OpenRouter, Cerebras, SambaNova, DeepSeek, xAI, Anthropic, Gemini, Ollama (native /api/chat) and BitNet speak each provider's wire format and enforce its request rules (OpenAI-style id length/charset and call/result pairing, Anthropic tool_use id pattern and tool_result pairing, Gemini thought signatures, Ollama object arguments). Each adapter runs model → tool call → tool result → next turn on its own history, continues a task whose tool call came from Gemini, and hands its history to Gemini; pruned histories with orphan results or unanswered calls are covered too.
+
+Before: 30/35 passed. Ollama tool calling failed on the second turn (arguments were sent as a JSON string), BitNet rejected Gemini-originated call ids (LiteLLM embeds the thought signature in the id, ~130 chars with `=` and `/`), and OpenAI/Ollama rejected histories where context pruning had separated a call from its result. After: 35/35.
+
+`AgentLoopCoordinator._normalize_tool_history` (applied per request, stored history untouched): pairs calls and results (orphan result → plain note, unanswered call dropped), maps ids to a portable form for non-Gemini providers, and sends Ollama object arguments without provider metadata.

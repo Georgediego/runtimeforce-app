@@ -55,6 +55,8 @@ def test_compaction_removes_old_chat_history_but_preserves_active_task_and_tool_
         {"role": "user", "content": "old task " + ("x" * 3000)},
         {"role": "assistant", "content": "old answer " + ("y" * 3000)},
         {"role": "user", "content": "current task"},
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"id": "tool-1", "type": "function", "function": {"name": "scan_workspace", "arguments": "{}"}}]},
         {"role": "tool", "tool_call_id": "tool-1", "content": "current tool result"},
     ]
     prepared, estimate, limit, removed = coordinator._prepare_messages_for_model(
