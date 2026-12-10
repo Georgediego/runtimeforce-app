@@ -40,11 +40,18 @@ journalctl --user -u runtimeforce.service -n 80 --no-pager
 
 ## BitNet local inference
 
-BitNet is installed and managed independently. Connect its OpenAI-compatible server in Settings → Providers → Local Models → Add Local Engine using provider name `bitnet` and the server base URL. RuntimeForce does not install compilers, build BitNet, or download model weights. See `docs/BITNET.md`.
-
-## BitNet local inference
-
 BitNet is installed and managed independently. See [docs/BITNET.md](../../docs/BITNET.md) for Ubuntu installation, systemd autostart, model compatibility and RuntimeForce connection instructions.
+
+## Release (maintainer)
+
+Releases are cut by hand from `main` (no CI). semantic-release reads `.releaserc.json`; its prepare step runs `scripts/set_version.py <version>`, which writes the version into `app/config.py`, `debian/changelog`, `CHANGELOG.md` (`[Unreleased]` → `[<version>] - <date>`) and this README, then commits them.
+
+```bash
+GITHUB_TOKEN=... npx -p semantic-release@24 -p @semantic-release/exec -p @semantic-release/git \
+  -p conventional-changelog-conventionalcommits@8 semantic-release
+```
+
+Preview without releasing: add `--dry-run --no-ci`. `tests/test_version_consistency.py` fails if the recorded versions disagree.
 
 ## Remove
 
