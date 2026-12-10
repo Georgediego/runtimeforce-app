@@ -101,7 +101,9 @@ class AgentLoopCoordinator:
         role_router: Optional[Any] = None,
         llm_router: Optional[LLMRouterService] = None,
         usage_meter: Optional[UsageMeter] = None,
+        quota_tracker: Optional[Any] = None,
     ):
+        self._quota_tracker = quota_tracker
         self._orchestrator = orchestrator_service
         self._usage_meter = usage_meter or UsageMeter(path=None)
         self._architect_agent = architect_agent
@@ -431,14 +433,15 @@ class AgentLoopCoordinator:
         context_window = int(getattr(metadata, "context_window", 0) or 0)
         max_output = int(getattr(metadata, "max_output_tokens", 0) or 0)
         context_limit = max(0, context_window - max(1024, min(max_output, 4096))) if context_window else 0
-        provider_limits = {
-            "groq": 7000, "cerebras": 7000, "sambanova": 9000,
-            "openrouter": 14000, "gemini": 24000,
-        }
+        # R7.4: learned TPM limit from the QuotaTracker, else static defaults.
+        tracker = getattr(self, "_quota_tracker", None)
+        if tracker is not None:
+            default_limit = tracker.safe_request_tokens(provider, model_id)
+        else:
+            from app.services.llm.quota_tracker import DEFAULT_REQUEST_TOKENS
+            default_limit = DEFAULT_REQUEST_TOKENS.get(provider, 8000)
         model_limit = int(getattr(metadata, "max_input_tokens", 0) or 0)
-        provider_limit = self._model_request_limits.get(
-            model_id, model_limit or provider_limits.get(provider, 8000)
-        )
+        provider_limit = self._model_request_limits.get(model_id, model_limit or default_limit)
         limits = [value for value in (context_limit, provider_limit) if value > 0]
         return min(limits) if limits else provider_limit
 
@@ -1865,6 +1868,16 @@ class AgentLoopCoordinator:
                     yield {"status": "error", "error_code": "MODEL_ATTEMPT_CAP", "error": err_msg}
                     yield {"status": "done"}
                     return
+                if self._quota_tracker is not None and not is_manual_override:
+                    room = self._quota_tracker.headroom(provider, model_id, request_tokens + output_budget)
+                    if not room["ok"]:
+                        # Known exhausted window: skip without sending a request that would 429.
+                        model_notes[model_id] = room["reason"]
+                        self._cooldown_models[model_id] = time.time() + min(room["wait"], 3600)
+                        model_attempts -= 1
+                        logger.info("[AgentCoordinator] QUOTA SKIP %s: %s", model_id, room["reason"])
+                        active_specialist_index += 1
+                        continue
                 budget_err = self._usage_meter.check(usage_task_id, request_tokens + output_budget)
                 if budget_err:
                     logger.error("[AgentCoordinator] TOKEN BUDGET session=%s %s", session_id, budget_err)
@@ -1877,6 +1890,8 @@ class AgentLoopCoordinator:
                     yield {"status": "done"}
                     return
                 self._usage_meter.record(usage_task_id, input_tokens=request_tokens)
+                if self._quota_tracker is not None:
+                    self._quota_tracker.reserve(provider, model_id, request_tokens)
                 logger.info(
                     "[AgentCoordinator] MODEL TRY session=%s iteration=%s model=%s provider=%s strategy=%s",
                     session_id, iteration, model_id, provider, strategy_upper
@@ -1949,6 +1964,8 @@ class AgentLoopCoordinator:
                             is_stream_dropped = True
                         break
 
+                if self._quota_tracker is not None:
+                    self._quota_tracker.release(provider, model_id, request_tokens)
                 self._usage_meter.record(usage_task_id, output_tokens=estimate_output_tokens(
                     "".join(str(c.get("content") or "") for c in candidate_output_chunks), tool_calls,
                 ))

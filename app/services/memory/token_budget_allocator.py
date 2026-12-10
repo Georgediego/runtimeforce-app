@@ -31,12 +31,6 @@ class TokenBudgetAllocator:
 
     @staticmethod
     def get_provider_safe_budget(provider: str) -> int:
-        p = (provider or "").lower().strip()
-        provider_limits = {
-            "groq": 10000,
-            "gemini": 25000,
-            "openrouter": 15000,
-            "cerebras": 15000,
-            "sambanova": 10000,
-        }
-        return provider_limits.get(p, 8000)
+        """Deprecated: use QuotaTracker.safe_request_tokens (learned limits)."""
+        from app.services.llm.quota_tracker import DEFAULT_REQUEST_TOKENS
+        return DEFAULT_REQUEST_TOKENS.get((provider or "").lower().strip(), 8000)
