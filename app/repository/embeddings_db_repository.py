@@ -3,6 +3,7 @@ import logging
 import re
 from typing import Dict, Any, List
 from app.repository.db_connection import DatabaseConnectionManager
+from app.services.memory.token_estimator import count_tokens
 from app.core.interfaces.embedding_search_interface import IEmbeddingSearch
 from app.core.interfaces.embedding_engine_interface import IEmbeddingEngine
 
@@ -51,6 +52,15 @@ class EmbeddingsDBRepository(IEmbeddingSearch):
         conn.commit()
         self._ensure_stable_vectors()
         self.fts_available = self._ensure_fts()
+        self._ensure_token_counts()
+
+    def _ensure_token_counts(self) -> None:
+        """R7.3: token count per node, computed at index time."""
+        conn = self.db.get_connection()
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(node_embeddings)").fetchall()}
+        if "token_count" not in columns:
+            conn.execute("ALTER TABLE node_embeddings ADD COLUMN token_count INTEGER")
+            conn.commit()
 
     def _ensure_fts(self) -> bool:
         conn = self.db.get_connection()
@@ -93,7 +103,7 @@ class EmbeddingsDBRepository(IEmbeddingSearch):
                 """
                 SELECT gn.id AS node_id, gn.label, gn.node_type, gn.attributes_json,
                        gn.score_importance, gn.usage_count, gn.last_used_at,
-                       ne.text_content, bm25(memory_fts) AS rank
+                       ne.text_content, ne.token_count, bm25(memory_fts) AS rank
                 FROM memory_fts
                 JOIN node_embeddings AS ne ON ne.rowid = memory_fts.rowid
                 JOIN graph_nodes AS gn ON gn.id = ne.node_id
@@ -162,13 +172,14 @@ class EmbeddingsDBRepository(IEmbeddingSearch):
             conn = self.db.get_connection()
             conn.execute(
                 """
-                INSERT INTO node_embeddings (node_id, text_content, vector_json)
-                VALUES (?, ?, ?)
+                INSERT INTO node_embeddings (node_id, text_content, vector_json, token_count)
+                VALUES (?, ?, ?, ?)
                 ON CONFLICT(node_id) DO UPDATE SET
                     text_content=excluded.text_content,
-                    vector_json=excluded.vector_json
+                    vector_json=excluded.vector_json,
+                    token_count=excluded.token_count
                 """,
-                (node_id, stored_text, vector_json)
+                (node_id, stored_text, vector_json, count_tokens(stored_text))
             )
             conn.commit()
             return True
@@ -206,7 +217,7 @@ class EmbeddingsDBRepository(IEmbeddingSearch):
             f"""
             SELECT gn.id AS node_id, gn.label, gn.node_type, gn.attributes_json,
                    gn.score_importance, gn.usage_count, gn.last_used_at,
-                   ne.text_content, ne.vector_json
+                   ne.text_content, ne.token_count, ne.vector_json
             FROM graph_nodes AS gn
             LEFT JOIN node_embeddings AS ne ON ne.node_id = gn.id
             WHERE {scope_sql}

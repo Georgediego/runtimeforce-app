@@ -1,6 +1,7 @@
 """
 LLM Router Service — task-aware routing constrained to user-enabled models.
 """
+from app.services.memory.token_estimator import estimate_tokens
 import logging
 import re
 from typing import List, Dict, Any, Optional
@@ -156,7 +157,7 @@ class LLMRouterService:
             allowed_tiers.intersection_update({"free", "pro", "local"})
             if not allowed_tiers:
                 raise ValueError("No model tiers are enabled. Select Free, Pro, or Local.")
-        prompt_tokens_est = len(user_prompt) // 4 if user_prompt else 0
+        prompt_tokens_est = estimate_tokens(user_prompt) if user_prompt else 0
         preferred = {
             str(capability).strip().lower()
             for capability in (preferred_capabilities or [])

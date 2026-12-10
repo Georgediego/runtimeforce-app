@@ -21,6 +21,7 @@ from app.tools.tool_dispatcher_service import ToolDispatcherService
 from app.core.security.entitlements import tool_feature_key, provider_feature_key
 from app.tools.desktop_control_service import desktop_control_service
 
+from app.services.memory.token_estimator import estimate_tokens
 from app.services.agent.context_guard import (
     UsageMeter, cap_history_message, cap_memory_context, estimate_output_tokens, expire_screenshots,
 )
@@ -362,9 +363,9 @@ class AgentLoopCoordinator:
             {"messages": compact_images(messages), "tools": tools or []},
             ensure_ascii=False, separators=(",", ":"), default=str,
         )
-        # Russian and other non-English text can tokenize much more densely
-        # than English. Use a conservative character ratio plus framing.
-        return int(len(payload) / 2.2) + (len(messages) * 16) + (len(tools or []) * 32)
+        # R7.3: BPE count (cl100k, conservative for Cyrillic) with a safety
+        # margin; the JSON keys already over-count framing, add 3 per message.
+        return estimate_tokens(payload) + (len(messages) * 3)
 
     @staticmethod
     def _reported_request_limit(error_text: Any) -> tuple[int, int]:

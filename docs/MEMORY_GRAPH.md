@@ -37,3 +37,19 @@ Fixture `tests/memory_fixture.py`: one session with 5 topics (English and Russia
 | assembly p95 | 23 ms | 13 ms |
 
 Recall is lower by design (small, precise pack); the pull tools `memory_search` / `memory_expand` (R7.6, planned) are meant to recover the rest on demand. Planned, not done yet: per-node token counts stored at index time (R7.3), stale-file detection by content hash.
+
+# Token estimator (R7.3, 2026-12-10)
+
+`app/services/memory/token_estimator.py` replaces `len(text) // 4` (memory, project context, router) and `len(payload) / 2.2` (coordinator request preflight, usage meter).
+- Primary: the cl100k BPE tokenizer bundled with LiteLLM (offline), plus a 10% margin. cl100k is the conservative reference: it counts Cyrillic denser than o200k (+34% on Russian prose), Llama 3 or Gemini.
+- Fallback when the tokenizer cannot load: a character-class heuristic (Latin, Cyrillic, digit runs, punctuation) with a 15% margin; never more than 10% below cl100k, up to 65% above on JS/JSON (wastes budget, does not overflow).
+- Token count per memory node is stored at index time (`node_embeddings.token_count`) and used by the packer to skip oversized nodes cheaply.
+
+Measured against the cl100k count of the same text (`tests/test_token_estimator.py`):
+
+| | Before | After |
+| --- | --- | --- |
+| R1 request bodies (19 requests), mean error | +150% (len/2.2 + framing) | +11% (min +11%, max +13%) |
+| memory: `len // 4` on Russian prose | about −45% (undercount) | +10% |
+
+Not measured yet: provider-reported `usage` (fake providers in R1 do not report it); planned with routing telemetry in R7.7.
