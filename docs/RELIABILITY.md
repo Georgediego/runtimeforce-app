@@ -105,3 +105,25 @@ Simulation (`tests/test_quota_tracker.py`): fake Groq enforcing 6000 tokens per 
 - Overhead: profile + plan + route over 50 models p95 1.8 ms (route alone 1.3 ms); target was 30 ms.
 
 Planned, not done: per-step profile recomputation inside the loop, escalation to the next quality tier after a failed verification, privacy routing to an approved-provider list (today: local models are only preferred, not enforced), output reserve driving `max_tokens`.
+
+## R7.7 Metrics (2026-12-10)
+
+- The orchestrator asks providers for usage (`stream_options.include_usage`, dropped where unsupported) and emits a `usage` event; LiteLLM maps it for Groq, OpenRouter and Gemini.
+- `app/services/agent/route_telemetry.py` keeps the last 500 attempts and tasks in memory (model ids and numbers only): estimated vs provider-reported input tokens, error type, latency, task outcome, limit errors (context length, rate limit, quota) per task, memory tokens/nodes/gate and assembly time, routing time. `summary()` is in the diagnostics bundle under `routing_metrics`.
+
+R7 before/after (before = dev 2c6e7f4c, the start of R7; same fixtures):
+
+| Metric | Before | After | Source |
+| --- | --- | --- | --- |
+| tokens per request, real loop with a memory fixture, 10 prompts | 1,472 | 672 | measurement script, cl100k count of the first request |
+| tokens per request, trivial prompts | 1,451 | 558 | same |
+| memory tokens per content prompt | 1,095 | 145 | `tests/test_memory_retrieval.py` fixture |
+| memory precision / recall | 0.31 / 0.89 | 1.00 / 0.74 (0.79 with one memory_search) | same |
+| memory assembly p95 | 23 ms | 13 ms | same |
+| graph after a 200-prompt chat | 701 nodes, 3,081 edges, 1.84 MB | 277 nodes, 276 edges, 0.70 MB | `tests/test_memory_growth.py` |
+| request estimate error | +150% (len/2.2) | +11% vs cl100k; +17% median vs simulated o200k usage, never below | `tests/test_token_estimator.py`, `tests/test_route_telemetry.py` |
+| rate-limit errors, 12 tasks in one Groq TPM window | 10 | 0 | `tests/test_quota_tracker.py` |
+| routing overhead p95 (50 models) | 1.3 ms | 1.8 ms | R7.5 measurement |
+| R1 matrix | 200/200 | 200/200 | `scripts/reliability_report.py` |
+
+Not yet measured against real providers: estimate error and limit errors per 100 tasks come from simulations; the live numbers accumulate in `routing_metrics` of the diagnostics bundle as the app is used.

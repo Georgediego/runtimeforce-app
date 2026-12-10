@@ -192,6 +192,7 @@ def build_bundle(container: Any) -> Dict[str, Any]:
     add("providers", lambda: container.llm_rotation_service.get_status())
     add("usage", lambda: container.agent_loop_coordinator._usage_meter.snapshot())
     add("quotas", lambda: container.quota_tracker.snapshot())
+    add("routing_metrics", lambda: container.agent_loop_coordinator._telemetry.summary())
     add("memory", lambda: {**container.memory_compaction_service.graph_size(),
                            "db_mb": round(os.path.getsize(container.db_manager.db_path) / 1e6, 2)})
     add("recent_log", lambda: list(_recent_logs.records)[-100:])

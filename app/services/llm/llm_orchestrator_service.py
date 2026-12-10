@@ -333,6 +333,9 @@ class LLMOrchestratorService:
                     kwargs["api_base"] = api_base
                 if tools:
                     kwargs["tools"] = tools
+                # R7.7: ask for provider-reported usage (dropped where unsupported).
+                kwargs["stream_options"] = {"include_usage": True}
+                reported_usage = None
 
                 model_metadata = self.llm_registry.get_model(model_id)
                 raw_capabilities = getattr(model_metadata, "capabilities", [])
@@ -389,6 +392,9 @@ class LLMOrchestratorService:
                         if not next_chunk_task.done():
                             next_chunk_task.cancel()
                             await asyncio.gather(next_chunk_task, return_exceptions=True)
+                    chunk_usage = getattr(chunk, "usage", None) if chunk else None
+                    if chunk_usage and getattr(chunk_usage, "prompt_tokens", None):
+                        reported_usage = chunk_usage
                     if not chunk or not hasattr(chunk, "choices") or not chunk.choices:
                         continue
                     choice = chunk.choices[0]
@@ -451,6 +457,13 @@ class LLMOrchestratorService:
                             yield {"status": "tool_calls", "calls": tool_calls_acc}
 
                 latency_ms = int((time.time() - start_time) * 1000)
+                if reported_usage is not None:
+                    yield {
+                        "status": "usage",
+                        "prompt_tokens": int(getattr(reported_usage, "prompt_tokens", 0) or 0),
+                        "completion_tokens": int(getattr(reported_usage, "completion_tokens", 0) or 0),
+                        "latency_ms": latency_ms,
+                    }
                 if len(full_text.strip()) > 0 or bool(tool_calls_dict):
                     logger.info(f"[Orchestrator] {model_id} completed: {len(full_text)} chars in {latency_ms}ms")
                     if self.rotation_service and hasattr(self.rotation_service, "report_success"):
