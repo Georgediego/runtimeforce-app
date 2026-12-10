@@ -443,6 +443,8 @@ class LLMOrchestratorService:
                             full_text += content
                             yield {"status": "streaming", "content": content}
 
+                    if getattr(choice, "finish_reason", None) == "length":
+                        yield {"status": "truncated"}
                     if getattr(choice, "finish_reason", None) == "tool_calls" and tool_calls_dict:
                         tool_calls_acc = []
                         for idx in sorted(tool_calls_dict.keys()):

@@ -24,7 +24,10 @@ from app.tools.desktop_control_service import desktop_control_service
 from app.services.memory.token_estimator import estimate_tokens
 from app.services.memory import memory_retrieval_service as memory_retrieval
 from app.services.memory import memory_tools as memory_tool_module
-from app.services.llm.task_profile import plan_context, profile_task
+from app.services.llm.task_profile import (
+    FAILED_STEPS_TO_ESCALATE, MAX_ESCALATIONS, output_cap, plan_context, profile_task, reprofile_step,
+)
+from app.services.llm import routing_policy
 from app.services.agent.route_telemetry import LIMIT_ERROR_TYPES, RouteTelemetry
 from app.services.agent.context_guard import (
     UsageMeter, cap_history_message, cap_memory_context, estimate_output_tokens, expire_screenshots,
@@ -548,6 +551,69 @@ class AgentLoopCoordinator:
             else:
                 lines.extend(f"• {provider}/{name}: {reason}" for name, reason in sorted(entries))
         return "\n".join(lines)
+
+    @staticmethod
+    def _cap_output(budget: int, profile: Any, uncapped: bool) -> int:
+        """max_tokens follows the expected output size; lifted for the rest of the task after a cut-off answer."""
+        cap = 0 if uncapped or profile is None else output_cap(profile)
+        return min(budget, cap) if cap and budget >= 512 else budget
+
+    def _after_step(
+        self, session_id: str, tool_texts: List[str], failed_steps: int, escalations: int, lock_model: bool,
+        candidates: List[Dict[str, Any]], index: int, private_allowed: Optional[List[str]], profile: Any,
+    ):
+        """Per-step re-profiling: stricter privacy and higher complexity, privacy filtering of the
+        remaining candidates, and escalation to a stronger model after repeated failed steps."""
+        new_profile, changed = reprofile_step(profile, tool_texts, failed_steps)
+        if changed:
+            logger.info("[AgentCoordinator] STEP PROFILE session=%s changed=%s %s", session_id, changed,
+                        new_profile.as_dict())
+        candidates = list(candidates)
+        if "privacy" in changed and private_allowed is not None:
+            current = candidates[index] if index < len(candidates) else None
+            remaining = candidates[index:]
+            kept, excluded = routing_policy.filter_private(remaining, private_allowed)
+            if excluded:
+                logger.info("[AgentCoordinator] PRIVATE TASK session=%s excluded=%s", session_id, excluded)
+            if not kept:
+                yield {"status": "error", "error_code": "PRIVATE_PROVIDERS_ONLY",
+                       "error": routing_policy.blocked_message(private_allowed, during_task=True), "retry_after": 0}
+                return
+            candidates = candidates[:index] + kept
+            if current is not None and current not in kept:
+                logger.info("[AgentCoordinator] PRIVATE TASK session=%s switched from %s", session_id,
+                            current.get("model_id"))
+        elif "privacy" in changed:
+            # No approved list: keep R7.5 behaviour, local models first for the rest of the task.
+            local = routing_policy.LOCAL_PROVIDERS
+            candidates = candidates[:index] + sorted(
+                candidates[index:], key=lambda c: 0 if str(c.get("provider") or "").lower() in local else 1)
+        escalated = False
+        if (failed_steps >= FAILED_STEPS_TO_ESCALATE and escalations < MAX_ESCALATIONS and not lock_model
+                and index < len(candidates) and self._llm_router and getattr(self._llm_router, "registry", None)):
+            registry = self._llm_router.registry
+
+            def quality(candidate: Dict[str, Any]) -> int:
+                meta = registry.get_model(candidate.get("model_id"))
+                return self._llm_router.model_quality_score(meta) if meta is not None else 0
+
+            current_quality = quality(candidates[index])
+            later = [(quality(c), pos) for pos, c in enumerate(candidates) if pos > index]
+            stronger = [item for item in later if item[0] > current_quality]
+            if stronger:
+                best_quality, pos = max(stronger)
+                previous = candidates[index].get("model_id")
+                candidates.insert(index, candidates.pop(pos))
+                escalated = True
+                logger.info("[AgentCoordinator] ESCALATE session=%s %s (quality %s) -> %s (quality %s) after %s failed steps",
+                            session_id, previous, current_quality, candidates[index].get("model_id"), best_quality,
+                            failed_steps)
+                if self._conversation_repo:
+                    self._conversation_repo.append_trace(
+                        session_id, "ROUTER",
+                        f"Switched to a stronger model ({candidates[index].get('model_id')}) after {failed_steps} failed steps")
+        yield {"kind": "state", "profile": new_profile, "candidates": candidates, "index": index,
+               "escalated": escalated}
 
     async def _run_memory_tool(
         self, tool_name: str, args: Dict[str, Any], session_id: str, user_id: str, project_id: str,
@@ -1633,6 +1699,18 @@ class AgentLoopCoordinator:
                 model_notes[mid] = (reason_fn(mid) if callable(reason_fn) else None) or "temporarily paused after an error"
                 continue
             active_candidates.append(m)
+        private_allowed = routing_policy.private_providers()
+        if task_profile.privacy == "sensitive" and private_allowed is not None and active_candidates:
+            active_candidates, private_excluded = routing_policy.filter_private(active_candidates, private_allowed)
+            for mid in private_excluded:
+                model_notes[mid] = "not an approved provider for prompts that contain credentials"
+            if not active_candidates:
+                err_msg = routing_policy.blocked_message(private_allowed, during_task=False)
+                if self._conversation_repo:
+                    self._conversation_repo.append_trace(session_id, "ERROR", err_msg)
+                yield {"status": "error", "error_code": "PRIVATE_PROVIDERS_ONLY", "error": err_msg, "retry_after": 0}
+                yield {"status": "done"}
+                return
         if model_notes:
             logger.info(
                 "[AgentCoordinator] MODELS NOT USED session=%s %s", session_id,
@@ -1807,6 +1885,13 @@ class AgentLoopCoordinator:
         force_no_tools = False
         loop_recovery_attempted = False
         error_details = ""
+        step_tool_texts: List[str] = []
+        step_tool_failures = 0
+        step_tool_count = 0
+        consecutive_failed_steps = 0
+        escalations = 0
+        output_uncapped = False
+        lock_model = bool(is_manual_override or strategy_upper == "MANUAL")
         # Tool catalog was filtered before routing so incompatible models
         # never receive requests they cannot execute.
 
@@ -1820,6 +1905,36 @@ class AgentLoopCoordinator:
             iteration_text, tool_calls = "", []
             iteration_success = False
             effective_tools = None if force_no_tools else allowed_tools
+            if iteration > 1:
+                if step_tool_count and step_tool_failures == step_tool_count:
+                    consecutive_failed_steps += 1
+                elif step_tool_count:
+                    consecutive_failed_steps = 0
+                stop = None
+                for event in self._after_step(
+                    session_id, step_tool_texts, consecutive_failed_steps, escalations, lock_model,
+                    active_candidates, active_specialist_index, private_allowed, task_profile,
+                ):
+                    if event.get("kind") == "state":
+                        task_profile = event["profile"]
+                        active_candidates = event["candidates"]
+                        active_specialist_index = event["index"]
+                        if event.get("escalated"):
+                            escalations += 1
+                            consecutive_failed_steps = 0
+                    else:
+                        stop = event
+                if stop is not None:
+                    if self._conversation_repo:
+                        self._conversation_repo.append_trace(session_id, "ERROR", stop["error"])
+                    yield stop
+                    yield {"status": "done"}
+                    return
+                request_plan = plan_context(
+                    str(agent_messages[0].get("content") or ""), allowed_tools, agent_messages[1:],
+                    memory_context_str, "", task_profile, base_system_tokens=0,
+                )
+                step_tool_texts, step_tool_failures, step_tool_count = [], 0, 0
 
             while active_specialist_index < len(active_candidates):
                 specialist_model = active_candidates[active_specialist_index]
@@ -1874,7 +1989,7 @@ class AgentLoopCoordinator:
                             compact_messages, compact_tokens, compact_limit
                         )
                         removed_history += compact_removed + 1
-                output_budget = self._output_budget_for_request(model_id, request_tokens, request_limit)
+                output_budget = self._cap_output(self._output_budget_for_request(model_id, request_tokens, request_limit), task_profile, output_uncapped)
                 if request_tokens > request_limit and browser_vision_task_requested and model_tools:
                     # Last-resort browser request: remove redundant navigation tool,
                     # verbose schema descriptions and optional system wording.
@@ -1919,7 +2034,7 @@ class AgentLoopCoordinator:
                             )
                             request_tokens = self._estimate_request_tokens(request_messages, model_tools)
                         removed_history += compacted_again + 1
-                        output_budget = self._output_budget_for_request(model_id, request_tokens, request_limit)
+                        output_budget = self._cap_output(self._output_budget_for_request(model_id, request_tokens, request_limit), task_profile, output_uncapped)
                         yield {
                             "status": "phase",
                             "label": f"Using minimal Chromium request for {model_id}",
@@ -2045,6 +2160,11 @@ class AgentLoopCoordinator:
                         yield chunk
                     elif status == "tool_calls":
                         tool_calls = chunk.get("calls", [])
+                    elif status == "truncated":
+                        if not output_uncapped:
+                            output_uncapped = True
+                            logger.info("[AgentCoordinator] OUTPUT CAP lifted after a truncated answer session=%s model=%s",
+                                        session_id, model_id)
                     elif status == "usage":
                         attempt_usage = {"input": int(chunk.get("prompt_tokens") or 0),
                                          "output": int(chunk.get("completion_tokens") or 0),
@@ -2557,6 +2677,9 @@ class AgentLoopCoordinator:
                     "role": "tool", "tool_call_id": tool_id,
                     "content": self._untrusted_tool_content(tool_name, public_result),
                 })
+                step_tool_count += 1
+                step_tool_failures += 0 if succeeded else 1
+                step_tool_texts.append(json.dumps(public_result, ensure_ascii=False)[:20000])
                 if not succeeded:
                     agent_messages.append({
                         "role": "system",

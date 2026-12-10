@@ -159,3 +159,36 @@ def plan_context(system_prompt: str, tools: Optional[List[Dict[str, Any]]], hist
         attachment_tokens=attachments * 1100,  # one downscaled screenshot ~ 1-1.5k tokens
         output_reserve=profile.output_reserve,
     )
+
+
+# --- per-step re-profiling (R7 gaps) ----------------------------------------
+
+FAILED_STEPS_TO_ESCALATE = 2
+MAX_ESCALATIONS = 2
+OUTPUT_FLOOR = 2048
+
+
+def reprofile_step(profile: TaskProfile, tool_texts: List[str], failed_steps: int) -> tuple:
+    """Update the profile from what the last step produced. Changes only ever make the
+    task stricter: privacy becomes sensitive when a tool result carries a credential,
+    complexity rises after failed steps. Returns (profile, list of changed fields)."""
+    from dataclasses import replace
+
+    changes: Dict[str, Any] = {}
+    if profile.privacy != "sensitive" and any(SECRET.search(str(t or "")) for t in tool_texts):
+        changes["privacy"] = "sensitive"
+    order = ["low", "medium", "high"]
+    if failed_steps >= FAILED_STEPS_TO_ESCALATE and profile.complexity != "high":
+        changes["complexity"] = "high"
+    elif failed_steps >= 1 and profile.complexity == "low":
+        changes["complexity"] = "medium"
+    if changes.get("complexity") and order.index(changes["complexity"]) < order.index(profile.complexity):
+        changes.pop("complexity")
+    return (replace(profile, **changes) if changes else profile), sorted(changes)
+
+
+def output_cap(profile: TaskProfile) -> int:
+    """max_tokens from the expected output size: small 2048, medium 3000, large uncapped (0)."""
+    if profile.expected_output == "large":
+        return 0
+    return max(OUTPUT_FLOOR, profile.output_reserve * 2)
