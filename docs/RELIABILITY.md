@@ -53,3 +53,19 @@ Classification order: context length → bad key (401) → no access to the mode
 Before: 30/35 passed. Ollama tool calling failed on the second turn (arguments were sent as a JSON string), BitNet rejected Gemini-originated call ids (LiteLLM embeds the thought signature in the id, ~130 chars with `=` and `/`), and OpenAI/Ollama rejected histories where context pruning had separated a call from its result. After: 35/35.
 
 `AgentLoopCoordinator._normalize_tool_history` (applied per request, stored history untouched): pairs calls and results (orphan result → plain note, unanswered call dropped), maps ids to a portable form for non-Gemini providers, and sends Ollama object arguments without provider metadata.
+
+## R4 context and cost guard (2026-12-10)
+
+`app/services/agent/context_guard.py`:
+- retrieved memory capped at 12,000 characters, each replayed history message at 6,000 (head and tail kept, marker in between);
+- only the newest screenshot stays attached; older ones become a text note. Screenshots are already downscaled to 1600 px JPEG at capture; no further downscaling because desktop click coordinates are given in screenshot space;
+- usage meter: estimated tokens per task and per local day; defaults 600,000 per task and 5,000,000 per day (`RF_TASK_TOKEN_BUDGET`, `RF_DAILY_TOKEN_BUDGET`, 0 disables). Over budget, the task stops before sending, with a clear message. The meter file `usage_meter.json` next to the local DB holds numbers only.
+
+Measured on the real loop with fake providers (`tests/test_context_cost_guard.py`):
+
+| | Before | After |
+| --- | --- | --- |
+| 6-screenshot desktop task, images in the last request | 6 | 1 |
+| same task, bytes sent to providers | 1.72 MB | 0.52 MB |
+| 15-step task with 32 KB tool output per step | completed, max request 6.7k tokens (Groq limit 7k), 68k tokens total | same, now counted by the meter |
+| runaway task | bounded only by iteration/tool caps | stops at the task budget |

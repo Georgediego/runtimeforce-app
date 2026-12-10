@@ -366,7 +366,7 @@ SCENARIOS: List[Scenario] = [
 
 # --------------------------------------------------------------------------- runner
 
-ACTIONABLE = re.compile(r"settings|provider|retry|try again|key|credit|limit|quota|wait|unavailable|timed out|reduce|context", re.I)
+ACTIONABLE = re.compile(r"settings|provider|budget|retry|try again|key|credit|limit|quota|wait|unavailable|timed out|reduce|context", re.I)
 
 
 @dataclass

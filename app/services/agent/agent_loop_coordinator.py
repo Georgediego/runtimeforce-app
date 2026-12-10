@@ -21,6 +21,9 @@ from app.tools.tool_dispatcher_service import ToolDispatcherService
 from app.core.security.entitlements import tool_feature_key, provider_feature_key
 from app.tools.desktop_control_service import desktop_control_service
 
+from app.services.agent.context_guard import (
+    UsageMeter, cap_history_message, cap_memory_context, estimate_output_tokens, expire_screenshots,
+)
 logger = logging.getLogger("runtimeforce.service.agent.coordinator")
 
 MAX_AGENT_ITERATIONS = 25
@@ -96,8 +99,10 @@ class AgentLoopCoordinator:
         provider_keys_repo: Optional[Any] = None,
         role_router: Optional[Any] = None,
         llm_router: Optional[LLMRouterService] = None,
+        usage_meter: Optional[UsageMeter] = None,
     ):
         self._orchestrator = orchestrator_service
+        self._usage_meter = usage_meter or UsageMeter(path=None)
         self._architect_agent = architect_agent
         self._storage_repo = storage_repository
         self._conversation_repo = conversation_repo
@@ -605,7 +610,9 @@ class AgentLoopCoordinator:
         self, messages: List[Dict[str, Any]], model_id: str, provider: str,
         tools: Optional[List[Dict[str, Any]]],
     ) -> tuple[List[Dict[str, Any]], int, int, int]:
-        prepared, estimate, limit, removed = self._prune_messages_for_model(messages, model_id, provider, tools)
+        prepared, estimate, limit, removed = self._prune_messages_for_model(
+            expire_screenshots(messages), model_id, provider, tools,
+        )
         prepared = self._normalize_tool_history(prepared, provider)
         return self._with_gemini_thought_signatures(prepared, provider), estimate, limit, removed
 
@@ -1282,7 +1289,7 @@ class AgentLoopCoordinator:
                     context_task.cancel()
                     await asyncio.gather(context_task, return_exceptions=True)
                     raise
-                memory_context_str = context_res.get("compiled_memory_context", "")
+                memory_context_str = cap_memory_context(context_res.get("compiled_memory_context", ""))
                 active_memory_ids = context_res.get("active_node_ids", [])
                 yield {
                     "status": "memory_graph",
@@ -1647,7 +1654,8 @@ class AgentLoopCoordinator:
             {"role": "system", "content": combined_system_prompt}
         ]
         for m in trimmed_history:
-            agent_messages.append({"role": m["role"], "content": m["content"]})
+            agent_messages.append(cap_history_message({"role": m["role"], "content": m["content"]}))
+        usage_task_id = f"{session_id}:{time.time_ns()}"
 
         final_text = ""
         tool_execution_counts: Dict[str, int] = {}
@@ -1824,6 +1832,18 @@ class AgentLoopCoordinator:
                     yield {"status": "error", "error_code": "MODEL_ATTEMPT_CAP", "error": err_msg}
                     yield {"status": "done"}
                     return
+                budget_err = self._usage_meter.check(usage_task_id, request_tokens + output_budget)
+                if budget_err:
+                    logger.error("[AgentCoordinator] TOKEN BUDGET session=%s %s", session_id, budget_err)
+                    if self._conversation_repo:
+                        self._persist_failed_task_message(
+                            session_id=session_id, user_id=user_id, project_id=project_id, error_text=budget_err,
+                        )
+                    self._usage_meter.finish_task(usage_task_id)
+                    yield {"status": "error", "error_code": "TOKEN_BUDGET", "error": budget_err}
+                    yield {"status": "done"}
+                    return
+                self._usage_meter.record(usage_task_id, input_tokens=request_tokens)
                 logger.info(
                     "[AgentCoordinator] MODEL TRY session=%s iteration=%s model=%s provider=%s strategy=%s",
                     session_id, iteration, model_id, provider, strategy_upper
@@ -1896,6 +1916,9 @@ class AgentLoopCoordinator:
                             is_stream_dropped = True
                         break
 
+                self._usage_meter.record(usage_task_id, output_tokens=estimate_output_tokens(
+                    "".join(str(c.get("content") or "") for c in candidate_output_chunks), tool_calls,
+                ))
                 context_limit_error = has_chunk_error and self._is_context_limit_error(error_details)
                 candidate_text, committed_output_chunks = self._resolve_candidate_stream_output(
                     candidate_output_chunks,
