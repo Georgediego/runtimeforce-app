@@ -1,4 +1,30 @@
-# Orchestrator reliability: failure-injection suite (R1)
+# Orchestrator reliability
+
+## Status at a glance (2026-12-10)
+
+Implemented means: in the code on `dev` and covered by the named tests. Numbers below come from those tests or from fake-provider simulations unless stated; live-provider numbers are not measured yet.
+
+| Area | Status | Evidence |
+| --- | --- | --- |
+| Failure-injection matrix, 20 scenarios × 10 tasks (R1) | Implemented | `tests/reliability_harness.py`, `scripts/reliability_report.py`: 200/200 |
+| Failover and retry policy (R2) | Implemented | `tests/test_failover_policy.py` |
+| Tool-call history portable across 11 provider adapters (R3) | Implemented (fake wire formats, not live APIs) | `tests/test_provider_adapters_roundtrip.py` |
+| Context caps, screenshot expiry, token budgets per task/day (R4) | Implemented | `tests/test_context_cost_guard.py` |
+| Crash containment, self-check, systemd restart policy (R5) | Implemented | `tests/test_process_health.py` |
+| Redacted diagnostics bundle (R6) | Implemented | `tests/test_diagnostics_bundle.py` |
+| Memory graph compaction (M0) | Implemented | `tests/test_memory_growth.py` |
+| Memory relevance gate, hybrid seeds, L1/L2 packing (R7.2) | Implemented | `tests/test_memory_retrieval.py` |
+| Tokenizer-based estimates (R7.3) | Implemented | `tests/test_token_estimator.py` |
+| Quota tracking from provider headers and 429s (R7.4) | Implemented | `tests/test_quota_tracker.py` |
+| Task profile, context plan, per-candidate memory repack (R7.5) | Implemented | `tests/test_task_profile_routing.py` |
+| `memory_search` / `memory_expand` tools (R7.6) | Implemented | `tests/test_memory_tools.py` |
+| Routing and memory metrics in diagnostics (R7.7) | Implemented | `tests/test_route_telemetry.py` |
+| Offline entitlement key refresh and rotation | Implemented | `tests/test_offline_entitlements.py` |
+| Live-provider measurement of estimate error and limit errors | Planned | counters accumulate in `routing_metrics`; no live run yet |
+| Per-step re-profiling, escalation after failed verification, enforced provider allowlist for private tasks, output reserve as `max_tokens` | Planned | — |
+| Memory across chats, editing or deleting single memory entries | Planned | — |
+
+# Failure-injection suite (R1)
 
 `tests/reliability_harness.py` runs the real `AgentLoopCoordinator`, `LLMOrchestratorService`, router, rotation service and LiteLLM. Only the provider HTTP APIs (Groq/OpenRouter OpenAI-style SSE, Gemini SSE) and tool execution are faked. The fake Gemini rejects tool calls without a thought signature, like the real API.
 
