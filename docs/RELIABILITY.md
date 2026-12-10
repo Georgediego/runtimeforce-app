@@ -85,3 +85,12 @@ Settings → Software Updates → **Copy diagnostics** (`GET /api/v1/support/dia
 Redaction (`app/services/support/diagnostics_bundle.py`): exact values of every provider key of every user, the master key (raw, hex, base64) and secret-looking environment variables; then patterns for API-key prefixes, bearer tokens, JWTs, PEM private keys, `name=value` with secret-looking names, credentials in URLs and query strings, and long opaque tokens; the home directory becomes `~`.
 
 `tests/test_diagnostics_bundle.py` plants secrets in provider keys, environment variables, provider errors, cooldown reasons, task traces and log lines (including a key with no recognizable shape) and checks that none appears in the bundle, while model names, retry times and error types stay readable.
+
+## R7.4 QuotaTracker (2026-12-10)
+
+`app/services/llm/quota_tracker.py`: per provider (and model) windows rpm, tpm, rpd, tpd with limit, remaining and reset, persisted in the local DB (`quota_windows`, numbers only) and shared by all tasks in the process.
+- Sources: response headers (OpenAI/Groq/DeepSeek/xAI `x-ratelimit-*`, Groq's request header counted per day, Cerebras `*-minute/*-day`, Anthropic `anthropic-ratelimit-*`, OpenRouter `X-RateLimit-*` with epoch-ms reset) read by an httpx observer (headers of known provider hosts only, never bodies; LiteLLM does not expose streaming response headers); and 429 messages (Groq/OpenAI "tokens per minute (TPM): Limit, Used, Requested", Gemini `quotaId` + `quotaValue` + `retryDelay`).
+- The coordinator skips a candidate whose known window cannot fit the planned request (no request is sent; the reason says which quota and when it resets) and reserves in-flight tokens so parallel tasks do not exhaust one provider. The per-request token ceiling is the learned TPM limit × 0.85, replacing the hard-coded `get_provider_safe_budget` table (kept only as the default before anything is learned).
+- Limits are estimates; the R2 reactive failover remains the safety net. Quota windows are in the diagnostics bundle.
+
+Simulation (`tests/test_quota_tracker.py`): fake Groq enforcing 6000 tokens per minute with real-shaped headers and 429 text, 12 consecutive tasks inside one window: 429 responses 10 without the tracker, 0 with it; 12/12 tasks completed.

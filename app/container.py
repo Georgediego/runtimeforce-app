@@ -56,6 +56,7 @@ from app.services.agent.architect_agent_service import ArchitectAgentService
 from app.services.agent.role_router_service import RoleRouterService
 from app.services.agent.agent_loop_coordinator import AgentLoopCoordinator
 from app.services.agent.context_guard import UsageMeter
+from app.services.llm.quota_tracker import QuotaTracker, install_http_observer
 from app.services.memory.memory_compaction_service import MemoryCompactionService
 
 # Git & OAuth Services
@@ -182,6 +183,9 @@ class ApplicationContainer:
             llm_registry=self.llm_registry,
             rotation_service=self.llm_rotation_service
         )
+        self.quota_tracker = QuotaTracker(self.db_manager)
+        install_http_observer(self.quota_tracker)
+        self.llm_orchestrator.quota_tracker = self.quota_tracker
         
         self.architect_agent_service = ArchitectAgentService(
             llm_orchestrator=self.llm_orchestrator,
@@ -209,6 +213,7 @@ class ApplicationContainer:
             provider_keys_repo=self.provider_keys_repo,
             role_router=self.role_router_service,
             llm_router=self.llm_router,
+            quota_tracker=self.quota_tracker,
             usage_meter=UsageMeter(path=os.path.join(os.path.dirname(self.db_manager.db_path), "usage_meter.json")),
         )
         

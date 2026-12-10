@@ -15,6 +15,8 @@ from app.repository.provider_keys_db_repository import ProviderKeysDBRepository
 from app.core.security.aes_crypto_service import AESCryptoService
 from app.services.llm.bitnet_provider import BitNetProvider
 
+from app.services.llm.quota_tracker import current_request as quota_request
+
 logger = logging.getLogger("runtimeforce.service.llm.orchestrator")
 
 STREAM_CLOUD_TIMEOUT = 45.0
@@ -352,7 +354,13 @@ class LLMOrchestratorService:
                     kwargs["reasoning_effort"] = "medium"
 
                 completion_coro = litellm.acompletion(**kwargs)
-                stream_obj = await asyncio.wait_for(completion_coro, timeout=active_timeout)
+                # Response headers arrive with this await; the HTTP observer attributes
+                # rate-limit headers to this provider/model through the context variable.
+                quota_context = quota_request.set((provider, model_id))
+                try:
+                    stream_obj = await asyncio.wait_for(completion_coro, timeout=active_timeout)
+                finally:
+                    quota_request.reset(quota_context)
 
                 stream_iterator = stream_obj.__aiter__()
                 idle_timeout = STREAM_LOCAL_IDLE_TIMEOUT if is_local_model else STREAM_CLOUD_IDLE_TIMEOUT
@@ -510,6 +518,12 @@ class LLMOrchestratorService:
 
                 failure_report = {"cooldown": 120, "type": "generic"}
                 if self.rotation_service:
+                    tracker = getattr(self, "quota_tracker", None)
+                    if tracker is not None:
+                        try:
+                            tracker.learn_from_error(provider, model_id, error_str)
+                        except Exception:
+                            logger.debug("Quota learning failed", exc_info=True)
                     failure_report = self.rotation_service.report_failure(
                         model_id, provider, error_str, retry_after=_retry_after_from_exception(e),
                     )
