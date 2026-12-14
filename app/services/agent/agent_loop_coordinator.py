@@ -32,6 +32,8 @@ from app.services.agent.route_telemetry import LIMIT_ERROR_TYPES, RouteTelemetry
 from app.services.agent.context_guard import (
     UsageMeter, cap_history_message, cap_memory_context, estimate_output_tokens, expire_screenshots,
 )
+from app.services.workspace.workspace_group import describe_workspaces
+
 logger = logging.getLogger("runtimeforce.service.agent.coordinator")
 
 MAX_AGENT_ITERATIONS = 25
@@ -1264,10 +1266,14 @@ class AgentLoopCoordinator:
         )
 
         loop_detector = AgentLoopDetector(max_empty_responses=2, max_repeated_tools=3, max_iterations=25)
+        # A connected workspace is a usable runtime: always advertise the core workspace tools,
+        # otherwise phrasing that misses the keyword heuristics leaves the model unable to act
+        # and it falls back to asking the user for access it already has.
+        workspace_tools_available = driver is not None and not read_only_followup_requested
         allowed_tools = [] if read_only_followup_requested else self._select_tools_for_request(
             AGENT_TOOLS_MANIFEST,
             desktop_intent_prompt if desktop_task_requested else task_intent_prompt,
-            strategy_upper, workspace_task_requested, desktop_task_requested,
+            strategy_upper, workspace_task_requested or workspace_tools_available, desktop_task_requested,
         )
         if allowed_tools and not desktop_task_requested and not browser_vision_task_requested and self._graph_memory:
             # R7.6 pull tools: the agent can ask for more memory than the small injected pack.
@@ -1833,19 +1839,9 @@ class AgentLoopCoordinator:
                 )
             if architect_guidance and routing_task_type != "workspace_management":
                 system_prompt_blocks.append(f"### ATM ACTION PLAN:\\n{architect_guidance}")
-        workspace_root = (
-            getattr(driver, "root", None)
-            or getattr(driver, "root_path", None)
-            or getattr(driver, "workspace_root", None)
-        )
-        if workspace_root:
-            system_prompt_blocks.append(
-                "### CONNECTED WORKSPACE ROOT:\n"
-                + str(workspace_root)
-                + "\nUse this exact project root. Use relative paths or '.' for cwd; do not assume a '/workspace' mount."
-                + "\nThe task is not limited to this root. To access files elsewhere, pass their absolute path; "
-                  "the user is asked to approve that exact operation first. If approval is denied, do not retry it."
-            )
+        workspace_block = describe_workspaces(driver)
+        if workspace_block:
+            system_prompt_blocks.append(workspace_block)
 
         if desktop_preflight is not None:
             system_prompt_blocks.append(

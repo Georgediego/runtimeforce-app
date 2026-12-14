@@ -13,6 +13,7 @@ from app.tools.tool_git_executors import ToolGitExecutors
 from app.tools.desktop_control_service import desktop_control_service
 from app.tools.browser_vision_service import browser_vision_service
 from app.tools.tool_action_policy import ToolActionPolicy
+from app.services.workspace.workspace_group import WorkspaceResolutionError, resolve_tool_driver
 
 logger = logging.getLogger("runtimeforce.tools.dispatcher")
 
@@ -57,6 +58,12 @@ class ToolDispatcherService(IToolExecutor):
                 return {"error": "Tool arguments must be a JSON object."}
         except Exception as exc:
             return {"error": f"JSON decode error: {exc}"}
+
+        try:
+            # Multi-workspace routing: the optional `workspace` argument selects the target.
+            driver = resolve_tool_driver(driver, args)
+        except WorkspaceResolutionError as exc:
+            return {"error": str(exc)}
 
         try:
             # Consequential actions (out-of-workspace access, git commits,

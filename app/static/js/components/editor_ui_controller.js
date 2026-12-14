@@ -7,6 +7,7 @@ import { eventBus } from "../core/event_bus.js";
 
 let editor = null;
 let currentPath = null;
+let currentWorkspaceId = null;
 let isDirty = false;
 let monacoLoadPromise = null;
 
@@ -35,15 +36,16 @@ export const editorUIController = {
             setTimeout(() => { if (editor && typeof editor.layout === "function") editor.layout(); }, 50);
         });
 
-        eventBus.on("file:open", ({ path, name }) => {
-            this.openFile(path, name);
+        eventBus.on("file:open", ({ path, name, workspaceId }) => {
+            this.openFile(path, name, workspaceId);
         });
-        eventBus.on("file.selected", ({ path, name }) => {
-            this.openFile(path, name);
+        eventBus.on("file.selected", ({ path, name, workspaceId }) => {
+            this.openFile(path, name, workspaceId);
         });
     },
 
-    async openFile(path, name) {
+    async openFile(path, name, workspaceId = null) {
+        if (path === currentPath && (workspaceId || null) === currentWorkspaceId && editor) return;
         if (isDirty) {
             const confirmed = await showConfirm("Unsaved Changes", `File "${currentPath}" has unsaved changes. Discard?`, "Discard", "Cancel");
             if (!confirmed) return;
@@ -52,6 +54,7 @@ export const editorUIController = {
         document.querySelector('.right-tab-btn[data-panel="editor"]')?.click();
 
         currentPath = path;
+        currentWorkspaceId = workspaceId || null;
         isDirty = false;
         this.updateHeader(name || path.split("/").pop(), false);
 
@@ -60,7 +63,7 @@ export const editorUIController = {
 
         try {
             const activeProjectId = localStorage.getItem("rf_active_project_id");
-            const data = await workspacesApi.file(path, activeProjectId);
+            const data = await workspacesApi.file(path, activeProjectId, currentWorkspaceId);
             const monacoApi = await this.ensureMonaco();
             container.innerHTML = "";
             if (monacoApi?.editor) {
@@ -111,7 +114,7 @@ export const editorUIController = {
         if (!currentPath || !editor) return;
         try {
             const activeProjectId = localStorage.getItem("rf_active_project_id");
-            await workspacesApi.saveFile(currentPath, editor.getValue(), activeProjectId);
+            await workspacesApi.saveFile(currentPath, editor.getValue(), activeProjectId, currentWorkspaceId);
             isDirty = false;
             this.updateHeader(currentPath.split("/").pop(), false);
             showToast("File saved", "success");
@@ -132,6 +135,7 @@ export const editorUIController = {
         if (editor && typeof editor.dispose === "function") editor.dispose();
         editor = null;
         currentPath = null;
+        currentWorkspaceId = null;
         isDirty = false;
         const container = document.getElementById("monaco-container");
         if (container) container.innerHTML = '<div class="flex items-center justify-center h-full text-[var(--ide-text-muted)] text-xs">Select a file to edit</div>';

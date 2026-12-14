@@ -171,8 +171,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById("rf-menu-settings-btn")?.addEventListener("click", () => settingsUIController.open("general"));
     document.getElementById("rf-menu-logout-btn")?.addEventListener("click", () => authFrontendService.logout());
 
-    eventBus.on("file:open", ({ path, name }) => {
-        editorUIController.openFile(path, name);
+    eventBus.on("file:open", ({ path, name, workspaceId }) => {
+        editorUIController.openFile(path, name, workspaceId);
         document.querySelector('.right-tab-btn[data-panel="editor"]')?.click();
     });
     eventBus.on("settings:open", (tab) => settingsUIController.open(tab || "general"));

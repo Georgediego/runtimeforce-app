@@ -4,6 +4,7 @@ Async Connection Pool Manager for Paramiko SSH sessions with auto-reconnection a
 import logging
 import asyncio
 import io
+import shlex
 from typing import Optional, Dict, Any
 from paramiko import SSHClient, AutoAddPolicy, AuthenticationException, SSHException
 
@@ -31,6 +32,7 @@ class SSHConnection:
         self.client: Optional[SSHClient] = None
         self._authenticated = False
         self._connect_lock = asyncio.Lock()
+        self.last_error: Optional[str] = None
 
     async def is_active(self) -> bool:
         if not self._authenticated or not self.client:
@@ -49,6 +51,16 @@ class SSHConnection:
                 return True
 
             await self.close()
+
+            if not self.host:
+                self.last_error = "SSH host is not configured for this workspace"
+                return False
+            if not self.username:
+                self.last_error = "SSH username is not configured for this workspace"
+                return False
+            if not self.password and not self.private_key:
+                self.last_error = "No SSH password or private key available (not saved, key not found, or decryption failed)"
+                return False
 
             try:
                 self.client = SSHClient()
@@ -82,17 +94,26 @@ class SSHConnection:
                         except Exception:
                             key_file.seek(0)
                             continue
+                    if "pkey" not in kwargs and not self.password:
+                        raise SSHException("Private key could not be loaded (wrong passphrase or unsupported key format)")
 
-                self.client.connect(**kwargs)
+                await asyncio.to_thread(self.client.connect, **kwargs)
                 transport = self.client.get_transport()
                 if transport and transport.is_authenticated():
                     self._authenticated = True
+                    self.last_error = None
                     logger.info(f"SSH connected successfully: {self.username}@{self.host}:{self.port}")
                     return True
                 else:
                     raise AuthenticationException("SSH Authentication failed")
 
+            except AuthenticationException as e:
+                self.last_error = f"SSH authentication failed for {self.username}@{self.host}:{self.port} ({e})"
+                logger.error(self.last_error)
+                await self.close()
+                return False
             except Exception as e:
+                self.last_error = f"Cannot connect to {self.host}:{self.port}: {e.__class__.__name__}: {e}"
                 logger.error(f"SSH connection error for {self.username}@{self.host}: {e}")
                 await self.close()
                 return False
@@ -111,29 +132,43 @@ class SSHConnection:
         self._authenticated = False
 
     async def execute(
-        self, command: str, cwd: Optional[str] = None, timeout: float = 30.0, password: Optional[str] = None
+        self,
+        command: str,
+        cwd: Optional[str] = None,
+        timeout: float = 30.0,
+        password: Optional[str] = None,
+        env_prefix: str = "",
     ) -> Dict[str, Any]:
         if not await self.is_active():
             if not await self.connect():
                 return {"exit_code": -1, "stdout": "", "stderr": "SSH Connection failed", "status": "error"}
 
-        try:
-            full_command = f"cd '{cwd}' 2>/dev/null && {command}" if cwd else command
-            if command.strip().startswith("sudo ") and password:
-                safe_pw = password.replace("'", "'\\''")
-                full_command = f"echo '{safe_pw}' | sudo -S -p '' {command[5:]}"
+        body = command
+        use_sudo_stdin = bool(password) and command.strip().startswith("sudo ")
+        if use_sudo_stdin:
+            # Password goes through stdin, never through the command line (visible in ps).
+            body = "sudo -S -p '' " + command.strip()[5:]
+        full_command = f"{env_prefix}cd {shlex.quote(cwd)} && {body}" if cwd else f"{env_prefix}{body}"
 
+        def _run() -> Dict[str, Any]:
             stdin, stdout, stderr = self.client.exec_command(full_command, timeout=timeout)
+            if use_sudo_stdin:
+                stdin.write(password + "\n")
+                stdin.flush()
+            stdin.channel.shutdown_write()
             stdout_data = stdout.read().decode("utf-8", errors="replace")
             stderr_data = stderr.read().decode("utf-8", errors="replace")
             exit_code = stdout.channel.recv_exit_status()
-
             return {
                 "exit_code": exit_code,
                 "stdout": stdout_data,
                 "stderr": stderr_data,
                 "status": "success" if exit_code == 0 else "error",
             }
+
+        try:
+            # Paramiko is blocking; keep the event loop responsive.
+            return await asyncio.to_thread(_run)
         except Exception as e:
             logger.error(f"SSH Command execution failed: {e}")
             await self.close()

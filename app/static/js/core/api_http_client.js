@@ -92,6 +92,13 @@ export const sessionsApi = {
         }),
 };
 
+function workspaceQuery(projectId, workspaceId, lead) {
+    const params = [];
+    if (projectId) params.push(`project_id=${encodeURIComponent(projectId)}`);
+    if (workspaceId) params.push(`workspace_id=${encodeURIComponent(workspaceId)}`);
+    return params.length ? lead + params.join("&") : "";
+}
+
 export const workspacesApi = {
     environment: () => request("/api/v1/workspaces/environment"),
     list: (projectId = null) => {
@@ -110,31 +117,36 @@ export const workspacesApi = {
     delete: (id) => request(`/api/v1/workspaces/${id}`, { method: "DELETE" }),
     activate: (id) => request(`/api/v1/workspaces/${id}/activate`, { method: "POST" }),
     test: (id) => request(`/api/v1/workspaces/${id}/test`, { method: "POST" }),
-    tree: (projectId = null) => {
+    update: (id, payload) =>
+        request(`/api/v1/workspaces/${encodeURIComponent(id)}`, {
+            method: "PATCH",
+            body: JSON.stringify(payload),
+        }),
+    tree: (projectId = null, workspaceId = null) => {
         const pid = resolveProjectId(projectId);
-        return request(`/api/v1/workspaces/tree${pid ? `?project_id=${encodeURIComponent(pid)}` : ""}`);
+        return request(`/api/v1/workspaces/tree${workspaceQuery(pid, workspaceId, "?")}`);
     },
-    treeChildren: (path, projectId = null) => {
+    treeChildren: (path, projectId = null, workspaceId = null) => {
         const pid = resolveProjectId(projectId);
-        return request(`/api/v1/workspaces/tree/children?path=${encodeURIComponent(path)}${pid ? `&project_id=${encodeURIComponent(pid)}` : ""}`);
+        return request(`/api/v1/workspaces/tree/children?path=${encodeURIComponent(path)}${workspaceQuery(pid, workspaceId, "&")}`);
     },
-    file: (path, projectId = null) => {
+    file: (path, projectId = null, workspaceId = null) => {
         const pid = resolveProjectId(projectId);
-        return request(`/api/v1/workspaces/file?path=${encodeURIComponent(path)}${pid ? `&project_id=${encodeURIComponent(pid)}` : ""}`);
+        return request(`/api/v1/workspaces/file?path=${encodeURIComponent(path)}${workspaceQuery(pid, workspaceId, "&")}`);
     },
-    saveFile: (path, content, projectId = null) => {
+    saveFile: (path, content, projectId = null, workspaceId = null) => {
         const pid = resolveProjectId(projectId);
         return request("/api/v1/workspaces/file", {
             method: "POST",
-            body: JSON.stringify({ path, content, project_id: pid }),
+            body: JSON.stringify({ path, content, project_id: pid, workspace_id: workspaceId || null }),
         });
     },
-    execute: (command, cwd = null, password = null, projectId = null, sessionId = null) => {
+    execute: (command, cwd = null, password = null, projectId = null, sessionId = null, workspaceId = null) => {
         const pid = resolveProjectId(projectId);
         return request("/api/v1/workspaces/execute", {
             method: "POST",
             timeoutMs: 120000,
-            body: JSON.stringify({ command, cwd, password, project_id: pid, session_id: sessionId }),
+            body: JSON.stringify({ command, cwd, password, project_id: pid, session_id: sessionId, workspace_id: workspaceId || null }),
         });
     },
 };

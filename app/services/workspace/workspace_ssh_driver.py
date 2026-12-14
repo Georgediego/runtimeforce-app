@@ -1,7 +1,8 @@
 """
-IWorkspaceDriver implementation for Remote Host Execution over SSH with Forced English Locale.
+IWorkspaceDriver implementation for remote host execution over SSH with forced English locale.
 """
 import logging
+import shlex
 from typing import Dict, Any, List, Optional
 from app.core.interfaces.workspace_driver_interface import IWorkspaceDriver
 from app.services.ssh.ssh_connection_pool import SSHConnection
@@ -9,32 +10,71 @@ from app.services.ssh.ssh_sftp_service import SSHSFTPService
 
 logger = logging.getLogger("runtimeforce.workspace.ssh_driver")
 
+LOCALE_PREFIX = "export LC_ALL=C.UTF-8 LANG=C.UTF-8 LANGUAGE=en_US:en; "
+
+
 class WorkspaceSSHDriver(IWorkspaceDriver):
     def __init__(self, conn: SSHConnection, root_path: str = "/"):
         self.conn = conn
-        self.root = root_path.rstrip("/") or "/"
+        self._raw_root = (root_path or "~").rstrip("/") or "/"
+        self._home: Optional[str] = None
+        # Public attribute used by routers; resolved lazily after connect.
+        self.root = self._raw_root
 
     async def _ensure_connected(self) -> None:
-        if not getattr(self.conn, "_authenticated", False):
-            success = await self.conn.connect()
-            if not success:
-                logger.error(f"SSH connection failed for {self.conn.username}@{self.conn.host}:{self.conn.port}")
-                raise ConnectionError(f"Failed to connect to SSH {self.conn.host}")
-            else:
-                logger.info(f"SSH connection established: {self.conn.username}@{self.conn.host}:{self.conn.port}")
+        if not await self.conn.is_active():
+            if not await self.conn.connect():
+                reason = getattr(self.conn, "last_error", None) or f"Failed to connect to SSH {self.conn.host}"
+                logger.error(f"SSH connection failed for {self.conn.username}@{self.conn.host}:{self.conn.port}: {reason}")
+                raise ConnectionError(reason)
+            logger.info(f"SSH connection established: {self.conn.username}@{self.conn.host}:{self.conn.port}")
+        if self._home is None:
+            self._home = getattr(self.conn, "_rf_home", None)
+        if self._home is None:
+            res = await self.conn.execute('printf %s "$HOME"')
+            home = (res.get("stdout") or "").strip()
+            if res.get("exit_code") != 0 or not home.startswith("/"):
+                home = f"/home/{self.conn.username}" if self.conn.username != "root" else "/root"
+                logger.warning(f"Could not resolve remote $HOME, assuming {home}")
+            self._home = home
+            setattr(self.conn, "_rf_home", home)
+        if self.root == self._raw_root:
+            self.root = self._resolve(self._raw_root, base="/")
+
+    def _expand_home(self, path: str) -> str:
+        if path == "~":
+            return self._home or "~"
+        if path.startswith("~/"):
+            return f"{self._home}/{path[2:]}" if self._home else path
+        return path
+
+    def _resolve(self, path: Optional[str], base: Optional[str] = None) -> str:
+        """Return an absolute remote path; '~' and relative paths are resolved explicitly
+        because neither single-quoted shell args nor SFTP expand them."""
+        p = (path or "").strip() or "."
+        p = self._expand_home(p)
+        if p.startswith("/"):
+            return p
+        root = base if base is not None else self.root
+        if p == ".":
+            return root
+        return f"{root.rstrip('/')}/{p}" if root != "/" else f"/{p}"
 
     async def read_file(self, path: str) -> str:
         await self._ensure_connected()
-        full = path if path.startswith("/") else f"{self.root}/{path}"
-        return await SSHSFTPService.read_file(self.conn, full)
+        return await SSHSFTPService.read_file(self.conn, self._resolve(path))
 
     async def write_file(self, path: str, content: str) -> None:
         await self._ensure_connected()
-        full = path if path.startswith("/") else f"{self.root}/{path}"
-        await SSHSFTPService.write_file(self.conn, full, content)
+        await SSHSFTPService.write_file(self.conn, self._resolve(path), content)
 
     async def execute_command(
-        self, command: str, cwd: Optional[str] = None, timeout: float = 30.0, env: Optional[Dict[str, str]] = None
+        self,
+        command: str,
+        cwd: Optional[str] = None,
+        timeout: float = 30.0,
+        password: Optional[str] = None,
+        env: Optional[Dict[str, str]] = None,
     ) -> Dict[str, Any]:
         approval_service = getattr(self, "command_approval_service", None)
         if approval_service:
@@ -43,68 +83,62 @@ class WorkspaceSSHDriver(IWorkspaceDriver):
                 getattr(self, "command_approval_metadata", {}),
                 cwd=cwd,
             )
-        if env:
-            raise NotImplementedError("env is not supported for SSH workspaces")
         await self._ensure_connected()
-        work_dir = cwd or self.root
-        env_prefix = "export LC_ALL=C.UTF-8 LANG=C.UTF-8 LANGUAGE=en_US:en; "
-        full_command = f"{env_prefix}{command}"
-        return await self.conn.execute(full_command, cwd=work_dir, timeout=timeout)
+        work_dir = self._resolve(cwd) if cwd else self.root
+        env_prefix = LOCALE_PREFIX
+        if env:
+            exports = " ".join(f"{k}={shlex.quote(str(v))}" for k, v in env.items() if k.isidentifier())
+            if exports:
+                env_prefix += f"export {exports}; "
+        return await self.conn.execute(command, cwd=work_dir, timeout=timeout, password=password, env_prefix=env_prefix)
 
     async def list_dir(self, path: str) -> List[Dict[str, Any]]:
         await self._ensure_connected()
-        full = path if path.startswith("/") else f"{self.root}/{path}"
-        
-        # First check if directory exists and is accessible
-        check_res = await self.conn.execute(f"test -d '{full}' && echo 'exists' || echo 'not_exists'")
-        if check_res.get("stdout", "").strip() != "exists":
-            logger.error(f"SSH directory does not exist or not accessible: {full}")
-            raise FileNotFoundError(f"Directory {full} does not exist or is not accessible")
-        
-        # Check read permissions
-        perm_res = await self.conn.execute(f"test -r '{full}' && echo 'readable' || echo 'not_readable'")
-        if perm_res.get("stdout", "").strip() != "readable":
-            logger.error(f"SSH directory not readable: {full}")
-            raise PermissionError(f"Directory {full} is not readable")
-        
-        # Try ls -la first for detailed info, fallback to simple ls
-        res = await self.conn.execute(f"export LC_ALL=C.UTF-8; ls -1A '{full}' 2>/dev/null")
-        out = res.get("stdout", "")
-        exit_code = res.get("exit_code", -1)
-        
-        if exit_code != 0 or not out:
-            # Fallback to find with simpler syntax
-            res = await self.conn.execute(f"export LC_ALL=C.UTF-8; find '{full}' -maxdepth 1 -mindepth 1 2>/dev/null | xargs -n1 basename")
-            out = res.get("stdout", "")
-            exit_code = res.get("exit_code", -1)
-        
-        if exit_code != 0:
-            logger.error(f"SSH list_dir failed for {full}: exit_code={exit_code}, stderr={res.get('stderr', '')}")
-            return []
-        
-        entries = []
-        if out:
-            for line in out.splitlines():
-                line = line.strip()
-                if not line:
-                    continue
-                # Check if it's a directory
-                test_path = f"{full.rstrip('/')}/{line}"
-                is_dir_res = await self.conn.execute(f"test -d '{test_path}' && echo 'dir' || echo 'file'")
-                is_dir = is_dir_res.get("stdout", "").strip() == "dir"
-                entries.append({
-                    "name": line,
-                    "path": test_path,
-                    "is_dir": is_dir,
-                })
-        
+        full = self._resolve(path)
+        q = shlex.quote(full)
+        # One round-trip: existence/permission checks plus typed listing (GNU find).
+        cmd = (
+            f"{LOCALE_PREFIX}"
+            f"if [ ! -d {q} ]; then echo __RF_NOT_DIR__; exit 2; fi; "
+            f"if [ ! -r {q} ] || [ ! -x {q} ]; then echo __RF_NO_PERM__; exit 3; fi; "
+            f"find {q} -mindepth 1 -maxdepth 1 -printf '%Y\\t%f\\n' 2>/dev/null"
+        )
+        res = await self.conn.execute(cmd, timeout=30.0)
+        out = res.get("stdout", "") or ""
+        code = res.get("exit_code", -1)
+
+        if "__RF_NOT_DIR__" in out:
+            raise FileNotFoundError(f"Directory {full} does not exist on {self.conn.host}")
+        if "__RF_NO_PERM__" in out:
+            raise PermissionError(f"Directory {full} is not readable by {self.conn.username}")
+        if code not in (0, 1):
+            raise ConnectionError(f"SSH list_dir failed for {full}: exit_code={code}, stderr={res.get('stderr', '')}")
+
+        base = full.rstrip("/") or ""
+        entries: List[Dict[str, Any]] = []
+        for line in out.splitlines():
+            if "\t" not in line:
+                continue
+            kind, name = line.split("\t", 1)
+            if not name:
+                continue
+            entries.append({
+                "name": name,
+                "path": f"{base}/{name}",
+                "is_dir": kind == "d",
+            })
+        entries.sort(key=lambda e: (not e["is_dir"], e["name"].lower()))
         logger.info(f"SSH list_dir succeeded for {full}: found {len(entries)} entries")
         return entries
+
+    async def ensure_ready(self) -> None:
+        """Connect and resolve the root; raises with the concrete failure reason."""
+        await self._ensure_connected()
 
     async def is_healthy(self) -> bool:
         try:
             await self._ensure_connected()
-            return bool(getattr(self.conn, "_authenticated", False))
+            return await self.conn.is_active()
         except Exception:
             return False
 

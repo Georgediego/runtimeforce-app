@@ -9,8 +9,17 @@ from typing import Dict, Optional, Any
 from app.core.interfaces.workspace_driver_interface import IWorkspaceDriver
 from app.core.interfaces.workspace_driver_factory_interface import IWorkspaceDriverFactory
 from app.repository.workspace_db_repository import WorkspaceDBRepository
+from app.services.workspace.workspace_group import WorkspaceGroup
 
 logger = logging.getLogger("runtimeforce.service.workspace.manager")
+
+
+def _set_workspace_info(driver: Any, ws: Dict[str, Any]) -> None:
+    """Attach workspace metadata (used for agent prompts and tool routing) when possible."""
+    try:
+        driver.workspace_info = ws
+    except AttributeError:
+        pass
 
 
 class WorkspaceManagerService:
@@ -28,7 +37,7 @@ class WorkspaceManagerService:
         self._drivers: Dict[str, IWorkspaceDriver] = {}
 
     async def get_driver_for_project(
-        self, user_id: str, project_id: str
+        self, user_id: str, project_id: str, allow_ssh: bool = True
     ) -> Optional[IWorkspaceDriver]:
         """Resolve driver strictly bound to given project_id."""
         if not project_id:
@@ -60,7 +69,38 @@ class WorkspaceManagerService:
             # A project without its own workspace must never inherit the user's
             # globally active workspace (which may point to an unrelated SSH host).
             return None
+
+        # Every workspace bound to the project is connected at once; the active one is primary.
+        list_project_workspaces = getattr(self.workspace_repo, "get_all_workspaces", None)
+        project_workspaces = [
+            w for w in ((list_project_workspaces(user_id, project_id) if list_project_workspaces else None) or [])
+            if w.get("project_id") == project_id
+            and (allow_ssh or str(w.get("type") or "").lower() != "ssh" or w.get("id") == ws.get("id"))
+        ]
+        if len(project_workspaces) > 1:
+            members = []
+            for member_ws in project_workspaces:
+                try:
+                    driver = await self.get_driver_by_workspace_id(member_ws["id"], user_id, override_ws=member_ws)
+                except Exception as exc:
+                    logger.warning(f"Skipping workspace {member_ws.get('id')}: driver creation failed: {exc}")
+                    continue
+                if driver:
+                    members.append((member_ws, driver))
+            if len(members) > 1:
+                return WorkspaceGroup(members, primary_id=ws["id"])
+            if members:
+                return members[0][1]
         return await self.get_driver_by_workspace_id(ws["id"], user_id, override_ws=ws)
+
+    async def get_project_workspace_driver(
+        self, user_id: str, project_id: str, workspace_id: str
+    ) -> Optional[IWorkspaceDriver]:
+        """Driver for one specific workspace, only if it belongs to the given project."""
+        ws = self.workspace_repo.get_workspace_by_id(workspace_id, user_id)
+        if not ws or (project_id and ws.get("project_id") != project_id):
+            return None
+        return await self.get_driver_by_workspace_id(workspace_id, user_id, override_ws=ws)
 
     async def get_driver(self, user_id: str) -> Optional[IWorkspaceDriver]:
         """Resolve a driver only from the user's active project workspace."""
@@ -99,12 +139,14 @@ class WorkspaceManagerService:
         if existing:
             if ws_type == "local" and getattr(existing, "root", "") == norm_path:
                 self._attach_approval(existing, ws, user_id)
+                _set_workspace_info(existing, ws)
                 return existing
 
         driver = self.driver_factory.create_driver(ws, user_id)
         if driver:
             self._drivers[wid] = driver
             self._attach_approval(driver, ws, user_id)
+            _set_workspace_info(driver, ws)
         return driver
 
     def _attach_approval(self, driver, ws: Dict[str, Any], user_id: str) -> None:

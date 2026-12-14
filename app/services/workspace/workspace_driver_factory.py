@@ -10,6 +10,14 @@ from app.core.security.aes_crypto_service import AESCryptoService
 
 logger = logging.getLogger("runtimeforce.service.workspace.factory")
 
+def _safe_port(value: Any) -> int:
+    try:
+        port = int(value)
+        return port if 0 < port < 65536 else 22
+    except (TypeError, ValueError):
+        return 22
+
+
 class WorkspaceDriverFactory(IWorkspaceDriverFactory):
     def __init__(self, ssh_keys_repo: Any, ssh_pool: SSHConnectionPool):
         self.ssh_keys_repo = ssh_keys_repo
@@ -34,15 +42,21 @@ class WorkspaceDriverFactory(IWorkspaceDriverFactory):
             if ws.get("key_id"):
                 key_record = self.ssh_keys_repo.get_ssh_key(ws["key_id"], user_id)
                 if key_record:
-                    if key_record.get("private_key_enc"):
-                        pk = AESCryptoService.decrypt(key_record["private_key_enc"])
-                    if key_record.get("passphrase_enc"):
-                        pp = AESCryptoService.decrypt(key_record["passphrase_enc"])
+                    try:
+                        if key_record.get("private_key_enc"):
+                            pk = AESCryptoService.decrypt(key_record["private_key_enc"])
+                        if key_record.get("passphrase_enc"):
+                            pp = AESCryptoService.decrypt(key_record["passphrase_enc"])
+                    except Exception as e:
+                        logger.error(f"SSH key decrypt failed for key_id={ws['key_id']}: {e}")
+                        pk, pp = None, None
+                else:
+                    logger.error(f"SSH key not found: key_id={ws['key_id']} user_id={user_id}")
 
             conn = self.ssh_pool.get_or_create(
                 workspace_id=ws["id"],
                 host=ws.get("host") or ws.get("ssh_host", ""),
-                port=ws.get("port", 22),
+                port=_safe_port(ws.get("port") or ws.get("ssh_port")),
                 username=ws.get("username") or ws.get("ssh_user", ""),
                 password=pw,
                 private_key=pk,

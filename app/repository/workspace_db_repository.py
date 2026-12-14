@@ -275,6 +275,15 @@ class WorkspaceDBRepository:
                     "UPDATE workspaces SET is_active=?, name=? WHERE id=?",
                     (1 if kwargs.get("is_active") else 0, kwargs.get("name"), existing["id"])
                 )
+                if kwargs.get("password_enc") or kwargs.get("key_id"):
+                    # Re-saving an existing SSH workspace refreshes its credentials.
+                    conn.execute(
+                        "UPDATE workspaces SET auth_type=?, password_enc=?, key_id=?, port=? WHERE id=?",
+                        (
+                            kwargs.get("auth_type"), kwargs.get("password_enc"),
+                            kwargs.get("key_id"), kwargs.get("port", 22), existing["id"],
+                        ),
+                    )
                 conn.commit()
                 return True
 
@@ -324,6 +333,35 @@ class WorkspaceDBRepository:
         conn.execute("UPDATE workspaces SET is_active=1 WHERE id=? AND user_id=?", (wid, user_id))
         conn.commit()
         return True
+
+    UPDATABLE_COLUMNS = ("name", "path", "host", "port", "username", "auth_type", "password_enc", "key_id")
+
+    def update_workspace(self, wid: str, user_id: str, **fields) -> bool:
+        """Update whitelisted workspace columns. Returns False when nothing matched."""
+        updates = {k: v for k, v in fields.items() if k in self.UPDATABLE_COLUMNS}
+        if not updates:
+            return False
+        assignments = ", ".join(f"{col}=?" for col in updates)
+        conn = self.db.get_connection()
+        cur = conn.execute(
+            f"UPDATE workspaces SET {assignments} WHERE id=? AND user_id=?",
+            (*updates.values(), wid, user_id),
+        )
+        conn.commit()
+        return cur.rowcount > 0
+
+    def is_ssh_key_referenced(self, key_id: str, user_id: str) -> bool:
+        conn = self.db.get_connection()
+        cur = conn.cursor()
+        cur.execute("SELECT 1 FROM workspaces WHERE key_id=? AND user_id=? LIMIT 1", (key_id, user_id))
+        if cur.fetchone():
+            return True
+        try:
+            cur.execute("SELECT 1 FROM projects WHERE ssh_key_id=? LIMIT 1", (key_id,))
+            return cur.fetchone() is not None
+        except Exception:
+            # Legacy projects table may not have ssh_key_id; treat as unreferenced there.
+            return False
 
     def delete_workspace(self, wid: str, user_id: str) -> bool:
         conn = self.db.get_connection()
