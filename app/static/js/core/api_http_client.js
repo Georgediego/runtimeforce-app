@@ -155,36 +155,23 @@ export const workspacesApi = {
     },
 };
 
-/** Repository selected in the Git panel for a project: { workspaceId, path }. */
+/** Linked repository selected in the Git panel for a project (link id). */
 export const gitRepoSelection = {
     get(projectId) {
-        try {
-            const raw = localStorage.getItem(`rf_git_repo_${projectId}`) || "";
-            if (!raw) return null;
-            const value = raw.startsWith("{") ? JSON.parse(raw) : { workspaceId: "", path: raw };
-            return value && value.path ? value : null;
-        } catch (e) { return null; }
+        try { return localStorage.getItem(`rf_git_repo_link_${projectId}`) || ""; } catch (e) { return ""; }
     },
-    set(projectId, selection) {
+    set(projectId, linkId) {
         try {
-            if (selection && selection.path) {
-                localStorage.setItem(`rf_git_repo_${projectId}`, JSON.stringify({
-                    workspaceId: selection.workspaceId || "", path: selection.path,
-                }));
-            } else {
-                localStorage.removeItem(`rf_git_repo_${projectId}`);
-            }
+            if (linkId) localStorage.setItem(`rf_git_repo_link_${projectId}`, linkId);
+            else localStorage.removeItem(`rf_git_repo_link_${projectId}`);
         } catch (e) { /* storage may be unavailable */ }
     },
 };
 
 function gitRequest(projectId, path, options = {}) {
-    const selection = gitRepoSelection.get(projectId || "");
+    const linkId = gitRepoSelection.get(projectId || "");
     const headers = { ...(options.headers || {}) };
-    if (selection) {
-        headers["X-RuntimeForce-Repo"] = selection.path;
-        if (selection.workspaceId) headers["X-RuntimeForce-Workspace"] = selection.workspaceId;
-    }
+    if (linkId) headers["X-RuntimeForce-Repo-Link"] = linkId;
     return request(path, { ...options, headers });
 }
 
@@ -237,6 +224,14 @@ export const gitApi = {
             timeoutMs: 600000,
             body: JSON.stringify({ project_id: pid, remote_url: remoteUrl, targets }),
         });
+    },
+    repositories: (projectId = null) => {
+        const pid = resolveProjectId(projectId);
+        return request(`/api/v1/git/repositories?project_id=${encodeURIComponent(pid)}`);
+    },
+    unlink: (linkId, projectId = null) => {
+        const pid = resolveProjectId(projectId);
+        return request(`/api/v1/git/repositories/${encodeURIComponent(linkId)}?project_id=${encodeURIComponent(pid)}`, { method: "DELETE" });
     },
     githubRepos: (projectId = null) => {
         const pid = resolveProjectId(projectId);

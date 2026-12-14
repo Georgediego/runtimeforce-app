@@ -29,11 +29,7 @@ export const gitUIController = {
         eventBus.on("project.activated", () => this.loadGitStatus());
         eventBus.on("workspace:changed", () => this.loadGitStatus());
         document.getElementById("git-repo-select")?.addEventListener("change", (e) => {
-            try {
-                gitRepoSelection.set(this.getProjectId(), JSON.parse(e.target.value));
-            } catch (err) {
-                gitRepoSelection.set(this.getProjectId(), null);
-            }
+            gitRepoSelection.set(this.getProjectId(), e.target.value);
             this.loadGitStatus();
         });
     },
@@ -80,16 +76,20 @@ export const gitUIController = {
         try {
             let data = await gitApi.status(projectId);
             if (generation !== gitStatusGeneration || projectId !== this.getProjectId()) return;
-            const repositories = data.repositories || [];
-            const selection = gitRepoSelection.get(projectId);
-            const known = (sel) => repositories.some((r) => r.path === sel.path && (!sel.workspaceId || r.workspace_id === sel.workspaceId));
-            if (!data.is_repo && repositories.length && (!selection || !known(selection))) {
-                // Nothing usable selected: open the first repository found in the project's workspaces.
-                gitRepoSelection.set(projectId, { workspaceId: repositories[0].workspace_id, path: repositories[0].path });
+            const links = data.links || [];
+            const selected = gitRepoSelection.get(projectId);
+            if (links.length && (!selected || !links.some((l) => l.id === selected))) {
+                // Only repositories linked to this project are offered; open the first one.
+                gitRepoSelection.set(projectId, links[0].id);
+                data = await gitApi.status(projectId);
+                if (generation !== gitStatusGeneration || projectId !== this.getProjectId()) return;
+            } else if (!links.length && selected) {
+                // The remembered link no longer exists: show the project's own state instead.
+                gitRepoSelection.set(projectId, "");
                 data = await gitApi.status(projectId);
                 if (generation !== gitStatusGeneration || projectId !== this.getProjectId()) return;
             }
-            this.renderRepoSelector(projectId, data, repositories);
+            this.renderRepoSelector(projectId, data);
             if (!data.is_repo) {
                 showEmptyState();
                 this.renderEmptyHint(data);
@@ -140,47 +140,35 @@ export const gitUIController = {
         }
     },
 
-    renderRepoSelector(projectId, data, repositories) {
+    renderRepoSelector(projectId, data) {
         const select = document.getElementById("git-repo-select");
         if (!select) return;
-        const selection = gitRepoSelection.get(projectId);
-        const items = [...(repositories || [])];
-        if (selection && !items.some((r) => r.path === selection.path && r.workspace_id === (selection.workspaceId || data.workspace_id))) {
-            items.push({ workspace_id: selection.workspaceId || data.workspace_id, workspace_name: "", path: selection.path });
-        }
-        if (!items.length || (items.length === 1 && data.is_repo && !data.repo_path)) {
+        const links = data.links || [];
+        if (!links.length) {
             select.classList.add("hidden");
             select.replaceChildren();
             return;
         }
-        const multipleWorkspaces = new Set(items.map((r) => r.workspace_id)).size > 1;
-        select.replaceChildren(...items.map((repo) => {
+        const selected = gitRepoSelection.get(projectId);
+        const multipleWorkspaces = new Set(links.map((l) => l.workspace_id)).size > 1;
+        select.replaceChildren(...links.map((link) => {
             const option = document.createElement("option");
-            option.value = JSON.stringify({ workspaceId: repo.workspace_id || "", path: repo.path });
-            const name = repo.path.split("/").filter(Boolean).pop() || repo.path;
-            option.textContent = multipleWorkspaces && repo.workspace_name
-                ? `${repo.workspace_name} · ${name}`
-                : name;
-            option.title = `${repo.workspace_name ? repo.workspace_name + ": " : ""}${repo.path}`;
-            option.selected = Boolean(selection) && repo.path === selection.path
-                && (!selection.workspaceId || repo.workspace_id === selection.workspaceId);
+            option.value = link.id;
+            option.textContent = multipleWorkspaces ? `${link.repository} · ${link.workspace_name}` : link.repository;
+            option.title = `${link.full_name} → ${link.workspace_name}: ${link.path}${link.run_as ? ` (as ${link.run_as})` : ""}`;
+            option.selected = link.id === selected;
             return option;
         }));
-        const current = items.find((r) => selection && r.path === selection.path);
-        select.title = current ? `${current.workspace_name || ""} ${current.path}`.trim() : "";
+        select.title = select.selectedOptions[0]?.title || "";
         select.classList.remove("hidden");
     },
 
     renderEmptyHint(data) {
         const hint = document.getElementById("git-empty-hint");
         if (!hint) return;
-        if (data.discovery_error) {
-            hint.textContent = `Could not search for repositories: ${data.discovery_error}`;
-            return;
-        }
-        hint.textContent = data.root
-            ? "No Git repository in this project's workspaces. Link one in Project Settings → Git & GitHub (Checkout)."
-            : "Git not initialized";
+        hint.textContent = (data.links || []).length
+            ? `No Git repository at ${data.repo_path || data.root}`
+            : "No repository linked to this project. Link one in Project Settings → Git & GitHub.";
     },
 
     async loadBranchName(el, projectId = this.getProjectId(), generation = gitStatusGeneration) {

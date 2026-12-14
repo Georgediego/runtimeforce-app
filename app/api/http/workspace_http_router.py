@@ -653,6 +653,7 @@ async def delete_workspace(
 ):
     try:
         container.workspace_repo.delete_workspace(workspace_id, user_id)
+        container.project_repository_repo.delete_for_workspace(workspace_id, user_id)
         container.workspace_manager_service.invalidate_driver(workspace_id)
         await container.ssh_pool.close(workspace_id)
         return {"status": "deleted"}

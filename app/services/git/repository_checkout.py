@@ -75,6 +75,15 @@ def _out(result: Dict[str, Any]) -> str:
     return "\n".join(x for x in (str(result.get("stdout") or "").strip(), str(result.get("stderr") or "").strip()) if x)
 
 
+async def _absolute_path(driver: Any, target: str, run_as: Optional[str], login_user: str) -> str:
+    """Absolute path of the checkout (a ~/ path for run_as is relative to that user's home)."""
+    if target.startswith("/"):
+        return target
+    result = await _shell(driver, f"cd {shlex.quote(target)} && pwd", run_as, login_user)
+    lines = str(result.get("stdout") or "").strip().splitlines()
+    return lines[-1] if int(result.get("exit_code") or 0) == 0 and lines and lines[-1].startswith("/") else target
+
+
 async def checkout_repository(
     driver: Any, remote_url: str, path: str, run_as: Optional[str] = None, user_id: str = "default_user",
 ) -> Dict[str, Any]:
@@ -106,7 +115,8 @@ async def checkout_repository(
     if state == "REPO":
         origin = lines[1].strip() if len(lines) > 1 else ""
         if repo_key(origin) == repo_key(url):
-            return {"status": "exists", "path": target, "message": "Already checked out here."}
+            return {"status": "exists", "path": await _absolute_path(driver, target, run_as, login_user),
+                    "message": "Already checked out here."}
         return {"status": "error", "path": target, "error": f"The folder is another repository (origin: {origin or 'none'})."}
 
     if state in ("MISSING", "EMPTY"):
@@ -115,7 +125,7 @@ async def checkout_repository(
         )
         if int(result.get("exit_code") or 0) != 0:
             return {"status": "error", "path": target, "error": _out(result) or "git clone failed", "hint": result.get("hint")}
-        return {"status": "cloned", "path": target}
+        return {"status": "cloned", "path": await _absolute_path(driver, target, run_as, login_user)}
 
     # Non-empty folder: attach it to the repository without touching existing files.
     init = await _shell(
@@ -142,5 +152,5 @@ async def checkout_repository(
             "error": (_out(checkout) or "git checkout failed")
             + " (files already in the folder conflict with the repository; move them away and retry)",
         }
-    return {"status": "initialized", "path": target, "branch": branch,
+    return {"status": "initialized", "path": await _absolute_path(driver, target, run_as, login_user), "branch": branch,
             "message": "Existing files were kept; the repository was checked out around them."}

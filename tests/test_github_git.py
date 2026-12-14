@@ -174,71 +174,9 @@ def test_tool_is_offered_for_clone_requests():
 
 # ---------------------------------------------------------------- Git panel
 
-class PanelDriver:
-    root = "/home"
-
-    def __init__(self, repos):
-        self.repos = repos
-        self.calls = []
-
-    async def execute_command(self, command, cwd=None, **kwargs):
-        self.calls.append((command, cwd))
-        if command.startswith("git rev-parse"):
-            return {"exit_code": 0 if cwd in self.repos else 128, "stdout": "", "stderr": ""}
-        if command.startswith("git status"):
-            return {"exit_code": 0, "stdout": " M bot.py\n", "stderr": ""}
-        if command.startswith(("find ", "for d in ")):
-            return {"exit_code": 0, "stdout": "".join(f"{r}/.git\n" for r in self.repos), "stderr": ""}
-        return {"exit_code": 1, "stdout": "", "stderr": ""}
-
-
-class Manager:
-    def __init__(self, driver):
-        self.driver = driver
-
-    async def get_driver_for_project(self, user_id, project_id):
-        return self.driver
-
-
-class Projects:
-    class repo:
-        @staticmethod
-        def get_project(pid, uid):
-            return {"id": pid}
-
-    def get_active_project(self, user_id):
-        return {"id": "p1"}
-
-
-def _status(driver, repo_path=None):
-    git_router._discovery_cache.clear()
-    token = git_router._REPO_PATH.set(repo_path)
-    try:
-        return asyncio.run(git_router.git_status(
-            project_id="p1", user_id="u", workspace_manager=Manager(driver), project_service=Projects(),
-        ))
-    finally:
-        git_router._REPO_PATH.reset(token)
-
-
-def test_panel_lists_repositories_below_a_non_repo_root():
-    driver = PanelDriver(["/home/flhunterbot/FreelanceBot"])
-    data = _status(driver)
-    assert data["is_repo"] is False and [r["path"] for r in data["repositories"]] == ["/home/flhunterbot/FreelanceBot"]
-    assert data["root"] == "/home"
-
-
-def test_panel_runs_git_in_the_selected_repository():
-    driver = PanelDriver(["/home/flhunterbot/FreelanceBot"])
-    data = _status(driver, "/home/flhunterbot/FreelanceBot")
-    assert data["is_repo"] is True and data["entries"]
-    git_calls = [(c, cwd) for c, cwd in driver.calls if c.startswith("git ")]
-    assert git_calls and all(cwd == "/home/flhunterbot/FreelanceBot" for _, cwd in git_calls)
-
-
-def test_repo_header_rejects_control_characters():
+def test_repo_link_header_rejects_unsafe_values():
     class Req:
-        headers = {"X-RuntimeForce-Repo": "/home/x\nrm -rf /"}
+        headers = {"X-RuntimeForce-Repo-Link": "abc;rm -rf /"}
 
     with pytest.raises(Exception):
         asyncio.run(git_router._bind_repo_path(Req()))
@@ -247,40 +185,3 @@ def test_repo_header_rejects_control_characters():
 def test_same_github_repo_matches_https_and_ssh_forms():
     assert git_router._same_github_repo("git@github.com:Georgediego/FreelanceBot.git", "https://github.com/Georgediego/FreelanceBot")
     assert not git_router._same_github_repo("https://github.com/a/b", "https://github.com/a/c")
-
-
-def test_discovery_searches_root_and_home_in_a_real_shell(tmp_path):
-    root, home = tmp_path / "home", tmp_path / "rootuser"
-    (root / "flhunterbot" / "FreelanceBot" / ".git").mkdir(parents=True)
-    (home / "Other" / ".git").mkdir(parents=True)
-
-    class ShellDriver:
-        conn = object()  # SSH workspace: the login user's home is searched too
-
-        def __init__(self):
-            self.root = str(root)
-
-        async def execute_command(self, command, cwd=None, **kwargs):
-            r = subprocess.run(["bash", "-c", f"cd {shlex.quote(cwd)} && {command}"], capture_output=True, text=True,
-                               env={"HOME": str(home), "PATH": os.environ["PATH"]})
-            return {"exit_code": r.returncode, "stdout": r.stdout, "stderr": r.stderr}
-
-    repos = asyncio.run(git_router._discover_repositories(ShellDriver()))
-    assert repos == sorted([str(root / "flhunterbot" / "FreelanceBot"), str(home / "Other")])
-
-    class LocalDriver(ShellDriver):
-        conn = None  # local workspace: only the root
-
-    assert asyncio.run(git_router._discover_repositories(LocalDriver())) == [str(root / "flhunterbot" / "FreelanceBot")]
-
-
-def test_discovery_error_is_reported_not_hidden():
-    class Broken(PanelDriver):
-        async def execute_command(self, command, cwd=None, **kwargs):
-            if command.startswith("git rev-parse"):
-                return {"exit_code": 128, "stdout": "", "stderr": ""}
-            return {"exit_code": 1, "stdout": "", "stderr": "Permission denied"}
-
-    # A failing workspace is skipped (logged) instead of hiding the repositories of the others.
-    data = _status(Broken([]))
-    assert data["is_repo"] is False and data["repositories"] == []

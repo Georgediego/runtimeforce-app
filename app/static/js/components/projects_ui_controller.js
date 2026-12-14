@@ -325,6 +325,7 @@ export const projectsUIController = {
             await this.loadGitHubStatus();
             await this.loadGitHubRepositories(proj.github_remote_url || "");
             await this.renderCheckoutTargets(projectId);
+            await this.renderLinkedRepositories(projectId);
 
             workspaceUIController.setActiveEditingProject(projectId);
             await workspaceUIController.loadWorkspacesList(projectId);
@@ -437,6 +438,47 @@ export const projectsUIController = {
         });
     },
 
+    async renderLinkedRepositories(projectId, links = null) {
+        const container = document.getElementById("ps-linked-repos");
+        if (!container) return;
+        if (!links) {
+            try {
+                links = (await gitApi.repositories(projectId)).links || [];
+            } catch (e) {
+                links = [];
+            }
+        }
+        container.replaceChildren();
+        if (!links.length) {
+            container.textContent = "No repositories linked yet.";
+            return;
+        }
+        links.forEach((link) => {
+            const row = document.createElement("div");
+            row.className = "flex items-center gap-2 rounded-lg border border-[var(--ide-border-subtle)] px-2 py-1.5";
+            const text = document.createElement("span");
+            text.className = "min-w-0 flex-1 truncate text-[var(--ide-text-primary)]";
+            text.textContent = `${link.full_name} → ${link.workspace_name} (${link.workspace_type.toUpperCase()}) · ${link.path}${link.run_as ? ` · as ${link.run_as}` : ""}`;
+            text.title = text.textContent;
+            const unlink = document.createElement("button");
+            unlink.type = "button";
+            unlink.className = "text-[11px] text-red-400 hover:text-red-300 font-bold cursor-pointer";
+            unlink.textContent = "Unlink";
+            unlink.title = "Forget this link; files stay in the folder";
+            unlink.addEventListener("click", async () => {
+                try {
+                    const res = await gitApi.unlink(link.id, projectId);
+                    await this.renderLinkedRepositories(projectId, res.links || []);
+                    eventBus.emit("workspace:changed");
+                } catch (error) {
+                    showToast(`Unlink failed: ${error.message}`, "error");
+                }
+            });
+            row.append(text, unlink);
+            container.appendChild(row);
+        });
+    },
+
     async checkoutRepository() {
         const projectId = activeSettingsProjectId || localStorage.getItem("rf_active_project_id") || "";
         const remoteUrl = document.getElementById("ps-github-url")?.value || "";
@@ -476,6 +518,7 @@ export const projectsUIController = {
                     : `✗ ${result.error || "Failed"}${result.hint ? " — " + result.hint : ""}`;
             });
             if (status) status.textContent = failures ? `${failures} failed` : "Done";
+            await this.renderLinkedRepositories(projectId, res.links || null);
             eventBus.emit("workspace:changed");
         } catch (error) {
             if (status) status.textContent = "";

@@ -135,7 +135,37 @@ def test_github_url_forms():
     assert github_https_url("https://github.com/Georgediego/FreelanceBot") == URL
 
 
-# ---------------------------------------------------------------- router
+# ---------------------------------------------------------------- links (router + storage)
+
+import sqlite3
+
+from app.repository.db_connection import SCHEMA
+from app.repository.project_repository_db_repository import ProjectRepositoryDBRepository
+
+
+class MemoryDB:
+    def __init__(self):
+        self.conn = sqlite3.connect(":memory:")
+        self.conn.row_factory = sqlite3.Row
+        self.conn.executescript(SCHEMA)
+
+    def get_connection(self):
+        return self.conn
+
+
+class WorkspaceRepo:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def get_all_workspaces(self, user_id, project_id):
+        return [dict(r) for r in self.rows if r["project_id"] == project_id]
+
+
+class FakeContainer:
+    def __init__(self, workspaces):
+        self.workspace_repo = WorkspaceRepo(workspaces)
+        self.project_repository_repo = ProjectRepositoryDBRepository(MemoryDB())
+
 
 class Manager:
     def __init__(self, members):
@@ -145,7 +175,7 @@ class Manager:
         return WorkspaceGroup(self.members, primary_id=self.members[0][0]["id"])
 
     async def get_project_workspace_driver(self, user_id, project_id, workspace_id):
-        return next((d for ws, d in self.members if ws["id"] == workspace_id), None)
+        return next((d for ws, d in self.members if ws["id"] == workspace_id and ws.get("project_id", "p1") == project_id), None)
 
 
 class Projects:
@@ -162,41 +192,102 @@ class Request:
     headers = {"Authorization": "Bearer jwt"}
 
 
-def test_checkout_endpoint_reports_each_target(tmp_path, remote):
-    local = LocalShellDriver(tmp_path)
-    manager = Manager([(local.workspace_info, local)])
-    res = asyncio.run(git_router.checkout_github_repository(
-        request=Request(), payload={"project_id": "p1", "targets": [
-            {"workspace_id": "local", "path": str(tmp_path / "FLHunterBot")},
-            {"workspace_id": "missing", "path": "/x"},
-        ]}, user_id="u", workspace_manager=manager, project_service=Projects(),
-    ))
-    statuses = [(r["workspace_id"], r["status"]) for r in res["results"]]
-    assert statuses == [("local", "cloned"), ("missing", "error")]
+LOCAL_WS = {"id": "wl", "name": "FLHunterBot", "type": "local", "project_id": "p1"}
+SSH_WS = {"id": "ws", "name": "SSH Server", "type": "ssh", "project_id": "p1", "username": "root"}
+OTHER_WS = {"id": "wo", "name": "Other project", "type": "local", "project_id": "p2"}
 
 
-def test_panel_lists_repositories_of_all_workspaces(tmp_path):
-    a, b = tmp_path / "a", tmp_path / "b"
-    (a / "FLHunterBot" / ".git").mkdir(parents=True)
-    (b / "srv" / "FreelanceBot" / ".git").mkdir(parents=True)
-    da, db = LocalShellDriver(a), LocalShellDriver(b)
-    da.workspace_info = {"id": "wa", "name": "Laptop", "type": "local"}
-    db.workspace_info = {"id": "wb", "name": "VPS", "type": "ssh"}
-    git_router._discovery_cache.clear()
-    found = asyncio.run(git_router._project_repositories("u", "p1", Manager([(da.workspace_info, da), (db.workspace_info, db)])))
-    assert [(r["workspace_id"], r["path"]) for r in found] == [
-        ("wa", str(a / "FLHunterBot")), ("wb", str(b / "srv" / "FreelanceBot")),
+def test_storage_is_scoped_by_user_and_project():
+    repo = ProjectRepositoryDBRepository(MemoryDB())
+    a = repo.upsert_link("u", "p1", URL, "wl", "/home/dm/FLHunterBot", None)
+    assert repo.upsert_link("u", "p1", URL, "wl", "/home/dm/FLHunterBot", None) == a  # same target: one link
+    repo.upsert_link("u", "p1", "https://github.com/o/other.git", "wl", "/home/dm/other", None)
+    repo.upsert_link("u", "p2", URL, "wo", "/tmp/x", None)
+    repo.upsert_link("someone", "p1", URL, "wl", "/home/dm/FLHunterBot", None)
+    assert len(repo.list_links("u", "p1")) == 2 and len(repo.list_links("u", "p2")) == 1
+    assert repo.get_link(a, "u", "p2") is None and repo.get_link(a, "someone", "p1") is None
+    assert repo.delete_link(a, "u", "p2") is False and repo.delete_link(a, "u", "p1") is True
+    repo.delete_for_workspace("wl", "u")
+    assert repo.list_links("u", "p1") == []
+
+
+def test_links_only_show_workspaces_of_the_project(monkeypatch):
+    fake = FakeContainer([LOCAL_WS, SSH_WS, OTHER_WS])
+    monkeypatch.setattr(git_router, "container", fake)
+    fake.project_repository_repo.upsert_link("u", "p1", URL, "wl", "/home/dm/FLHunterBot", None)
+    fake.project_repository_repo.upsert_link("u", "p1", "https://github.com/o/api.git", "ws", "/home/flhunterbot/api", "flhunterbot")
+    fake.project_repository_repo.upsert_link("u", "p1", URL, "wo", "/tmp/leak", None)  # stale: workspace of another project
+    links = git_router._project_links("u", "p1")
+    assert [(l["repository"], l["workspace_name"], l["run_as"]) for l in links] == [
+        ("FreelanceBot", "FLHunterBot", None), ("api", "SSH Server", "flhunterbot"),
     ]
 
 
-def test_panel_driver_follows_workspace_header(tmp_path):
-    da, db = LocalShellDriver(tmp_path), LocalShellDriver(tmp_path)
-    da.workspace_info, db.workspace_info = {"id": "wa"}, {"id": "wb"}
-    manager = Manager([(da.workspace_info, da), (db.workspace_info, db)])
-    t1, t2 = git_router._REPO_WORKSPACE.set("wb"), git_router._REPO_PATH.set("/srv/repo")
+def test_linked_repository_commands_run_as_its_user(monkeypatch):
+    fake = FakeContainer([LOCAL_WS, SSH_WS])
+    monkeypatch.setattr(git_router, "container", fake)
+    link_id = fake.project_repository_repo.upsert_link(
+        "u", "p1", URL, "ws", "/home/flhunterbot/FreelanceBot", "flhunterbot")
+
+    class SSHDriver:
+        conn = type("Conn", (), {"username": "root"})()
+        workspace_info = SSH_WS
+        root = "/home"
+        commands = []
+
+        async def execute_command(self, command, cwd=None, **kwargs):
+            self.commands.append((command, cwd))
+            return {"exit_code": 0, "stdout": "true\n", "stderr": ""}
+
+    ssh = SSHDriver()
+    manager = Manager([(SSH_WS, ssh)])
+    token = git_router._REPO_LINK.set(link_id)
     try:
         driver, _, _ = asyncio.run(git_router._get_project_driver("p1", "u", manager, Projects()))
+        asyncio.run(driver.execute_command("git status --porcelain"))
     finally:
-        git_router._REPO_WORKSPACE.reset(t1)
-        git_router._REPO_PATH.reset(t2)
-    assert driver.inner is db and driver.repo_path == "/srv/repo"
+        git_router._REPO_LINK.reset(token)
+    command, cwd = ssh.commands[-1]
+    assert command == "su - flhunterbot -c 'cd /home/flhunterbot/FreelanceBot && git status --porcelain'" and cwd is None
+
+
+def test_link_of_another_project_is_refused(monkeypatch):
+    fake = FakeContainer([LOCAL_WS, OTHER_WS])
+    monkeypatch.setattr(git_router, "container", fake)
+    foreign = fake.project_repository_repo.upsert_link("u", "p2", URL, "wo", "/tmp/x", None)
+    token = git_router._REPO_LINK.set(foreign)
+    try:
+        with pytest.raises(Exception) as exc:
+            asyncio.run(git_router._get_project_driver("p1", "u", Manager([(LOCAL_WS, LocalShellDriver("/tmp"))]), Projects()))
+    finally:
+        git_router._REPO_LINK.reset(token)
+    assert getattr(exc.value, "status_code", None) == 404
+
+
+def test_checkout_links_and_unlink(tmp_path, remote, monkeypatch):
+    fake = FakeContainer([LOCAL_WS])
+    monkeypatch.setattr(git_router, "container", fake)
+    local = LocalShellDriver(tmp_path)
+    local.workspace_info = LOCAL_WS
+    manager = Manager([(LOCAL_WS, local)])
+    res = asyncio.run(git_router.checkout_github_repository(
+        request=Request(), payload={"project_id": "p1", "targets": [
+            {"workspace_id": "wl", "path": str(tmp_path / "FLHunterBot")},
+            {"workspace_id": "missing", "path": "/x"},
+        ]}, user_id="u", workspace_manager=manager, project_service=Projects(),
+    ))
+    assert [(r["workspace_id"], r["status"]) for r in res["results"]] == [("wl", "cloned"), ("missing", "error")]
+    assert [(l["workspace_id"], l["path"]) for l in res["links"]] == [("wl", str(tmp_path / "FLHunterBot"))]
+    link_id = res["links"][0]["id"]
+    out = asyncio.run(git_router.unlink_repository(link_id, project_id="p1", user_id="u", project_service=Projects()))
+    assert out["links"] == [] and (tmp_path / "FLHunterBot" / "bot.py").exists()  # files stay
+
+
+def test_origin_follows_the_link_not_the_project(tmp_path, remote, monkeypatch):
+    target = tmp_path / "api"
+    asyncio.run(checkout_repository(LocalShellDriver(tmp_path), URL, str(target)))
+    scoped = git_router.RepoScopedDriver(LocalShellDriver(tmp_path), str(target), None, {"remote_url": URL})
+    other_project_repo = {"github_remote_url": "https://github.com/someone/else.git"}
+    asyncio.run(git_router._ensure_project_remote(scoped, other_project_repo, "origin"))
+    origin = subprocess.run(["git", "-C", str(target), "remote", "get-url", "origin"], capture_output=True, text=True)
+    assert origin.stdout.strip() == URL
