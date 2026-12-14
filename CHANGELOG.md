@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-14
+
 ### Added
 - Terminal prompt shows where commands really run: `user@host:dir` of the primary workspace (it always showed the local `dm@dm-u:~$`, even for an SSH server), and it updates when the primary workspace or project changes.
 - The terminal remembers `cd`, `su [-] USER`, `sudo -i` and `exit`: every command still runs in a fresh shell, but the terminal applies the remembered directory and user to each command (`su - USER -c '…'` when logged in as root, `sudo -u USER -H` otherwise) and keeps that state per workspace across reloads.
