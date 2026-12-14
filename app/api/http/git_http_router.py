@@ -66,15 +66,17 @@ def _is_ssh(driver: Any) -> bool:
 
 
 async def _discover_repositories(driver: Any) -> List[str]:
-    """Git repositories up to three levels below the workspace root (fixed, read-only command)."""
+    """Git repositories up to three levels below the workspace root and the user's home
+    (fixed, read-only command run by RuntimeForce itself)."""
     inner = getattr(driver, "inner", driver)
     ensure_ready = getattr(inner, "ensure_ready", None)
     if ensure_ready:
         await ensure_ready()
     root = getattr(inner, "root", None) or "."
     command = (
-        f"find {shlex.quote(root)} -maxdepth 4 \\( -name node_modules -o -name .venv -o -name venv "
-        f"-o -name .cache \\) -prune -o -type d -name .git -print 2>/dev/null | head -n 30"
+        f"for d in {shlex.quote(root)} \"$HOME\"; do "
+        f"find \"$d\" -maxdepth 4 \\( -name node_modules -o -name .venv -o -name venv -o -name .cache \\) "
+        f"-prune -o -type d -name .git -print 2>/dev/null; done | sort -u | head -n 30"
     )
     approval = getattr(inner, "command_approval_service", None)
     if approval is not None:
@@ -82,6 +84,8 @@ async def _discover_repositories(driver: Any) -> List[str]:
             result = await inner.execute_command(command, cwd=root)
     else:
         result = await inner.execute_command(command, cwd=root)
+    if result.get("exit_code") not in (0, None) and not result.get("stdout"):
+        raise RuntimeError((result.get("stderr") or "repository search failed").strip()[:300])
     repos = []
     for line in str(result.get("stdout") or "").splitlines():
         line = line.strip()
@@ -240,12 +244,17 @@ async def git_status(
     repo_path = getattr(driver, "repo_path", None)
     root = getattr(getattr(driver, "inner", driver), "root", None)
     if not driver or not await GitStatusService.is_repo(driver):
+        discovery_error = None
         try:
             repositories = await _discover_repositories(driver)
         except Exception as exc:
             logger.warning("Repository discovery failed: %s", exc)
-            repositories = []
-        return {"is_repo": False, "entries": [], "repositories": repositories, "root": root, "repo_path": repo_path}
+            repositories, discovery_error = [], str(exc) or exc.__class__.__name__
+        logger.info("Git panel: no repository at %s; found %d below root/home", repo_path or root, len(repositories))
+        return {
+            "is_repo": False, "entries": [], "repositories": repositories, "root": root,
+            "repo_path": repo_path, "discovery_error": discovery_error,
+        }
     entries = await GitStatusService.status(driver)
     return {"is_repo": True, "entries": entries, "root": root, "repo_path": repo_path}
 

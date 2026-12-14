@@ -165,8 +165,12 @@ export const gitUIController = {
     renderEmptyHint(data) {
         const hint = document.getElementById("git-empty-hint");
         if (!hint) return;
+        if (data.discovery_error) {
+            hint.textContent = `Could not search for repositories: ${data.discovery_error}`;
+            return;
+        }
         hint.textContent = data.root
-            ? `No Git repository in ${data.repo_path || data.root}`
+            ? `No Git repository in ${data.repo_path || data.root} or the home folder (searched 3 levels deep)`
             : "Git not initialized";
     },
 

@@ -187,7 +187,7 @@ class PanelDriver:
             return {"exit_code": 0 if cwd in self.repos else 128, "stdout": "", "stderr": ""}
         if command.startswith("git status"):
             return {"exit_code": 0, "stdout": " M bot.py\n", "stderr": ""}
-        if command.startswith("find "):
+        if command.startswith(("find ", "for d in ")):
             return {"exit_code": 0, "stdout": "".join(f"{r}/.git\n" for r in self.repos), "stderr": ""}
         return {"exit_code": 1, "stdout": "", "stderr": ""}
 
@@ -245,3 +245,32 @@ def test_repo_header_rejects_control_characters():
 def test_same_github_repo_matches_https_and_ssh_forms():
     assert git_router._same_github_repo("git@github.com:Georgediego/FreelanceBot.git", "https://github.com/Georgediego/FreelanceBot")
     assert not git_router._same_github_repo("https://github.com/a/b", "https://github.com/a/c")
+
+
+def test_discovery_searches_root_and_home_in_a_real_shell(tmp_path):
+    root, home = tmp_path / "home", tmp_path / "rootuser"
+    (root / "flhunterbot" / "FreelanceBot" / ".git").mkdir(parents=True)
+    (home / "Other" / ".git").mkdir(parents=True)
+
+    class ShellDriver:
+        def __init__(self):
+            self.root = str(root)
+
+        async def execute_command(self, command, cwd=None, **kwargs):
+            r = subprocess.run(["bash", "-c", f"cd {shlex.quote(cwd)} && {command}"], capture_output=True, text=True,
+                               env={"HOME": str(home), "PATH": os.environ["PATH"]})
+            return {"exit_code": r.returncode, "stdout": r.stdout, "stderr": r.stderr}
+
+    repos = asyncio.run(git_router._discover_repositories(ShellDriver()))
+    assert repos == sorted([str(root / "flhunterbot" / "FreelanceBot"), str(home / "Other")])
+
+
+def test_discovery_error_is_reported_not_hidden():
+    class Broken(PanelDriver):
+        async def execute_command(self, command, cwd=None, **kwargs):
+            if command.startswith("git rev-parse"):
+                return {"exit_code": 128, "stdout": "", "stderr": ""}
+            return {"exit_code": 1, "stdout": "", "stderr": "Permission denied"}
+
+    data = _status(Broken([]))
+    assert data["discovery_error"] == "Permission denied"
