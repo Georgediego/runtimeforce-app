@@ -1,3 +1,9 @@
+runtimeforce (2.3.0) unstable; urgency=medium
+
+  * Release 2.3.0. See CHANGELOG.md.
+
+ -- Georgediego <203426657+Georgediego@users.noreply.github.com>  Tue, 15 Dec 2026 12:00:00 +0000
+
 runtimeforce (2.2.0) unstable; urgency=medium
 
   * Release 2.2.0. See CHANGELOG.md.

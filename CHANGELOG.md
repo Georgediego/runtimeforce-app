@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-15
+
 ### Added
 - Agent tool `github_git`: clone, fetch, pull, push and ls-remote against GitHub with the GitHub account connected in RuntimeForce, so private repositories work in local and SSH workspaces, optionally as another user on the host (`run_as`). The token is sent over stdin and exported only inside the shell that runs git: it never appears in a command line, `.git/config`, logs or the model context, and git sends it to `https://github.com/` only.
 - Linked repositories: a project can link any number of GitHub repositories to any of its workspaces, local and SSH, in any combination (Project Settings → Git & GitHub: tick any number of repositories in "Your GitHub Repositories" — linked ones stay ticked — then, under Repository links, each row is "repository → workspace" with a folder and, on SSH, an optional user; "+ Add link" adds rows without limit; "Link & check out" processes all new rows; × on a linked row unlinks and keeps the files). A missing or empty folder is cloned; an existing folder gets `git init` + fetch + checkout of the default branch, keeping its files; an existing checkout of the same repository is just linked.
