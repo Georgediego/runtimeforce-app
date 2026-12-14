@@ -8,6 +8,7 @@ from typing import Dict
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from app.container import container
 from app.core.security.jwt_auth_service import JWTAuthService, AuthVerificationUnavailable
+from app.services.git.github_credentials import remember_session_bearer
 from app.core.security.entitlements import chat_strategy_feature, feature_enabled
 
 logger = logging.getLogger("runtimeforce.chat_ws")
@@ -39,6 +40,7 @@ async def ws_chat_endpoint(websocket: WebSocket, session_id: str):
         await websocket.close(code=1008, reason="Authentication required")
         return
     user_id = JWTAuthService.get_local_user_id(user)
+    remember_session_bearer(user_id, token)
     entitlements = await container.license_service.get_entitlements(token)
     if not entitlements.get("valid"):
         logger.warning("[WS] AUTH FAILED session=%s reason=invalid_entitlements", session_id)

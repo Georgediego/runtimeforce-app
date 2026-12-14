@@ -14,6 +14,7 @@ from app.repository.db_connection import DatabaseConnectionManager
 # Repositories
 from app.repository.conversation_db_repository import ConversationDBRepository
 from app.repository.workspace_db_repository import WorkspaceDBRepository
+from app.repository.project_repository_db_repository import ProjectRepositoryDBRepository
 from app.repository.provider_keys_db_repository import ProviderKeysDBRepository
 from app.repository.ssh_keys_db_repository import SSHKeysDBRepository
 from app.repository.telemetry_db_repository import TelemetryDBRepository
@@ -114,6 +115,7 @@ class ApplicationContainer:
         
         self.conversation_repo = ConversationDBRepository(self.db_manager)
         self.workspace_repo = WorkspaceDBRepository(self.db_manager)
+        self.project_repository_repo = ProjectRepositoryDBRepository(self.db_manager)
         self.provider_keys_repo = ProviderKeysDBRepository(self.db_manager)
         self.ssh_keys_repo = SSHKeysDBRepository(self.db_manager)
         self.telemetry_repo = TelemetryDBRepository(self.db_manager)

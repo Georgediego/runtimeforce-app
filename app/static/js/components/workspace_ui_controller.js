@@ -13,7 +13,7 @@ import { escapeHtml } from "../utils/escape.js";
 const esc = (value) => escapeHtml(value ?? "");
 
 const INPUT_CLS = "w-full text-xs px-2 py-1.5 rounded bg-[var(--ide-elevated-2)] border border-[var(--ide-border-subtle)] text-[var(--ide-text-primary)] focus:outline-none focus:border-[var(--ide-accent)]";
-const LABEL_CLS = "block text-[10px] font-bold uppercase text-[var(--ide-text-muted)] mb-1";
+const LABEL_CLS = "block text-[11px] font-bold uppercase text-[var(--ide-text-muted)] mb-1";
 
 function field(label, inner) {
     return `<label class="block"><span class="${LABEL_CLS}">${label}</span>${inner}</label>`;
@@ -47,8 +47,8 @@ function renderEditForm(w) {
             ${common}
             ${ssh}
             <div class="flex justify-end gap-1.5 pt-1">
-                <button class="ws-edit-cancel text-[10px] px-2.5 py-1 rounded bg-[var(--ide-elevated-2)] text-[var(--ide-text-primary)] font-bold cursor-pointer">Cancel</button>
-                <button class="ws-edit-save text-[10px] px-2.5 py-1 rounded bg-[var(--ide-accent)] text-black font-bold hover:brightness-110 cursor-pointer">Save</button>
+                <button class="ws-edit-cancel text-[11px] px-2.5 py-1 rounded bg-[var(--ide-elevated-2)] text-[var(--ide-text-primary)] font-bold cursor-pointer">Cancel</button>
+                <button class="ws-edit-save text-[11px] px-2.5 py-1 rounded bg-[var(--ide-accent)] text-black font-bold hover:brightness-110 cursor-pointer">Save</button>
             </div>
         </div>`;
 }
@@ -126,7 +126,7 @@ export const workspaceUIController = {
 
             const byId = new Map(list.map(w => [String(w.id), w]));
             const multiNote = list.length > 1
-                ? `<div class="text-[10px] text-[var(--ide-text-muted)] mb-2 px-0.5">${list.length} workspaces connected. The AI can use all of them in one task; the primary one is the default.</div>`
+                ? `<div class="text-[11px] text-[var(--ide-text-muted)] mb-2 px-0.5">${list.length} workspaces connected. The AI can use all of them in one task; the primary one is the default.</div>`
                 : "";
             container.innerHTML = multiNote + list.map(w => `
                 <div class="ws-item mb-2" data-id="${esc(w.id)}">
@@ -136,14 +136,14 @@ export const workspaceUIController = {
                         <div class="min-w-0 flex-1">
                             <div class="flex items-center gap-2">
                                 <span class="text-xs font-bold text-[var(--ide-text-primary)] truncate">${esc(w.name)}</span>
-                                <span class="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-[var(--ide-accent)]/10 text-[var(--ide-accent)] uppercase">${esc((w.type || 'local').toUpperCase())}</span>
+                                <span class="text-[11px] font-mono font-bold px-1.5 py-0.2 rounded bg-[var(--ide-accent)]/10 text-[var(--ide-accent)] uppercase">${esc((w.type || 'local').toUpperCase())}</span>
                             </div>
-                            <div class="text-[10px] text-[var(--ide-text-muted)] font-mono truncate">${esc(w.type === "ssh" ? `${w.username || ""}@${w.host || ""}:${w.path || "~"}` : (w.path || "~"))}</div>
+                            <div class="text-[11px] text-[var(--ide-text-muted)] font-mono truncate">${esc(w.type === "ssh" ? `${w.username || ""}@${w.host || ""}:${w.path || "~"}` : (w.path || "~"))}</div>
                         </div>
                     </div>
                     <div class="flex items-center gap-1.5 shrink-0">
-                        <button class="test-ws-btn text-[10px] px-2 py-1 rounded bg-[var(--ide-elevated-2)] hover:bg-[var(--ide-accent)] hover:text-black text-[var(--ide-text-primary)] font-bold transition-colors cursor-pointer" data-id="${esc(w.id)}">Test</button>
-                        ${!w.is_active ? `<button class="activate-ws-btn text-[10px] px-2.5 py-1 rounded bg-[var(--ide-accent)] text-black font-bold hover:brightness-110 cursor-pointer transition-all" data-id="${esc(w.id)}" title="Default workspace for AI tools, terminal and explorer">Make primary</button>` : '<span class="text-[10px] text-[var(--ide-success)] font-bold px-1.5 py-0.5 rounded bg-[var(--ide-success)]/10" title="Default workspace; all workspaces of this project stay connected">Primary</span>'}
+                        <button class="test-ws-btn text-[11px] px-2 py-1 rounded bg-[var(--ide-elevated-2)] hover:bg-[var(--ide-accent)] hover:text-black text-[var(--ide-text-primary)] font-bold transition-colors cursor-pointer" data-id="${esc(w.id)}">Test</button>
+                        ${!w.is_active ? `<button class="activate-ws-btn text-[11px] px-2.5 py-1 rounded bg-[var(--ide-accent)] text-black font-bold hover:brightness-110 cursor-pointer transition-all" data-id="${esc(w.id)}" title="Default workspace for AI tools, terminal and explorer">Make primary</button>` : '<span class="text-[11px] text-[var(--ide-success)] font-bold px-1.5 py-0.5 rounded bg-[var(--ide-success)]/10" title="Default workspace; all workspaces of this project stay connected">Primary</span>'}
                         <button class="edit-ws-btn text-[var(--ide-text-muted)] hover:text-[var(--ide-accent)] p-1 cursor-pointer" data-id="${esc(w.id)}" title="Edit Workspace"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
                         <button class="delete-ws-btn text-[var(--ide-error)] hover:text-red-400 p-1 cursor-pointer" data-id="${esc(w.id)}" title="Delete Workspace"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
                     </div>

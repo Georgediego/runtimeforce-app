@@ -13,6 +13,7 @@ from app.tools.tool_git_executors import ToolGitExecutors
 from app.tools.desktop_control_service import desktop_control_service
 from app.tools.browser_vision_service import browser_vision_service
 from app.tools.tool_action_policy import ToolActionPolicy
+from app.tools.tool_github_git import run_github_git
 from app.services.workspace.workspace_group import WorkspaceResolutionError, describe_target, resolve_tool_driver
 
 logger = logging.getLogger("runtimeforce.tools.dispatcher")
@@ -76,6 +77,12 @@ class ToolDispatcherService(IToolExecutor):
                 return await browser_vision_service.execute(tool_name, args, user_id)
             if tool_name in DESKTOP_TOOLS:
                 return await desktop_control_service.execute(tool_name, args, user_id)
+            if tool_name == "github_git":
+                result = await run_github_git(
+                    driver, args=args.get("args", ""), cwd=args.get("cwd"),
+                    run_as=args.get("run_as"), user_id=user_id,
+                )
+                return {**result, "workspace": describe_target(driver)}
             if tool_name == "execute_command":
                 result = await ToolShellExecutors.execute_command(
                     driver, command=args.get("command", ""), cwd=args.get("cwd"),

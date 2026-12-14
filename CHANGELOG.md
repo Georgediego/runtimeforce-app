@@ -1,5 +1,17 @@
 ## [Unreleased]
 
+### Added
+- Agent tool `github_git`: clone, fetch, pull, push and ls-remote against GitHub with the GitHub account connected in RuntimeForce, so private repositories work in local and SSH workspaces, optionally as another user on the host (`run_as`). The token is sent over stdin and exported only inside the shell that runs git: it never appears in a command line, `.git/config`, logs or the model context, and git sends it to `https://github.com/` only.
+- Linked repositories: a project can link any number of GitHub repositories to any of its workspaces, local and SSH, in any combination (Project Settings → Git & GitHub: tick any number of repositories in "Your GitHub Repositories" — linked ones stay ticked — then, under Repository links, each row is "repository → workspace" with a folder and, on SSH, an optional user; "+ Add link" adds rows without limit; "Link & check out" processes all new rows; × on a linked row unlinks and keeps the files). A missing or empty folder is cloned; an existing folder gets `git init` + fetch + checkout of the default branch, keeping its files; an existing checkout of the same repository is just linked.
+- Git panel shows only the repositories linked to the current project ("repository · workspace"); it no longer scans the file system, which could show repositories and workspaces of other projects. Git commands of a linked repository run as its user on the host (git refuses repositories owned by another user), and `origin` follows the linked repository instead of the project's single remote.
+- Git panel Push and Pull work in SSH workspaces with the connected GitHub account (before: "Token authentication is not supported for SSH workspaces yet"), and an existing origin pointing to the same GitHub repository is no longer rewritten.
+
+### Fixed
+- An existing checkout whose `origin` uses an SSH host alias from `~/.ssh/config` (for example `git@github.com-app:owner/repo.git`) was treated as another repository, and Git panel push/pull could rewrite such an origin to HTTPS. GitHub remotes are now compared by `owner/repo`, host aliases included.
+- The agent no longer ends a task after announcing the next step without doing it ("Шаг 1 выполнен. Переходим к шагу 2... Выполняю..." and then nothing). Such an answer is treated as unfinished: the model is told to call the tools for that step, up to three times per task; a question to the user is still a valid stop.
+- `sudo -iu USER` (combined flags) without a command is recognised as an interactive shell, both by the agent's shell guard and by the terminal, which now switches to that user.
+- SSH authentication errors say why: the methods the server accepts (e.g. only `publickey`), and for root with a password that many servers refuse root password login (`PermitRootLogin prohibit-password`, the Ubuntu default) even when the password is right.
+
 ## [2.2.0] - 2026-12-14
 
 ### Added

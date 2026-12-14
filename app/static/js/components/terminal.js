@@ -80,7 +80,8 @@ function runAsCommand(user, inner, login) {
 }
 
 const SU_PATTERN = /^(?:sudo\s+)?su(?:\s+(-|-l|--login))?(?:\s+([A-Za-z_][A-Za-z0-9._-]*))?$/;
-const SUDO_SHELL_PATTERN = /^sudo\s+(?:-i|-s)(?:\s+-u\s+([A-Za-z_][A-Za-z0-9._-]*))?$/;
+// sudo -i | sudo -s | sudo -iu USER | sudo -i -u USER | sudo -u USER -i
+const SUDO_SHELL_PATTERN = /^sudo\s+(?:-[is]u\s*([A-Za-z_][A-Za-z0-9._-]*)|-[is](?:\s+-u\s+([A-Za-z_][A-Za-z0-9._-]*))?|-u\s+([A-Za-z_][A-Za-z0-9._-]*)\s+-[is])$/;
 let approvalPollTimer = null;
 let approvalPollRunning = false;
 let approvalDialogOpen = false;
@@ -251,7 +252,7 @@ export const terminalUIController = {
         const sudoShell = cmd.match(SUDO_SHELL_PATTERN);
         if (su || sudoShell) {
             const login = sudoShell ? true : Boolean(su[1]);
-            const user = (sudoShell ? sudoShell[1] : su[2]) || "root";
+            const user = (sudoShell ? (sudoShell[1] || sudoShell[2] || sudoShell[3]) : su[2]) || "root";
             const previous = { runAs: shellState.runAs, runAsHome: shellState.runAsHome, cwd: shellState.cwd };
             if (user === terminalIdentity.username) {
                 shellState = { ...shellState, runAs: null, runAsHome: null, cwd: login ? null : shellState.cwd, stack: [...shellState.stack, previous] };

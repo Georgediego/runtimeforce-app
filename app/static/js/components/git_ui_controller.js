@@ -2,7 +2,8 @@
  * Git UI Controller.
  * "Initialize Repository" redirects to Project Settings -> Git tab.
  */
-import { gitApi } from "../core/api_http_client.js";
+import { gitApi, gitRepoSelection } from "../core/api_http_client.js";
+import { escapeHtml } from "../utils/escape.js";
 import { showToast } from "./toast_ui_controller.js";
 import { projectsUIController } from "./projects_ui_controller.js";
 import { eventBus } from "../core/event_bus.js";
@@ -26,6 +27,11 @@ export const gitUIController = {
 
         // Git status is project-scoped; refresh it whenever the active project changes.
         eventBus.on("project.activated", () => this.loadGitStatus());
+        eventBus.on("workspace:changed", () => this.loadGitStatus());
+        document.getElementById("git-repo-select")?.addEventListener("change", (e) => {
+            gitRepoSelection.set(this.getProjectId(), e.target.value);
+            this.loadGitStatus();
+        });
     },
 
     async handleInitClick() {
@@ -68,10 +74,25 @@ export const gitUIController = {
         // Clear the previous project's state while the new project is loading.
         showEmptyState();
         try {
-            const data = await gitApi.status(projectId);
+            let data = await gitApi.status(projectId);
             if (generation !== gitStatusGeneration || projectId !== this.getProjectId()) return;
+            const links = data.links || [];
+            const selected = gitRepoSelection.get(projectId);
+            if (links.length && (!selected || !links.some((l) => l.id === selected))) {
+                // Only repositories linked to this project are offered; open the first one.
+                gitRepoSelection.set(projectId, links[0].id);
+                data = await gitApi.status(projectId);
+                if (generation !== gitStatusGeneration || projectId !== this.getProjectId()) return;
+            } else if (!links.length && selected) {
+                // The remembered link no longer exists: show the project's own state instead.
+                gitRepoSelection.set(projectId, "");
+                data = await gitApi.status(projectId);
+                if (generation !== gitStatusGeneration || projectId !== this.getProjectId()) return;
+            }
+            this.renderRepoSelector(projectId, data);
             if (!data.is_repo) {
                 showEmptyState();
+                this.renderEmptyHint(data);
                 return;
             }
             if (emptyState) emptyState.classList.add("hidden");
@@ -102,9 +123,9 @@ export const gitUIController = {
                 filesList.innerHTML = entries
                     .map(
                         (e) => `
-                    <div class="git-file-item flex items-center justify-between p-1.5 text-xs hover:bg-[var(--ide-elevated)] rounded cursor-pointer border-b border-[var(--ide-border-subtle)]" data-path="${e.path}">
-                        <span class="truncate text-[var(--ide-text-primary)] font-mono text-[11px]" title="${e.path}">${e.path}</span>
-                        <span class="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded ${this.getStatusBadgeClass(e.status)}">${e.status}</span>
+                    <div class="git-file-item flex items-center justify-between p-1.5 text-xs hover:bg-[var(--ide-elevated)] rounded cursor-pointer border-b border-[var(--ide-border-subtle)]" data-path="${escapeHtml(e.path)}">
+                        <span class="truncate text-[var(--ide-text-primary)] font-mono text-[11px]" title="${escapeHtml(e.path)}">${escapeHtml(e.path)}</span>
+                        <span class="text-[11px] uppercase font-bold px-1.5 py-0.5 rounded ${this.getStatusBadgeClass(e.status)}">${escapeHtml(e.status)}</span>
                     </div>`
                     )
                     .join("");
@@ -117,6 +138,37 @@ export const gitUIController = {
                 showEmptyState();
             }
         }
+    },
+
+    renderRepoSelector(projectId, data) {
+        const select = document.getElementById("git-repo-select");
+        if (!select) return;
+        const links = data.links || [];
+        if (!links.length) {
+            select.classList.add("hidden");
+            select.replaceChildren();
+            return;
+        }
+        const selected = gitRepoSelection.get(projectId);
+        const multipleWorkspaces = new Set(links.map((l) => l.workspace_id)).size > 1;
+        select.replaceChildren(...links.map((link) => {
+            const option = document.createElement("option");
+            option.value = link.id;
+            option.textContent = multipleWorkspaces ? `${link.repository} · ${link.workspace_name}` : link.repository;
+            option.title = `${link.full_name} → ${link.workspace_name}: ${link.path}${link.run_as ? ` (as ${link.run_as})` : ""}`;
+            option.selected = link.id === selected;
+            return option;
+        }));
+        select.title = select.selectedOptions[0]?.title || "";
+        select.classList.remove("hidden");
+    },
+
+    renderEmptyHint(data) {
+        const hint = document.getElementById("git-empty-hint");
+        if (!hint) return;
+        hint.textContent = (data.links || []).length
+            ? `No Git repository at ${data.repo_path || data.root}`
+            : "No repository linked to this project. Link one in Project Settings → Git & GitHub.";
     },
 
     async loadBranchName(el, projectId = this.getProjectId(), generation = gitStatusGeneration) {
@@ -200,7 +252,7 @@ export const gitUIController = {
                         (e) => `
                     <div class="flex items-center justify-between text-[11px] font-mono">
                         <span class="truncate">${e.path}</span>
-                        <span class="uppercase font-bold text-[9px]">${e.status}</span>
+                        <span class="uppercase font-bold text-[11px]">${e.status}</span>
                     </div>`
                     )
                     .join("");

@@ -63,10 +63,23 @@ def _interactive_reason(tokens: List[str]) -> Optional[str]:
     args = tokens[1:]
     if head == "sudo":
         flags, index = set(), 0
-        while index < len(args) and args[index].startswith("-"):
+        while index < len(args) and args[index].startswith("-") and args[index] != "--":
             flag = args[index]
-            flags.add(flag)
-            index += 2 if flag in _SUDO_VALUE_OPTIONS else 1
+            index += 1
+            if flag.startswith("--"):
+                flags.add(flag.split("=", 1)[0])
+                if flag in _SUDO_VALUE_OPTIONS:
+                    index += 1
+                continue
+            # Short flags may be combined: -iu USER, -Hu USER, -uUSER.
+            for position, char in enumerate(flag[1:], start=1):
+                flags.add(f"-{char}")
+                if f"-{char}" in _SUDO_VALUE_OPTIONS:
+                    if position == len(flag) - 1:
+                        index += 1  # value is the next token
+                    break  # otherwise the rest of the token is the value
+        if index < len(args) and args[index] == "--":
+            index += 1
         command = args[index:]
         if not command and flags & {"-i", "-s", "--login", "--shell"}:
             return "`sudo -i`/`sudo -s` without a command opens an interactive shell"

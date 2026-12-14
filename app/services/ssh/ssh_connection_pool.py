@@ -6,7 +6,7 @@ import asyncio
 import io
 import shlex
 from typing import Optional, Dict, Any
-from paramiko import SSHClient, AutoAddPolicy, AuthenticationException, SSHException
+from paramiko import SSHClient, AutoAddPolicy, AuthenticationException, BadAuthenticationType, SSHException
 
 logger = logging.getLogger("runtimeforce.service.ssh.pool")
 
@@ -108,7 +108,7 @@ class SSHConnection:
                     raise AuthenticationException("SSH Authentication failed")
 
             except AuthenticationException as e:
-                self.last_error = f"SSH authentication failed for {self.username}@{self.host}:{self.port} ({e})"
+                self.last_error = self._describe_auth_failure(e)
                 logger.error(self.last_error)
                 await self.close()
                 return False
@@ -131,6 +131,29 @@ class SSHConnection:
                 self.client = None
         self._authenticated = False
 
+    def _describe_auth_failure(self, exc: Exception) -> str:
+        """Auth failure with the reason the server gives, plus the usual cause when it is predictable."""
+        target = f"{self.username}@{self.host}:{self.port}"
+        method = "private key" if self.private_key else "password"
+        if isinstance(exc, BadAuthenticationType):
+            allowed = ", ".join(getattr(exc, "allowed_types", []) or []) or "unknown"
+            return (
+                f"SSH authentication failed for {target}: the server does not accept {method} login "
+                f"(allowed methods: {allowed})."
+            )
+        message = f"SSH authentication failed for {target} ({exc})."
+        if method == "password" and self.username == "root":
+            message += (
+                " Many servers refuse root password login even with the right password "
+                "(sshd 'PermitRootLogin prohibit-password', the Ubuntu default). "
+                "Use an SSH key for root, or connect as a sudo user."
+            )
+        elif method == "password":
+            message += " Check the password, and that the server allows password login (sshd 'PasswordAuthentication yes')."
+        else:
+            message += " Check that the matching public key is in ~/.ssh/authorized_keys of this user on the server."
+        return message
+
     async def execute(
         self,
         command: str,
@@ -138,6 +161,7 @@ class SSHConnection:
         timeout: float = 30.0,
         password: Optional[str] = None,
         env_prefix: str = "",
+        stdin_data: Optional[str] = None,
     ) -> Dict[str, Any]:
         if not await self.is_active():
             if not await self.connect():
@@ -154,6 +178,10 @@ class SSHConnection:
             stdin, stdout, stderr = self.client.exec_command(full_command, timeout=timeout)
             if use_sudo_stdin:
                 stdin.write(password + "\n")
+                stdin.flush()
+            if stdin_data:
+                # Secrets for the command (e.g. a git auth header) travel over stdin, never argv.
+                stdin.write(stdin_data)
                 stdin.flush()
             stdin.channel.shutdown_write()
             stdout_data = stdout.read().decode("utf-8", errors="replace")
