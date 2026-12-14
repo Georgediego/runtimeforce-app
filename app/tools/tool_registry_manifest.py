@@ -6,11 +6,11 @@ AGENT_TOOLS_MANIFEST = [
         "type": "function",
         "function": {
             "name": "execute_command",
-            "description": "Execute shell command in a connected workspace (local machine or SSH host).",
+            "description": "Run a shell command in a workspace. Each call is a fresh non-interactive shell: cd/su/export do not persist (use su - USER -c 'CMD'). Returns exit_code, stdout, stderr.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "workspace": {"type": "string", "description": "Target workspace name or id when several are connected. Omit to use the primary workspace."},
+                    "workspace": {"type": "string", "description": "Workspace name or id; default primary."},
                     "command": {"type": "string"},
                     "cwd": {"type": "string"},
                 },
@@ -26,7 +26,7 @@ AGENT_TOOLS_MANIFEST = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "workspace": {"type": "string", "description": "Target workspace name or id when several are connected. Omit to use the primary workspace."},
+                    "workspace": {"type": "string", "description": "Workspace name or id; default primary."},
                     "filepath": {"type": "string"},
                 },
                 "required": ["filepath"],
@@ -41,7 +41,7 @@ AGENT_TOOLS_MANIFEST = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "workspace": {"type": "string", "description": "Target workspace name or id when several are connected. Omit to use the primary workspace."},
+                    "workspace": {"type": "string", "description": "Workspace name or id; default primary."},
                     "filepath": {"type": "string"},
                     "content": {"type": "string"},
                 },
@@ -57,7 +57,7 @@ AGENT_TOOLS_MANIFEST = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "workspace": {"type": "string", "description": "Target workspace name or id when several are connected. Omit to use the primary workspace."},
+                    "workspace": {"type": "string", "description": "Workspace name or id; default primary."},
                     "pattern": {"type": "string"},
                     "path": {"type": "string", "description": "Optional directory path to scan, relative to or within the connected workspace root."},
                 },
@@ -73,7 +73,7 @@ AGENT_TOOLS_MANIFEST = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "workspace": {"type": "string", "description": "Target workspace name or id when several are connected. Omit to use the primary workspace."},
+                    "workspace": {"type": "string", "description": "Workspace name or id; default primary."},
                     "query": {"type": "string"},
                     "file_pattern": {"type": "string"},
                     "path": {"type": "string", "description": "Optional directory path to search, relative to or within the connected workspace root."},
@@ -90,7 +90,7 @@ AGENT_TOOLS_MANIFEST = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "workspace": {"type": "string", "description": "Target workspace name or id when several are connected. Omit to use the primary workspace."},
+                    "workspace": {"type": "string", "description": "Workspace name or id; default primary."},
                     "filepath": {"type": "string"},
                     "patch_content": {"type": "string"},
                 },
@@ -104,7 +104,7 @@ AGENT_TOOLS_MANIFEST = [
             "name": "git_status",
             "description": "Get git status of workspace.",
             "parameters": {"type": "object", "properties": {
-                    "workspace": {"type": "string", "description": "Target workspace name or id when several are connected. Omit to use the primary workspace."},}, "required": []},
+                    "workspace": {"type": "string", "description": "Workspace name or id; default primary."},}, "required": []},
         },
     },
     {
@@ -115,7 +115,7 @@ AGENT_TOOLS_MANIFEST = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "workspace": {"type": "string", "description": "Target workspace name or id when several are connected. Omit to use the primary workspace."},
+                    "workspace": {"type": "string", "description": "Workspace name or id; default primary."},
                     "path": {"type": "string"},
                     "staged": {"type": "boolean"},
                 },
@@ -131,7 +131,7 @@ AGENT_TOOLS_MANIFEST = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "workspace": {"type": "string", "description": "Target workspace name or id when several are connected. Omit to use the primary workspace."},
+                    "workspace": {"type": "string", "description": "Workspace name or id; default primary."},
                     "message": {"type": "string"},
                     "paths": {"type": "array", "items": {"type": "string"}},
                 },
@@ -147,7 +147,7 @@ AGENT_TOOLS_MANIFEST = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "workspace": {"type": "string", "description": "Target workspace name or id when several are connected. Omit to use the primary workspace."},
+                    "workspace": {"type": "string", "description": "Workspace name or id; default primary."},
                     "n": {"type": "integer"},
                 },
                 "required": [],

@@ -32,7 +32,10 @@ from app.services.agent.route_telemetry import LIMIT_ERROR_TYPES, RouteTelemetry
 from app.services.agent.context_guard import (
     UsageMeter, cap_history_message, cap_memory_context, estimate_output_tokens, expire_screenshots,
 )
-from app.services.workspace.workspace_group import describe_workspaces
+from app.services.workspace.workspace_group import WorkspaceGroup, describe_workspaces
+from app.services.agent.execution_claim_verifier import (
+    CommandRecord, correction_message, record_from_result, verify_answer, warning_text,
+)
 
 logger = logging.getLogger("runtimeforce.service.agent.coordinator")
 
@@ -271,6 +274,16 @@ class AgentLoopCoordinator:
         committed = list(chunks)
         text = "".join(str(chunk.get("content") or "") for chunk in committed)
         return text, committed
+
+    @staticmethod
+    def _without_workspace_argument(tool: Dict[str, Any]) -> Dict[str, Any]:
+        params = (tool.get("function") or {}).get("parameters") or {}
+        props = params.get("properties") or {}
+        if "workspace" not in props:
+            return tool
+        function = dict(tool["function"])
+        function["parameters"] = {**params, "properties": {k: v for k, v in props.items() if k != "workspace"}}
+        return {**tool, "function": function}
 
     @staticmethod
     def _untrusted_tool_content(tool_name: str, result: Any) -> str:
@@ -1275,6 +1288,9 @@ class AgentLoopCoordinator:
             desktop_intent_prompt if desktop_task_requested else task_intent_prompt,
             strategy_upper, workspace_task_requested or workspace_tools_available, desktop_task_requested,
         )
+        if allowed_tools and not isinstance(driver, WorkspaceGroup):
+            # The `workspace` routing argument only matters when several workspaces are connected.
+            allowed_tools = [self._without_workspace_argument(tool) for tool in allowed_tools]
         if allowed_tools and not desktop_task_requested and not browser_vision_task_requested and self._graph_memory:
             # R7.6 pull tools: the agent can ask for more memory than the small injected pack.
             allowed_tools = [*allowed_tools, *memory_tool_module.MANIFEST]
@@ -1871,6 +1887,8 @@ class AgentLoopCoordinator:
         final_text = ""
         tool_execution_counts: Dict[str, int] = {}
         executed_command_results: Dict[str, Dict[str, Any]] = {}
+        command_records: List[CommandRecord] = []
+        grounding_retries = 0
         completed_browser_tools: set[str] = set()
         total_tool_executions = 0
         active_specialist_index = 0
@@ -1900,6 +1918,9 @@ class AgentLoopCoordinator:
 
             iteration_text, tool_calls = "", []
             iteration_success = False
+            # Final-answer text is held back until it passes the grounding check.
+            pending_output_chunks: List[Dict[str, Any]] = []
+            pending_output_text = ""
             effective_tools = None if force_no_tools else allowed_tools
             if iteration > 1:
                 if step_tool_count and step_tool_failures == step_tool_count:
@@ -2259,8 +2280,10 @@ class AgentLoopCoordinator:
                 if not has_chunk_error:
                     iteration_text = candidate_text
                     final_text += candidate_text
-                    for output_chunk in committed_output_chunks:
-                        yield output_chunk
+                    for output_chunk in pending_output_chunks:
+                        yield output_chunk  # an earlier candidate's committed text keeps its old behaviour
+                    pending_output_chunks = list(committed_output_chunks)
+                    pending_output_text = candidate_text
 
                 # Parse tool calls from markdown blocks if model emitted text
                 if not tool_calls and iteration_text:
@@ -2355,6 +2378,8 @@ class AgentLoopCoordinator:
                 active_specialist_index += 1
 
             if not iteration_success:
+                for output_chunk in pending_output_chunks:
+                    yield output_chunk
                 if model_notes:
                     err_msg = self._unavailable_models_message(model_notes)
                 else:
@@ -2372,6 +2397,41 @@ class AgentLoopCoordinator:
                 yield {"status": "error", "error": err_msg}
                 yield {"status": "done"}
                 return
+
+            # Execution grounding: an answer may only report command output a tool really returned.
+            if not tool_calls and pending_output_text.strip():
+                other_tool_outputs = [
+                    str(m.get("content") or "") for m in agent_messages if m.get("role") == "tool"
+                ]
+                violations = verify_answer(pending_output_text, command_records, other_tool_outputs)
+                if violations:
+                    logger.warning(
+                        "[AgentCoordinator] GROUNDING violation session=%s claims=%s retry=%s",
+                        session_id, [(v.command, v.kind) for v in violations], grounding_retries,
+                    )
+                    if self._conversation_repo:
+                        self._conversation_repo.append_trace(
+                            session_id, "VERIFY",
+                            "Answer reported command output that the tools did not return; asking the model to correct it.",
+                        )
+                if violations and grounding_retries < 1 and iteration < MAX_AGENT_ITERATIONS:
+                    grounding_retries += 1
+                    if final_text.endswith(pending_output_text):
+                        final_text = final_text[: len(final_text) - len(pending_output_text)]
+                    pending_output_chunks, pending_output_text = [], ""
+                    agent_messages.append({"role": "assistant", "content": iteration_text})
+                    agent_messages.append({
+                        "role": "system",
+                        "content": correction_message(violations, command_records),
+                    })
+                    continue
+                if violations:
+                    warning = warning_text(violations)
+                    pending_output_chunks.append({"status": "streaming", "content": warning})
+                    final_text += warning
+            for output_chunk in pending_output_chunks:
+                yield output_chunk
+            pending_output_chunks, pending_output_text = [], ""
 
             # Refusal and Blind Speculation Interceptor: Force tool execution before analysis
             if (strategy_upper in ("ATM", "CODING") or workspace_task_requested) and not tool_calls and iteration <= 2:
@@ -2494,6 +2554,12 @@ class AgentLoopCoordinator:
                     command_signature = hashlib.sha256(command_text.encode("utf-8")).hexdigest()
                     cached_command_result = executed_command_results.get(command_signature)
                     if cached_command_result is not None:
+                        cached_command_result = {
+                            **cached_command_result,
+                            "cached": True,
+                            "note": "Not re-executed: identical to the previous command and nothing ran in between.",
+                        }
+                        command_records.append(record_from_result(command_text, cached_command_result))
                         logger.info(
                             "[AgentCoordinator] Reusing cached command result instead of re-executing: session=%s",
                             session_id,
@@ -2615,7 +2681,11 @@ class AgentLoopCoordinator:
                             "label": f"Tool {tool_name} is still running ({elapsed}s)...",
                         }
 
-                cmd_str = args_raw.get("command", "") if isinstance(args_raw, dict) else ""
+                cmd_str = str(guard_args.get("command") or "") if tool_name == "execute_command" else ""
+                # A cached command result is only valid while nothing else has run.
+                executed_command_results.clear()
+                if tool_name == "execute_command" and cmd_str:
+                    command_records.append(record_from_result(cmd_str, result))
                 out_text = result.get("stdout") or result.get("stderr") or result.get("message") or ""
                 
                 if self._event_bus and out_text:

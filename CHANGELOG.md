@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Fixed
+- The agent could report command output that never happened (for example `su - flhunterbot` followed by "`whoami` → `flhunterbot`" while the shell was still `root`). Final answers are now held back until a grounding check compares every quoted command output (inline `` `cmd` → `output` `` and `$ cmd` transcripts) with the real stdout/stderr; a contradicted answer is sent back to the model with the actual results, and if it repeats, the answer is shown with a warning that lists the real output.
+- Commands that need an interactive terminal (`su - USER`, `sudo -i`, bare `bash`, `ssh host`, `exit`) are no longer run: each call is a fresh non-interactive shell, so they "succeeded" with no effect. The tool result explains how to run as another user (`su - USER -c 'CMD'`, `sudo -u USER -H bash -lc 'CMD'`); `cd`/`export`-only commands get a note that the change does not persist.
+- A repeated command inside a task returned the result of its first run even after other commands changed the system (for example `ufw status` before and after `ufw enable`). A cached result is now reused only when nothing ran in between, and it is marked as cached.
+- Commands whose arguments arrived as a JSON string were missing from the session terminal log.
+- Command results name the workspace they ran in.
+
 ## [2.1.0] - 2026-12-14
 
 ### Reliability (R1–R6)

@@ -13,7 +13,7 @@ from app.tools.tool_git_executors import ToolGitExecutors
 from app.tools.desktop_control_service import desktop_control_service
 from app.tools.browser_vision_service import browser_vision_service
 from app.tools.tool_action_policy import ToolActionPolicy
-from app.services.workspace.workspace_group import WorkspaceResolutionError, resolve_tool_driver
+from app.services.workspace.workspace_group import WorkspaceResolutionError, describe_target, resolve_tool_driver
 
 logger = logging.getLogger("runtimeforce.tools.dispatcher")
 
@@ -77,10 +77,14 @@ class ToolDispatcherService(IToolExecutor):
             if tool_name in DESKTOP_TOOLS:
                 return await desktop_control_service.execute(tool_name, args, user_id)
             if tool_name == "execute_command":
-                return await ToolShellExecutors.execute_command(
+                result = await ToolShellExecutors.execute_command(
                     driver, command=args.get("command", ""), cwd=args.get("cwd"),
                     password=args.get("password"), command_filter=self.command_filter
                 )
+                if isinstance(result, dict):
+                    # Tell the model exactly where the command ran.
+                    result = {**result, "workspace": describe_target(driver)}
+                return result
             if tool_name == "read_workspace_file":
                 return await ToolFileExecutors.read_file(driver, args.get("filepath"))
             if tool_name == "write_workspace_file":

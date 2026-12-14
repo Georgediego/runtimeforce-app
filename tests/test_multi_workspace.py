@@ -89,7 +89,8 @@ def test_prompt_describes_ssh_target_and_forbids_asking_for_credentials():
     text = describe_workspaces(group)
     assert "target=root@149.33.7.188" in text and "type=SSH" in text
     assert "name='Laptop'" in text and "[PRIMARY]" in text
-    assert "Never ask the user for host, login, password or keys" in text
+    assert "never ask the user for host, login, password or keys" in text
+    assert "never invent command output" in text and "NEW non-interactive shell" in text
     assert "`workspace` argument" in text
     single_text = describe_workspaces(FakeDriver(SSH))
     assert "target=root@149.33.7.188" in single_text and "`workspace` argument" not in single_text
