@@ -291,3 +291,36 @@ def test_origin_follows_the_link_not_the_project(tmp_path, remote, monkeypatch):
     asyncio.run(git_router._ensure_project_remote(scoped, other_project_repo, "origin"))
     origin = subprocess.run(["git", "-C", str(target), "remote", "get-url", "origin"], capture_output=True, text=True)
     assert origin.stdout.strip() == URL
+
+
+def test_ssh_host_alias_origin_is_the_same_repository(tmp_path, remote):
+    # ~/.ssh/config aliases such as github.com-app must not look like another repository.
+    target = tmp_path / "runtimeforce-app"
+    target.mkdir()
+    _git("init", "-q", cwd=target)
+    _git("remote", "add", "origin", "git@github.com-app:Georgediego/FreelanceBot.git", cwd=target)
+    result = asyncio.run(checkout_repository(LocalShellDriver(tmp_path), URL, str(target)))
+    assert result["status"] == "exists"
+
+
+def test_alias_origin_is_never_rewritten_by_the_panel(tmp_path):
+    target = tmp_path / "repo"
+    target.mkdir()
+    _git("init", "-q", cwd=target)
+    _git("remote", "add", "origin", "git@github.com-app:Georgediego/runtimeforce-app.git", cwd=target)
+    scoped = git_router.RepoScopedDriver(
+        LocalShellDriver(tmp_path), str(target), None, {"remote_url": "https://github.com/Georgediego/runtimeforce-app.git"})
+    asyncio.run(git_router._ensure_project_remote(scoped, {}, "origin"))
+    origin = subprocess.run(["git", "-C", str(target), "remote", "get-url", "origin"], capture_output=True, text=True)
+    assert origin.stdout.strip() == "git@github.com-app:Georgediego/runtimeforce-app.git"
+
+
+@pytest.mark.parametrize("a,b,same", [
+    ("git@github.com-app:Georgediego/runtimeforce-app.git", "https://github.com/Georgediego/runtimeforce-app.git", True),
+    ("git@github-work:o/r", "https://github.com/O/R", True),
+    ("ssh://git@github.com/o/r.git", "git@github.com:o/r", True),
+    ("git@github.com-app:o/r.git", "https://github.com/o/other.git", False),
+    ("git@gitlab.com:o/r.git", "https://github.com/o/r.git", False),
+])
+def test_remote_forms(a, b, same):
+    assert git_router._same_github_repo(a, b) is same

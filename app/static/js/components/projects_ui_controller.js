@@ -363,6 +363,47 @@ export const projectsUIController = {
         }
     },
 
+    repoKey(url) {
+        const match = String(url || "").trim().match(/^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^@/\s]+@)?([^:/\s]+)[:/]+(\S+?)(?:\.git)?\/*$/i);
+        return match && /github/i.test(match[1]) ? match[2].replace(/^\/+|\/+$/g, "").toLowerCase() : String(url || "").toLowerCase();
+    },
+
+    loadSelectedRepositoryKeys(projectId) {
+        try { return JSON.parse(localStorage.getItem(`rf_project_repos_${projectId}`) || "[]"); } catch (e) { return []; }
+    },
+
+    /** Checked repositories feed the link rows; the first one stays the project's default remote. */
+    onRepositorySelectionChanged(projectId, persist = true) {
+        const keys = [...(this.selectedRepositoryKeys || [])];
+        if (persist) {
+            try { localStorage.setItem(`rf_project_repos_${projectId}`, JSON.stringify(keys)); } catch (e) { /* ignore */ }
+        }
+        const checked = [...document.querySelectorAll("#ps-github-repos-list .github-repository-checkbox")].filter((c) => c.checked);
+        const remoteInput = document.getElementById("ps-github-url");
+        if (remoteInput) remoteInput.value = checked[0]?.value || "";
+        this.refreshLinkRowRepositories();
+    },
+
+    refreshLinkRowRepositories() {
+        document.querySelectorAll("#ps-repo-links .ps-link-row[data-new='true'] .ps-link-repo").forEach((select) => {
+            const current = select.value;
+            this.fillRepositoryOptions(select, current);
+        });
+    },
+
+    fillRepositoryOptions(select, current = "", extra = null) {
+        const options = this.repositoryOptions();
+        if (extra && !options.some((o) => this.repoKey(o.value) === this.repoKey(extra.value))) options.push(extra);
+        const placeholder = options.length ? "Select repository…" : "Tick repositories above first";
+        select.replaceChildren(...[{ value: "", label: placeholder }, ...options].map((o) => {
+            const option = document.createElement("option");
+            option.value = o.value;
+            option.textContent = o.label;
+            return option;
+        }));
+        if (current && options.some((o) => o.value === current)) select.value = current;
+    },
+
     repoNameFromUrl(url) {
         return String(url || "").match(/github\.com[:/][^/]+\/([^/]+?)(?:\.git)?\/?$/i)?.[1] || "";
     },
@@ -387,6 +428,17 @@ export const projectsUIController = {
         } catch (e) { /* rendered as empty below */ }
         this.linkWorkspaces = workspaces;
         this.linkProjectId = projectId;
+        if (!this.selectedRepositoryKeys) this.selectedRepositoryKeys = new Set();
+        let added = false;
+        links.forEach((link) => {
+            const key = this.repoKey(link.remote_url);
+            if (!this.selectedRepositoryKeys.has(key)) { this.selectedRepositoryKeys.add(key); added = true; }
+        });
+        if (added) {
+            document.querySelectorAll("#ps-github-repos-list .github-repository-checkbox").forEach((c) => {
+                if (this.selectedRepositoryKeys.has(c.dataset.key)) c.checked = true;
+            });
+        }
         container.replaceChildren();
         links.forEach((link) => container.appendChild(this.buildLinkRow(link)));
         if (!links.length) this.addRepoLinkRow();
@@ -394,8 +446,10 @@ export const projectsUIController = {
     },
 
     repositoryOptions() {
-        const repos = this.githubRepositories || [];
-        return repos.map((repo) => ({ value: repo.clone_url || repo.html_url, label: repo.full_name + (repo.private ? " 🔒" : "") }));
+        const selected = this.selectedRepositoryKeys || new Set();
+        return (this.githubRepositories || [])
+            .filter((repo) => selected.has(repo.full_name.toLowerCase()))
+            .map((repo) => ({ value: repo.clone_url || repo.html_url, label: repo.full_name + (repo.private ? " 🔒" : "") }));
     },
 
     buildLinkRow(link = null) {
@@ -410,16 +464,7 @@ export const projectsUIController = {
         const repoSelect = document.createElement("select");
         repoSelect.className = `ps-link-repo ${inputClass}`;
         repoSelect.setAttribute("aria-label", "Repository");
-        const repoOptions = [{ value: "", label: "Select repository…" }, ...this.repositoryOptions()];
-        if (link && !repoOptions.some((o) => o.value === link.remote_url)) {
-            repoOptions.push({ value: link.remote_url, label: link.full_name });
-        }
-        repoOptions.forEach((o) => {
-            const option = document.createElement("option");
-            option.value = o.value;
-            option.textContent = o.label;
-            repoSelect.appendChild(option);
-        });
+        this.fillRepositoryOptions(repoSelect, "", link ? { value: link.remote_url, label: link.full_name } : null);
 
         const arrow = document.createElement("span");
         arrow.className = "text-[var(--ide-text-muted)]";
@@ -478,7 +523,7 @@ export const projectsUIController = {
         path.addEventListener("input", () => { path.dataset.edited = "true"; });
 
         if (link) {
-            repoSelect.value = link.remote_url;
+            repoSelect.value = [...repoSelect.options].find((o) => this.repoKey(o.value) === this.repoKey(link.remote_url))?.value || link.remote_url;
             wsSelect.value = link.workspace_id;
             path.value = link.path;
             runAs.value = link.run_as || "";
@@ -593,8 +638,12 @@ export const projectsUIController = {
                 remoteInput.value = "";
                 return;
             }
-            const selectedMatch = selectedUrl.match(/github\.com[:/]([^/]+\/[^/]+)/i)?.[1]?.replace(/\.git$/i, "").toLowerCase() || "";
-            let selectedRepositoryUrl = "";
+            // Any number of repositories can be selected; they feed the "Repository links" rows.
+            const projectId = activeSettingsProjectId || "";
+            this.selectedRepositoryKeys = new Set([
+                ...this.loadSelectedRepositoryKeys(projectId),
+                ...(selectedUrl ? [this.repoKey(selectedUrl)] : []),
+            ]);
             repositories.forEach((repository) => {
                 const label = document.createElement("label");
                 label.className = "flex items-center gap-2 rounded px-2 py-2 hover:bg-[var(--ide-elevated)] cursor-pointer";
@@ -602,24 +651,23 @@ export const projectsUIController = {
                 checkbox.type = "checkbox";
                 checkbox.className = "github-repository-checkbox accent-[var(--ide-accent)]";
                 checkbox.value = repository.clone_url || repository.html_url;
-                checkbox.checked = checkbox.value === selectedUrl || repository.full_name.toLowerCase() === selectedMatch;
-                if (checkbox.checked) selectedRepositoryUrl = checkbox.value;
+                checkbox.dataset.key = repository.full_name.toLowerCase();
+                checkbox.checked = this.selectedRepositoryKeys.has(checkbox.dataset.key);
                 const name = document.createElement("span");
                 name.className = "min-w-0 flex-1 truncate text-[var(--ide-text-primary)]";
                 name.textContent = repository.full_name;
                 const visibility = document.createElement("span");
-                visibility.className = "text-[10px] text-[var(--ide-text-muted)]";
+                visibility.className = "text-[11px] text-[var(--ide-text-muted)]";
                 visibility.textContent = repository.private ? "Private" : "Public";
                 label.append(checkbox, name, visibility);
                 checkbox.addEventListener("change", () => {
-                    container.querySelectorAll(".github-repository-checkbox").forEach((item) => {
-                        if (item !== checkbox) item.checked = false;
-                    });
-                    remoteInput.value = checkbox.checked ? checkbox.value : "";
+                    if (checkbox.checked) this.selectedRepositoryKeys.add(checkbox.dataset.key);
+                    else this.selectedRepositoryKeys.delete(checkbox.dataset.key);
+                    this.onRepositorySelectionChanged(projectId);
                 });
                 container.appendChild(label);
             });
-            remoteInput.value = selectedRepositoryUrl || selectedUrl;
+            this.onRepositorySelectionChanged(projectId, false);
         } catch (error) {
             container.textContent = `Could not load GitHub repositories: ${error.message}`;
         }

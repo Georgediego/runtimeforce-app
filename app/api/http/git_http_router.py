@@ -24,7 +24,7 @@ from app.core.security.aes_crypto_service import AESCryptoService
 from app.services.workspace.workspace_manager_service import WorkspaceManagerService
 from app.services.workspace.workspace_ssh_driver import WorkspaceSSHDriver
 from app.services.workspace.workspace_group import WorkspaceGroup
-from app.services.git.repository_checkout import checkout_repository, github_https_url
+from app.services.git.repository_checkout import checkout_repository, github_https_url, repo_key
 from app.services.git.github_credentials import remember_session_bearer
 from app.services.project.project_service import ProjectService
 from app.services.git.git_status_service import GitStatusService
@@ -191,14 +191,7 @@ def _project_links(user_id: str, project_id: str) -> List[dict]:
 
 
 def _github_repo_key(url: str) -> str:
-    url = str(url or "").strip().lower()
-    for prefix in ("https://github.com/", "http://github.com/", "git@github.com:", "ssh://git@github.com/"):
-        if url.startswith(prefix):
-            url = url[len(prefix):]
-            break
-    else:
-        return url
-    return url.removesuffix("/").removesuffix(".git")
+    return repo_key(url)
 
 
 def _same_github_repo(a: str, b: str) -> bool:

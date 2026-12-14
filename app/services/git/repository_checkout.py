@@ -28,9 +28,18 @@ def github_https_url(remote_url: str) -> str:
     return f"https://github.com/{match.group(1)}.git"
 
 
+# Any remote form: https://github.com/o/r, git@github.com:o/r, ssh://git@github.com/o/r and
+# SSH config host aliases such as git@github.com-app:o/r or git@github-work:o/r.
+_ANY_REMOTE = re.compile(r"^(?:[a-z][a-z0-9+.-]*://)?(?:[^@/\s]+@)?([^:/\s]+)[:/]+([^\s]+?)(?:\.git)?/*$", re.I)
+
+
 def repo_key(url: str) -> str:
-    match = _GITHUB_REPO.match(str(url or "").strip())
-    return match.group(1).lower() if match else str(url or "").strip().lower()
+    """'owner/repo' for GitHub remotes (host aliases included), the raw URL otherwise."""
+    value = str(url or "").strip()
+    match = _ANY_REMOTE.match(value)
+    if match and "github" in match.group(1).lower():
+        return match.group(2).strip("/").lower()
+    return value.lower()
 
 
 def _login_user(driver: Any) -> str:
