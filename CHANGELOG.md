@@ -2,7 +2,8 @@
 
 ### Added
 - Agent tool `github_git`: clone, fetch, pull, push and ls-remote against GitHub with the GitHub account connected in RuntimeForce, so private repositories work in local and SSH workspaces, optionally as another user on the host (`run_as`). The token is sent over stdin and exported only inside the shell that runs git: it never appears in a command line, `.git/config`, logs or the model context, and git sends it to `https://github.com/` only.
-- Git panel finds repositories inside the workspace (up to three levels below the root) and shows a repository selector; it no longer says "Git not initialized" when the root itself is not a repository but contains one.
+- Checkout into workspaces: when a GitHub repository is linked to a project (Project Settings → Git & GitHub), choose local and/or SSH workspace folders (and, on SSH, the user) and check it out there with the connected account. A missing or empty folder is cloned; an existing folder (for example one that already holds local files) gets `git init` + fetch + checkout of the default branch, keeping its files; an existing checkout of the same repository is reported as is.
+- Git panel lists the repositories of all workspaces of the project (local root; SSH root and home, three levels deep) and lets you pick one ("workspace · repository"); it no longer only looks at the primary workspace root.
 - Git panel Push and Pull work in SSH workspaces with the connected GitHub account (before: "Token authentication is not supported for SSH workspaces yet"), and an existing origin pointing to the same GitHub repository is no longer rewritten.
 
 ### Fixed

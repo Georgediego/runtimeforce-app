@@ -155,23 +155,36 @@ export const workspacesApi = {
     },
 };
 
-/** Repository selected in the Git panel for a project (a workspace may contain several). */
+/** Repository selected in the Git panel for a project: { workspaceId, path }. */
 export const gitRepoSelection = {
     get(projectId) {
-        try { return localStorage.getItem(`rf_git_repo_${projectId}`) || ""; } catch (e) { return ""; }
-    },
-    set(projectId, repoPath) {
         try {
-            if (repoPath) localStorage.setItem(`rf_git_repo_${projectId}`, repoPath);
-            else localStorage.removeItem(`rf_git_repo_${projectId}`);
+            const raw = localStorage.getItem(`rf_git_repo_${projectId}`) || "";
+            if (!raw) return null;
+            const value = raw.startsWith("{") ? JSON.parse(raw) : { workspaceId: "", path: raw };
+            return value && value.path ? value : null;
+        } catch (e) { return null; }
+    },
+    set(projectId, selection) {
+        try {
+            if (selection && selection.path) {
+                localStorage.setItem(`rf_git_repo_${projectId}`, JSON.stringify({
+                    workspaceId: selection.workspaceId || "", path: selection.path,
+                }));
+            } else {
+                localStorage.removeItem(`rf_git_repo_${projectId}`);
+            }
         } catch (e) { /* storage may be unavailable */ }
     },
 };
 
 function gitRequest(projectId, path, options = {}) {
-    const repo = gitRepoSelection.get(projectId || "");
+    const selection = gitRepoSelection.get(projectId || "");
     const headers = { ...(options.headers || {}) };
-    if (repo) headers["X-RuntimeForce-Repo"] = repo;
+    if (selection) {
+        headers["X-RuntimeForce-Repo"] = selection.path;
+        if (selection.workspaceId) headers["X-RuntimeForce-Workspace"] = selection.workspaceId;
+    }
     return request(path, { ...options, headers });
 }
 
@@ -215,6 +228,14 @@ export const gitApi = {
         return gitRequest(pid, "/api/v1/git/pull", {
             method: "POST",
             body: JSON.stringify({ project_id: pid }),
+        });
+    },
+    checkout: (remoteUrl, targets, projectId = null) => {
+        const pid = resolveProjectId(projectId);
+        return request("/api/v1/git/github/checkout", {
+            method: "POST",
+            timeoutMs: 600000,
+            body: JSON.stringify({ project_id: pid, remote_url: remoteUrl, targets }),
         });
     },
     githubRepos: (projectId = null) => {

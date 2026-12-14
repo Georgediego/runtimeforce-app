@@ -799,6 +799,17 @@
                     </div>
                     <p class="text-[11px] text-[var(--ide-text-muted)] mt-1">Select one repository for this project. Access is provided by your linked GitHub account; no PAT is required.</p>
                 </div>
+                <div id="ps-checkout-section" class="space-y-2 pt-2 border-t border-[var(--ide-border-subtle)]">
+                    <label class="block text-[var(--ide-text-muted)] font-bold">Checkout into workspaces</label>
+                    <div id="ps-checkout-targets" class="space-y-1.5 text-xs">
+                        <div class="text-[var(--ide-text-muted)]">Add a workspace to this project to check the repository out.</div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button id="ps-checkout-btn" type="button" class="px-3 py-1.5 bg-[var(--ide-accent)] text-black font-bold text-[11px] rounded-lg hover:brightness-110 cursor-pointer disabled:opacity-50">Checkout selected repository</button>
+                        <span id="ps-checkout-status" class="text-[11px] text-[var(--ide-text-muted)]"></span>
+                    </div>
+                    <p class="text-[11px] text-[var(--ide-text-muted)]">Missing or empty folder: the repository is cloned. Existing folder: it is checked out around the files already there. SSH: optionally run as another user on the server.</p>
+                </div>
                 <div class="grid grid-cols-3 gap-2">
                     <div>
                         <label class="block text-[var(--ide-text-muted)] mb-1 font-bold">Git Routing Mode</label>

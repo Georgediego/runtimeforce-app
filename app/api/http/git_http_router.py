@@ -3,7 +3,8 @@ HTTP API Router for Git status, diff, commit, branch, log, push, pull, and remot
 """
 import contextvars
 import logging
-from typing import Optional, List, Any
+import time
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Depends, Request, Query
 from pydantic import BaseModel
 
@@ -22,7 +23,9 @@ from app.tools.tool_github_git import build_remote_command
 from app.core.security.aes_crypto_service import AESCryptoService
 from app.services.workspace.workspace_manager_service import WorkspaceManagerService
 from app.services.workspace.workspace_ssh_driver import WorkspaceSSHDriver
-from app.services.workspace.workspace_group import WorkspaceGroup
+from app.services.workspace.workspace_group import WorkspaceGroup, as_members
+from app.services.git.repository_checkout import checkout_repository
+from app.services.git.github_credentials import remember_session_bearer
 from app.services.project.project_service import ProjectService
 from app.services.git.git_status_service import GitStatusService
 from app.services.git.git_diff_service import GitDiffService
@@ -34,14 +37,20 @@ logger = logging.getLogger("runtimeforce.api.http.git")
 
 # Repository selected in the Git panel (a workspace may contain several repositories).
 _REPO_PATH: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("rf_git_repo_path", default=None)
+_REPO_WORKSPACE: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("rf_git_repo_workspace", default=None)
 REPO_HEADER = "X-RuntimeForce-Repo"
+WORKSPACE_HEADER = "X-RuntimeForce-Workspace"
+_DISCOVERY_TTL_SECONDS = 30.0
+_discovery_cache: Dict[tuple, tuple] = {}
 
 
 async def _bind_repo_path(request: Request) -> None:
     value = (request.headers.get(REPO_HEADER) or "").strip()
-    if any(ch in value for ch in ("\n", "\r", "\x00")):
+    workspace = (request.headers.get(WORKSPACE_HEADER) or "").strip()
+    if any(ch in value + workspace for ch in ("\n", "\r", "\x00")):
         raise HTTPException(status_code=400, detail="Invalid repository path")
     _REPO_PATH.set(value or None)
+    _REPO_WORKSPACE.set(workspace or None)
 
 
 router = APIRouter(prefix="/api/v1/git", tags=["git"], dependencies=[Depends(_bind_repo_path)])
@@ -73,8 +82,11 @@ async def _discover_repositories(driver: Any) -> List[str]:
     if ensure_ready:
         await ensure_ready()
     root = getattr(inner, "root", None) or "."
+    # SSH: the root and the login user's home. Local: the root only (a local home folder
+    # usually holds many unrelated projects).
+    search = f"{shlex.quote(root)} \"$HOME\"" if getattr(inner, "conn", None) is not None else shlex.quote(root)
     command = (
-        f"for d in {shlex.quote(root)} \"$HOME\"; do "
+        f"for d in {search}; do "
         f"find \"$d\" -maxdepth 4 \\( -name node_modules -o -name .venv -o -name venv -o -name .cache \\) "
         f"-prune -o -type d -name .git -print 2>/dev/null; done | sort -u | head -n 30"
     )
@@ -125,11 +137,17 @@ def _resolve_project(project_id: Optional[str], user_id: str, project_service: P
 
 async def _get_project_driver(project_id: Optional[str], user_id: str, workspace_manager: WorkspaceManagerService, project_service: ProjectService):
     target_id, project = _resolve_project(project_id, user_id, project_service)
-    driver = await workspace_manager.get_driver_for_project(user_id, target_id)
+    workspace_id = _REPO_WORKSPACE.get()
+    if workspace_id:
+        driver = await workspace_manager.get_project_workspace_driver(user_id, target_id, workspace_id)
+        if not driver:
+            raise HTTPException(status_code=404, detail="Workspace not found in this project")
+    else:
+        driver = await workspace_manager.get_driver_for_project(user_id, target_id)
     if not driver:
         raise HTTPException(status_code=404, detail="No workspace connected to this project")
     if isinstance(driver, WorkspaceGroup):
-        driver = driver.primary  # the Git panel works in the primary workspace
+        driver = driver.primary  # default: the primary workspace
     repo_path = _REPO_PATH.get()
     if repo_path:
         driver = RepoScopedDriver(driver, repo_path)
@@ -172,6 +190,33 @@ async def _ensure_project_remote(driver: Any, project: dict, remote: str) -> Non
     if result.get("exit_code") != 0:
         detail = (result.get("stderr") or result.get("stdout") or "Could not configure project GitHub remote").strip()
         raise HTTPException(status_code=400, detail=detail)
+
+
+async def _project_repositories(
+    user_id: str, project_id: str, workspace_manager: WorkspaceManagerService, refresh: bool = False,
+) -> List[Dict[str, Any]]:
+    """Repositories in every workspace of the project, cached briefly."""
+    key = (user_id, project_id)
+    cached = _discovery_cache.get(key)
+    if cached and not refresh and cached[0] > time.monotonic():
+        return cached[1]
+    group = await workspace_manager.get_driver_for_project(user_id, project_id)
+    found: List[Dict[str, Any]] = []
+    for ws, member in as_members(group):
+        try:
+            paths = await _discover_repositories(member)
+        except Exception as exc:
+            logger.warning("Repository discovery failed in workspace %s: %s", ws.get("id"), exc)
+            continue
+        for path in paths:
+            found.append({
+                "workspace_id": ws.get("id"),
+                "workspace_name": ws.get("name") or ws.get("host") or ws.get("path"),
+                "workspace_type": str(ws.get("type") or "local").lower(),
+                "path": path,
+            })
+    _discovery_cache[key] = (time.monotonic() + _DISCOVERY_TTL_SECONDS, found)
+    return found
 
 
 def _github_repo_key(url: str) -> str:
@@ -236,27 +281,28 @@ async def git_status(
     project_service: ProjectService = Depends(get_project_service),
 ):
     try:
-        driver, _, _ = await _get_project_driver(project_id, user_id, workspace_manager, project_service)
+        driver, target_id, _ = await _get_project_driver(project_id, user_id, workspace_manager, project_service)
     except HTTPException as exc:
         if exc.status_code == 404:
             return {"is_repo": False, "entries": [], "workspace_connected": False}
         raise
     repo_path = getattr(driver, "repo_path", None)
-    root = getattr(getattr(driver, "inner", driver), "root", None)
-    if not driver or not await GitStatusService.is_repo(driver):
-        discovery_error = None
-        try:
-            repositories = await _discover_repositories(driver)
-        except Exception as exc:
-            logger.warning("Repository discovery failed: %s", exc)
-            repositories, discovery_error = [], str(exc) or exc.__class__.__name__
-        logger.info("Git panel: no repository at %s; found %d below root/home", repo_path or root, len(repositories))
-        return {
-            "is_repo": False, "entries": [], "repositories": repositories, "root": root,
-            "repo_path": repo_path, "discovery_error": discovery_error,
-        }
+    inner = getattr(driver, "inner", driver)
+    root = getattr(inner, "root", None)
+    workspace_id = (getattr(inner, "workspace_info", None) or {}).get("id")
+    discovery_error = None
+    try:
+        repositories = await _project_repositories(user_id, target_id, workspace_manager)
+    except Exception as exc:
+        logger.warning("Repository discovery failed: %s", exc)
+        repositories, discovery_error = [], str(exc) or exc.__class__.__name__
+    base = {"root": root, "repo_path": repo_path, "workspace_id": workspace_id,
+            "repositories": repositories, "discovery_error": discovery_error}
+    if not await GitStatusService.is_repo(driver):
+        logger.info("Git panel: no repository at %s; %d found in project workspaces", repo_path or root, len(repositories))
+        return {"is_repo": False, "entries": [], **base}
     entries = await GitStatusService.status(driver)
-    return {"is_repo": True, "entries": entries, "root": root, "repo_path": repo_path}
+    return {"is_repo": True, "entries": entries, **base}
 
 @router.post("/init")
 async def git_init(
@@ -415,6 +461,63 @@ async def _get_github_token_and_project(
         return token
 
     raise HTTPException(status_code=409, detail={"error": "github_not_connected"})
+
+@router.post("/github/checkout")
+async def checkout_github_repository(
+    request: Request,
+    payload: dict,
+    user_id: str = Depends(require_plan_feature("git")),
+    workspace_manager: WorkspaceManagerService = Depends(get_workspace_manager),
+    project_service: ProjectService = Depends(get_project_service),
+):
+    """Check the project's GitHub repository out into chosen folders of its workspaces."""
+    target_id, project = _resolve_project(payload.get("project_id"), user_id, project_service)
+    remote_url = (payload.get("remote_url") or project.get("github_remote_url") or "").strip()
+    if not remote_url:
+        raise HTTPException(status_code=400, detail="Select a GitHub repository first")
+    targets = payload.get("targets") or []
+    if not isinstance(targets, list) or not targets:
+        raise HTTPException(status_code=400, detail="Choose at least one workspace folder")
+    remember_session_bearer(user_id, request.headers.get("Authorization", ""))
+
+    results = []
+    for target in targets[:10]:
+        target = target if isinstance(target, dict) else {}
+        workspace_id = str(target.get("workspace_id") or "")
+        entry = {"workspace_id": workspace_id}
+        driver = await workspace_manager.get_project_workspace_driver(user_id, target_id, workspace_id)
+        if not driver:
+            results.append({**entry, "status": "error", "error": "Workspace not found in this project"})
+            continue
+        info = getattr(driver, "workspace_info", None) or {}
+        if str(info.get("type") or "").lower() == "ssh" and not await _ssh_allowed(request):
+            results.append({**entry, "status": "error", "error": "SSH workspaces are not enabled for this plan"})
+            continue
+        approval = getattr(driver, "command_approval_service", None)
+        try:
+            # The user started this exact operation from Project Settings.
+            if approval is not None:
+                with approval.context(preapproved_action=True):
+                    result = await checkout_repository(
+                        driver, remote_url, target.get("path"), target.get("run_as"), user_id,
+                    )
+            else:
+                result = await checkout_repository(driver, remote_url, target.get("path"), target.get("run_as"), user_id)
+        except Exception as exc:
+            logger.error("Checkout failed in workspace %s: %s", workspace_id, exc)
+            result = {"status": "error", "error": str(exc) or exc.__class__.__name__}
+        logger.info("Repository checkout: workspace=%s path=%s status=%s", workspace_id, result.get("path"), result.get("status"))
+        results.append({**entry, **result})
+    _discovery_cache.pop((user_id, target_id), None)
+    return {"results": results}
+
+
+async def _ssh_allowed(request: Request) -> bool:
+    from app.api.http.workspace_http_router import _verified_entitlements
+
+    entitlements = await _verified_entitlements(request)
+    return (entitlements.get("features") or {}).get("ssh") is True
+
 
 @router.get("/github/repos")
 async def list_github_repos(

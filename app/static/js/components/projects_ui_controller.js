@@ -1,7 +1,7 @@
 /**
  * Projects UI Controller with Central GitHub OAuth Bridge.
  */
-import { projectsApi, billingApi } from "../core/api_http_client.js";
+import { projectsApi, billingApi, workspacesApi, gitApi } from "../core/api_http_client.js";
 import { showToast, showPrompt, showConfirm, showFeatureUpgrade } from "./toast_ui_controller.js";
 import { eventBus } from "../core/event_bus.js";
 import { workspaceUIController } from "./workspace_ui_controller.js";
@@ -39,6 +39,8 @@ export const projectsUIController = {
                 this.switchProjectSettingsTab(e.currentTarget.dataset.tab);
             });
         });
+
+        document.getElementById("ps-checkout-btn")?.addEventListener("click", () => this.checkoutRepository());
 
         // Gear icons in panel headers (Explorer, Git) open just that panel's settings.
         document.querySelectorAll(".panel-settings-btn").forEach((btn) => {
@@ -322,6 +324,7 @@ export const projectsUIController = {
             }
             await this.loadGitHubStatus();
             await this.loadGitHubRepositories(proj.github_remote_url || "");
+            await this.renderCheckoutTargets(projectId);
 
             workspaceUIController.setActiveEditingProject(projectId);
             await workspaceUIController.loadWorkspacesList(projectId);
@@ -356,6 +359,129 @@ export const projectsUIController = {
             }
         } catch (error) {
             if (statusEl) statusEl.textContent = "Unable to check GitHub connection";
+        }
+    },
+
+    selectedRepositoryName() {
+        const url = document.getElementById("ps-github-url")?.value || "";
+        return url.match(/github\.com[:/][^/]+\/([^/]+?)(?:\.git)?\/?$/i)?.[1] || "";
+    },
+
+    defaultCheckoutPath(ws) {
+        const name = this.selectedRepositoryName() || "repository";
+        if ((ws.type || "local").toLowerCase() === "ssh") return `~/${name}`;
+        return ws.path || `~/${name}`;
+    },
+
+    updateCheckoutDefaults() {
+        document.querySelectorAll("#ps-checkout-targets .ps-checkout-row").forEach((row) => {
+            const input = row.querySelector(".ps-checkout-path");
+            if (input && !input.dataset.edited) {
+                input.value = this.defaultCheckoutPath(JSON.parse(row.dataset.workspace || "{}"));
+            }
+        });
+    },
+
+    async renderCheckoutTargets(projectId) {
+        const container = document.getElementById("ps-checkout-targets");
+        if (!container) return;
+        let workspaces = [];
+        try {
+            workspaces = (await workspacesApi.list(projectId)).workspaces || [];
+        } catch (e) {
+            workspaces = [];
+        }
+        container.replaceChildren();
+        if (!workspaces.length) {
+            container.textContent = "Add a workspace to this project to check the repository out.";
+            return;
+        }
+        const inputClass = "p-1.5 bg-[var(--ide-bg)] border border-[var(--ide-border-subtle)] rounded text-white font-mono text-[11px]";
+        workspaces.forEach((ws) => {
+            const isSsh = (ws.type || "local").toLowerCase() === "ssh";
+            const row = document.createElement("div");
+            row.className = "ps-checkout-row flex flex-wrap items-center gap-2 rounded-lg border border-[var(--ide-border-subtle)] p-2";
+            row.dataset.workspaceId = ws.id;
+            row.dataset.workspace = JSON.stringify({ type: ws.type, path: ws.path });
+
+            const checkbox = document.createElement("input");
+            checkbox.type = "checkbox";
+            checkbox.className = "ps-checkout-enabled accent-[var(--ide-accent)]";
+
+            const label = document.createElement("span");
+            label.className = "min-w-[8rem] flex-1 truncate text-[var(--ide-text-primary)]";
+            const target = isSsh ? `${ws.username || "?"}@${ws.host || "?"}` : "this computer";
+            label.textContent = `${ws.name || target} · ${isSsh ? "SSH" : "LOCAL"} · ${target}`;
+            label.title = label.textContent;
+
+            const path = document.createElement("input");
+            path.type = "text";
+            path.className = `ps-checkout-path flex-1 min-w-[10rem] ${inputClass}`;
+            path.value = this.defaultCheckoutPath(ws);
+            path.setAttribute("aria-label", "Folder");
+            path.addEventListener("input", () => { path.dataset.edited = "true"; });
+
+            row.append(checkbox, label, path);
+            if (isSsh) {
+                const runAs = document.createElement("input");
+                runAs.type = "text";
+                runAs.className = `ps-checkout-runas w-28 ${inputClass}`;
+                runAs.placeholder = `as ${ws.username || "login user"}`;
+                runAs.setAttribute("aria-label", "Run as user");
+                row.append(runAs);
+            }
+            const status = document.createElement("div");
+            status.className = "ps-checkout-result w-full text-[11px] hidden break-all";
+            row.append(status);
+            container.appendChild(row);
+        });
+    },
+
+    async checkoutRepository() {
+        const projectId = activeSettingsProjectId || localStorage.getItem("rf_active_project_id") || "";
+        const remoteUrl = document.getElementById("ps-github-url")?.value || "";
+        const status = document.getElementById("ps-checkout-status");
+        const button = document.getElementById("ps-checkout-btn");
+        if (!remoteUrl) {
+            showToast("Select a GitHub repository first.", "warning");
+            return;
+        }
+        const rows = [...document.querySelectorAll("#ps-checkout-targets .ps-checkout-row")]
+            .filter((row) => row.querySelector(".ps-checkout-enabled")?.checked);
+        if (!rows.length) {
+            showToast("Choose at least one workspace folder.", "warning");
+            return;
+        }
+        const targets = rows.map((row) => ({
+            workspace_id: row.dataset.workspaceId,
+            path: row.querySelector(".ps-checkout-path")?.value.trim() || "",
+            run_as: row.querySelector(".ps-checkout-runas")?.value.trim() || null,
+        }));
+        button.disabled = true;
+        if (status) status.textContent = "Checking out…";
+        try {
+            const res = await gitApi.checkout(remoteUrl, targets, projectId);
+            let failures = 0;
+            (res.results || []).forEach((result) => {
+                const row = rows.find((r) => r.dataset.workspaceId === result.workspace_id);
+                const box = row?.querySelector(".ps-checkout-result");
+                if (!box) return;
+                box.classList.remove("hidden");
+                const ok = ["cloned", "initialized", "exists"].includes(result.status);
+                if (!ok) failures += 1;
+                box.className = `ps-checkout-result w-full text-[11px] break-all ${ok ? "text-[var(--ide-success)]" : "text-[var(--ide-error)]"}`;
+                const labels = { cloned: "Cloned", initialized: `Checked out (${result.branch || "default branch"})`, exists: "Already checked out" };
+                box.textContent = ok
+                    ? `✓ ${labels[result.status]}: ${result.path}${result.message && result.status === "initialized" ? " — " + result.message : ""}`
+                    : `✗ ${result.error || "Failed"}${result.hint ? " — " + result.hint : ""}`;
+            });
+            if (status) status.textContent = failures ? `${failures} failed` : "Done";
+            eventBus.emit("workspace:changed");
+        } catch (error) {
+            if (status) status.textContent = "";
+            showToast(`Checkout failed: ${error.message}`, "error");
+        } finally {
+            button.disabled = false;
         }
     },
 
@@ -407,6 +533,7 @@ export const projectsUIController = {
                         if (item !== checkbox) item.checked = false;
                     });
                     remoteInput.value = checkbox.checked ? checkbox.value : "";
+                    this.updateCheckoutDefaults();
                 });
                 container.appendChild(label);
             });

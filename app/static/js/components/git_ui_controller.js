@@ -29,7 +29,11 @@ export const gitUIController = {
         eventBus.on("project.activated", () => this.loadGitStatus());
         eventBus.on("workspace:changed", () => this.loadGitStatus());
         document.getElementById("git-repo-select")?.addEventListener("change", (e) => {
-            gitRepoSelection.set(this.getProjectId(), e.target.value);
+            try {
+                gitRepoSelection.set(this.getProjectId(), JSON.parse(e.target.value));
+            } catch (err) {
+                gitRepoSelection.set(this.getProjectId(), null);
+            }
             this.loadGitStatus();
         });
     },
@@ -77,15 +81,11 @@ export const gitUIController = {
             let data = await gitApi.status(projectId);
             if (generation !== gitStatusGeneration || projectId !== this.getProjectId()) return;
             const repositories = data.repositories || [];
-            if (!data.is_repo && !gitRepoSelection.get(projectId) && repositories.length) {
-                // The workspace root is not a repository but contains some: open the first one.
-                gitRepoSelection.set(projectId, repositories[0]);
-                data = await gitApi.status(projectId);
-                if (generation !== gitStatusGeneration || projectId !== this.getProjectId()) return;
-            } else if (!data.is_repo && gitRepoSelection.get(projectId) && repositories.length
-                       && !repositories.includes(gitRepoSelection.get(projectId))) {
-                // The remembered repository is gone (deleted or other workspace): fall back.
-                gitRepoSelection.set(projectId, repositories[0]);
+            const selection = gitRepoSelection.get(projectId);
+            const known = (sel) => repositories.some((r) => r.path === sel.path && (!sel.workspaceId || r.workspace_id === sel.workspaceId));
+            if (!data.is_repo && repositories.length && (!selection || !known(selection))) {
+                // Nothing usable selected: open the first repository found in the project's workspaces.
+                gitRepoSelection.set(projectId, { workspaceId: repositories[0].workspace_id, path: repositories[0].path });
                 data = await gitApi.status(projectId);
                 if (generation !== gitStatusGeneration || projectId !== this.getProjectId()) return;
             }
@@ -143,22 +143,31 @@ export const gitUIController = {
     renderRepoSelector(projectId, data, repositories) {
         const select = document.getElementById("git-repo-select");
         if (!select) return;
-        const current = data.repo_path || gitRepoSelection.get(projectId) || "";
-        const options = [...new Set([...(repositories || []), ...(current ? [current] : [])])];
-        if (options.length <= 1 && (!current || data.is_repo && !data.repo_path)) {
+        const selection = gitRepoSelection.get(projectId);
+        const items = [...(repositories || [])];
+        if (selection && !items.some((r) => r.path === selection.path && r.workspace_id === (selection.workspaceId || data.workspace_id))) {
+            items.push({ workspace_id: selection.workspaceId || data.workspace_id, workspace_name: "", path: selection.path });
+        }
+        if (!items.length || (items.length === 1 && data.is_repo && !data.repo_path)) {
             select.classList.add("hidden");
             select.replaceChildren();
             return;
         }
-        const root = data.root || "";
-        select.replaceChildren(...options.map((path) => {
+        const multipleWorkspaces = new Set(items.map((r) => r.workspace_id)).size > 1;
+        select.replaceChildren(...items.map((repo) => {
             const option = document.createElement("option");
-            option.value = path;
-            option.textContent = root && path.startsWith(root + "/") ? path.slice(root.length + 1) : path;
-            option.selected = path === current;
+            option.value = JSON.stringify({ workspaceId: repo.workspace_id || "", path: repo.path });
+            const name = repo.path.split("/").filter(Boolean).pop() || repo.path;
+            option.textContent = multipleWorkspaces && repo.workspace_name
+                ? `${repo.workspace_name} · ${name}`
+                : name;
+            option.title = `${repo.workspace_name ? repo.workspace_name + ": " : ""}${repo.path}`;
+            option.selected = Boolean(selection) && repo.path === selection.path
+                && (!selection.workspaceId || repo.workspace_id === selection.workspaceId);
             return option;
         }));
-        select.title = current;
+        const current = items.find((r) => selection && r.path === selection.path);
+        select.title = current ? `${current.workspace_name || ""} ${current.path}`.trim() : "";
         select.classList.remove("hidden");
     },
 
@@ -170,7 +179,7 @@ export const gitUIController = {
             return;
         }
         hint.textContent = data.root
-            ? `No Git repository in ${data.repo_path || data.root} or the home folder (searched 3 levels deep)`
+            ? "No Git repository in this project's workspaces. Link one in Project Settings → Git & GitHub (Checkout)."
             : "Git not initialized";
     },
 

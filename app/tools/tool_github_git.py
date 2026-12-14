@@ -46,7 +46,7 @@ def parse_git_args(args: str) -> List[str]:
     return tokens
 
 
-def _valid_user(user: str) -> bool:
+def valid_user(user: str) -> bool:
     return bool(user) and user[0] not in "-." and set(user) <= _USER_PATTERN_CHARS
 
 
@@ -67,7 +67,11 @@ def build_remote_command(
     if cwd:
         steps.append(f"cd {shlex.quote(cwd)}")
     steps.append(git_cmd)
-    script = " && ".join(steps)
+    return wrap_run_as(" && ".join(steps), run_as, login_user)
+
+
+def wrap_run_as(script: str, run_as: Optional[str], login_user: str) -> str:
+    """Run a shell script as another user on the host (su from root, sudo -n otherwise)."""
     if run_as and run_as != login_user:
         if login_user == "root":
             return f"su - {run_as} -c {shlex.quote(script)}"
@@ -94,7 +98,7 @@ async def run_github_git(
     except ValueError as exc:
         return _error(str(exc))
     run_as = str(run_as or "").strip() or None
-    if run_as and not _valid_user(run_as):
+    if run_as and not valid_user(run_as):
         return _error(f"Invalid user name: {run_as!r}")
 
     info = getattr(driver, "workspace_info", None) or {}

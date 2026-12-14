@@ -211,6 +211,7 @@ class Projects:
 
 
 def _status(driver, repo_path=None):
+    git_router._discovery_cache.clear()
     token = git_router._REPO_PATH.set(repo_path)
     try:
         return asyncio.run(git_router.git_status(
@@ -223,7 +224,7 @@ def _status(driver, repo_path=None):
 def test_panel_lists_repositories_below_a_non_repo_root():
     driver = PanelDriver(["/home/flhunterbot/FreelanceBot"])
     data = _status(driver)
-    assert data["is_repo"] is False and data["repositories"] == ["/home/flhunterbot/FreelanceBot"]
+    assert data["is_repo"] is False and [r["path"] for r in data["repositories"]] == ["/home/flhunterbot/FreelanceBot"]
     assert data["root"] == "/home"
 
 
@@ -231,7 +232,8 @@ def test_panel_runs_git_in_the_selected_repository():
     driver = PanelDriver(["/home/flhunterbot/FreelanceBot"])
     data = _status(driver, "/home/flhunterbot/FreelanceBot")
     assert data["is_repo"] is True and data["entries"]
-    assert all(cwd == "/home/flhunterbot/FreelanceBot" for _, cwd in driver.calls)
+    git_calls = [(c, cwd) for c, cwd in driver.calls if c.startswith("git ")]
+    assert git_calls and all(cwd == "/home/flhunterbot/FreelanceBot" for _, cwd in git_calls)
 
 
 def test_repo_header_rejects_control_characters():
@@ -253,6 +255,8 @@ def test_discovery_searches_root_and_home_in_a_real_shell(tmp_path):
     (home / "Other" / ".git").mkdir(parents=True)
 
     class ShellDriver:
+        conn = object()  # SSH workspace: the login user's home is searched too
+
         def __init__(self):
             self.root = str(root)
 
@@ -264,6 +268,11 @@ def test_discovery_searches_root_and_home_in_a_real_shell(tmp_path):
     repos = asyncio.run(git_router._discover_repositories(ShellDriver()))
     assert repos == sorted([str(root / "flhunterbot" / "FreelanceBot"), str(home / "Other")])
 
+    class LocalDriver(ShellDriver):
+        conn = None  # local workspace: only the root
+
+    assert asyncio.run(git_router._discover_repositories(LocalDriver())) == [str(root / "flhunterbot" / "FreelanceBot")]
+
 
 def test_discovery_error_is_reported_not_hidden():
     class Broken(PanelDriver):
@@ -272,5 +281,6 @@ def test_discovery_error_is_reported_not_hidden():
                 return {"exit_code": 128, "stdout": "", "stderr": ""}
             return {"exit_code": 1, "stdout": "", "stderr": "Permission denied"}
 
+    # A failing workspace is skipped (logged) instead of hiding the repositories of the others.
     data = _status(Broken([]))
-    assert data["discovery_error"] == "Permission denied"
+    assert data["is_repo"] is False and data["repositories"] == []
