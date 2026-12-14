@@ -40,6 +40,11 @@ export const projectsUIController = {
             });
         });
 
+        // Gear icons in panel headers (Explorer, Git) open just that panel's settings.
+        document.querySelectorAll(".panel-settings-btn").forEach((btn) => {
+            btn.addEventListener("click", () => this.openPanelSettings(btn.dataset.settingsTab));
+        });
+
         document.getElementById("connect-github-oauth-btn")?.addEventListener("click", () => this.connectOAuth("github"));
         document.getElementById("disconnect-github-btn")?.addEventListener("click", () => this.disconnectOAuth("github"));
 
@@ -260,7 +265,17 @@ export const projectsUIController = {
         }
     },
 
-    async openProjectSettingsModal(projectId) {
+    async openPanelSettings(tab) {
+        const projectId = localStorage.getItem("rf_active_project_id") || "";
+        if (!projectId) {
+            showToast("Open or create a project first.", "warning");
+            return;
+        }
+        await this.openProjectSettingsModal(projectId, { tab, focused: true });
+    },
+
+    async openProjectSettingsModal(projectId, options = {}) {
+        const { tab = "general", focused = false } = options;
         activeSettingsProjectId = projectId;
         projectAttachedContextFiles = [];
         this.renderProjectAttachedFiles();
@@ -270,7 +285,13 @@ export const projectsUIController = {
             if (!proj) return;
 
             const headerTitle = document.getElementById("project-settings-header-title");
-            if (headerTitle) headerTitle.textContent = `${proj.name || 'Project'} Settings`;
+            const focusedTitles = { workspace: "Workspaces & SSH", git: "Git & GitHub" };
+            if (headerTitle) {
+                headerTitle.textContent = focused && focusedTitles[tab]
+                    ? `${proj.name || "Project"} · ${focusedTitles[tab]}`
+                    : `${proj.name || "Project"} Settings`;
+            }
+            document.getElementById("project-settings-tabbar")?.classList.toggle("hidden", Boolean(focused));
 
             setVal("ps-name-input", proj.name);
             setVal("ps-context-input", proj.project_context);
@@ -289,7 +310,16 @@ export const projectsUIController = {
             setVal("ps-prerelease-tag", proj.prerelease_tag);
             setVal("ps-current-version", proj.current_version || "v1.0.0");
 
-            this.switchProjectSettingsTab("general");
+            const opened = await this.switchProjectSettingsTab(tab);
+            if (opened === false) {
+                // Tab not available (plan): a focused modal has nothing else to show.
+                if (focused) {
+                    document.getElementById("project-settings-tabbar")?.classList.remove("hidden");
+                    activeSettingsProjectId = null;
+                    return;
+                }
+                await this.switchProjectSettingsTab("general");
+            }
             await this.loadGitHubStatus();
             await this.loadGitHubRepositories(proj.github_remote_url || "");
 
@@ -509,11 +539,11 @@ export const projectsUIController = {
                         "Git & GitHub project tools are not included in your current plan.",
                         entitlements?.feature_upgrades?.git || null
                     );
-                    return;
+                    return false;
                 }
             } catch (error) {
                 showToast("Could not verify Git access. Reconnect your RuntimeForce account and try again.", "error");
-                return;
+                return false;
             }
         }
         document.querySelectorAll(".proj-settings-content-tab").forEach((t) => t.classList.add("hidden"));
@@ -525,6 +555,7 @@ export const projectsUIController = {
         if (targetTab === "workspace" && activeSettingsProjectId) {
             workspaceUIController.loadWorkspacesList(activeSettingsProjectId);
         }
+        return true;
     },
 
     closeProjectSettingsModal() {
@@ -535,6 +566,7 @@ export const projectsUIController = {
         }
         workspaceUIController.setActiveEditingProject(null);
         activeSettingsProjectId = null;
+        document.getElementById("project-settings-tabbar")?.classList.remove("hidden");
     },
 
     async saveProjectSettings() {

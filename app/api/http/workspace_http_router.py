@@ -221,6 +221,57 @@ async def get_local_environment(user_id: str = Depends(require_authenticated_use
     }
 
 
+@router.get("/identity")
+async def get_workspace_identity(
+    request: Request,
+    project_id: Optional[str] = Query(None),
+    workspace_id: Optional[str] = Query(None),
+    user_id: str = Depends(require_authenticated_user)
+):
+    """Who and where commands of the terminal run: user, host, root and home of the workspace."""
+    target_project_id = project_id or _get_active_project_id(user_id)
+    try:
+        driver = await _resolve_request_driver(user_id, target_project_id, request, workspace_id)
+    except HTTPException as exc:
+        return {"connected": False, "error": exc.detail}
+    if not driver:
+        return {"connected": False}
+    info = getattr(driver, "workspace_info", None) or {}
+    ws_type = str(info.get("type") or "local").lower()
+    identity = {
+        "connected": True,
+        "workspace_id": info.get("id"),
+        "name": info.get("name"),
+        "type": ws_type,
+    }
+    if ws_type == "ssh":
+        conn = getattr(driver, "conn", None)
+        identity.update({
+            "username": info.get("username") or getattr(conn, "username", ""),
+            "hostname": info.get("host") or getattr(conn, "host", ""),
+        })
+        try:
+            ensure_ready = getattr(driver, "ensure_ready", None)
+            if ensure_ready:
+                await asyncio.wait_for(ensure_ready(), timeout=15.0)
+        except Exception as exc:
+            identity["error"] = str(exc) or exc.__class__.__name__
+        identity["root"] = getattr(driver, "root", None) or info.get("path") or "~"
+        identity["home"] = getattr(driver, "_home", None)
+    else:
+        try:
+            username = getpass.getuser()
+        except Exception:
+            username = os.environ.get("USER") or "user"
+        identity.update({
+            "username": username,
+            "hostname": socket.gethostname() or "localhost",
+            "root": getattr(driver, "root", None) or info.get("path") or os.path.expanduser("~"),
+            "home": os.path.expanduser("~"),
+        })
+    return identity
+
+
 @router.get("/file")
 async def read_workspace_file(
     request: Request,

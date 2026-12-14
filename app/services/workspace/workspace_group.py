@@ -9,6 +9,7 @@ import logging
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.interfaces.workspace_driver_interface import IWorkspaceDriver
+from app.services.agent.execution_claim_verifier import FRESH_SHELL_NOTE
 
 logger = logging.getLogger("runtimeforce.service.workspace.group")
 
@@ -144,6 +145,15 @@ def resolve_tool_driver(driver: IWorkspaceDriver, args: Dict[str, Any]) -> IWork
     return driver
 
 
+def describe_target(driver: Optional[IWorkspaceDriver]) -> str:
+    """Short 'name (user@host)' label for the workspace a tool actually ran in."""
+    members = as_members(driver.primary if isinstance(driver, WorkspaceGroup) else driver)
+    if not members:
+        return ""
+    ws = members[0][0]
+    return f"{workspace_label(ws)} ({workspace_target(ws)})"
+
+
 def describe_workspaces(driver: Optional[IWorkspaceDriver]) -> str:
     """System-prompt block: which machines the agent can act on right now."""
     members = as_members(driver)
@@ -160,21 +170,19 @@ def describe_workspaces(driver: Optional[IWorkspaceDriver]) -> str:
             f"target={workspace_target(ws)} root={root}" + (" [PRIMARY]" if is_primary else "")
         )
     lines.append(
-        "Credentials for these workspaces are already stored and connected by RuntimeForce. "
-        "Never ask the user for host, login, password or keys of a listed workspace: use the tools."
+        "Credentials are stored and connected by RuntimeForce: never ask the user for host, login, "
+        "password or keys of a listed workspace. In an SSH workspace every tool runs on that host "
+        "and '~' is the remote home."
     )
-    lines.append(
-        "SSH workspaces run every tool (execute_command, file tools, git) ON THAT REMOTE HOST. "
-        "'~' in an SSH workspace is the remote user's home directory."
-    )
+    lines.append(FRESH_SHELL_NOTE)
+    lines.append("Report only real tool results (stdout/stderr/exit code); never invent command output.")
     if len(members) > 1:
         lines.append(
-            "Several workspaces are connected. Pass the `workspace` argument (name or id) to target one; "
-            "without it, tools run in the PRIMARY workspace. Tasks may combine workspaces, "
-            "e.g. read a file locally and deploy it to the SSH host."
+            "Pass the `workspace` argument (name or id) to target a workspace; default is PRIMARY. "
+            "One task may combine workspaces."
         )
     lines.append(
-        "Use relative paths or '.' inside a workspace root; do not assume a '/workspace' mount. "
-        "To access files outside a root, pass the absolute path; the user approves that exact operation first."
+        "Use relative paths inside a root (no '/workspace' mount). Paths outside a root need the "
+        "absolute path and user approval."
     )
     return "\n".join(lines)

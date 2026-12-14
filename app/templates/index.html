@@ -183,7 +183,10 @@
 
             <div id="left-panel-explorer" class="left-panel-content hidden flex-1 flex flex-col overflow-hidden">
                 <div class="px-4 py-2.5 flex items-center justify-between shrink-0">
-                    <span class="text-[11px] uppercase tracking-widest font-bold text-[var(--ide-text-muted)]">Explorer</span>
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-[11px] uppercase tracking-widest font-bold text-[var(--ide-text-muted)]">Explorer</span>
+                        <button type="button" class="panel-settings-btn text-[var(--ide-text-muted)] hover:text-[var(--ide-accent)] cursor-pointer" data-settings-tab="workspace" aria-label="Workspace settings" title="Workspace settings"><i data-lucide="settings" class="w-3.5 h-3.5"></i></button>
+                    </div>
                     <button type="button" id="refresh-tree-btn" aria-label="Refresh files" title="Refresh files" class="text-[var(--ide-text-muted)] hover:text-[var(--ide-text-primary)] cursor-pointer"><i data-lucide="folder-sync" class="w-3.5 h-3.5"></i></button>
                 </div>
 
@@ -199,7 +202,13 @@
             </div>
 
             <div id="left-panel-git" class="left-panel-content hidden flex-1 flex flex-col overflow-hidden">
-                <div id="git-empty-state" class="flex flex-col items-center justify-center h-full p-6 text-center">
+                <div class="px-4 py-2.5 flex items-center justify-between shrink-0">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-[11px] uppercase tracking-widest font-bold text-[var(--ide-text-muted)]">Git</span>
+                        <button type="button" class="panel-settings-btn text-[var(--ide-text-muted)] hover:text-[var(--ide-accent)] cursor-pointer" data-settings-tab="git" aria-label="Git &amp; GitHub settings" title="Git &amp; GitHub settings"><i data-lucide="settings" class="w-3.5 h-3.5"></i></button>
+                    </div>
+                </div>
+                <div id="git-empty-state" class="flex flex-col items-center justify-center flex-1 p-6 text-center">
                     <i data-lucide="git-fork" class="w-8 h-8 text-[var(--ide-text-muted)] mb-3"></i>
                     <p class="text-xs text-[var(--ide-text-muted)] mb-4">Git not initialized</p>
                     <button id="git-init-btn" class="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-[var(--ide-accent)]/10 text-[var(--ide-accent)] border border-[var(--ide-accent)]/30 rounded-md hover:bg-[var(--ide-accent)]/20 transition-colors cursor-pointer">
@@ -323,7 +332,7 @@
             <div id="right-panel-terminal" class="right-panel-content hidden flex-1 flex flex-col bg-[var(--ide-surface)] overflow-hidden relative">
                 <div id="terminal-output" class="flex-1 overflow-y-auto p-4 font-mono text-xs text-[var(--ide-text-primary)] custom-scrollbar"></div>
                 <div id="terminal-input-row" class="shrink-0 flex items-center gap-2 px-4 py-2.5 bg-[var(--ide-elevated)] border-t border-[var(--ide-border-subtle)]">
-                    <span class="text-[var(--ide-accent)] font-mono text-xs font-bold">user@localhost:~$</span>
+                    <span id="terminal-prompt-label" class="text-[var(--ide-accent)] font-mono text-xs font-bold shrink-0 max-w-[45%] truncate">…</span>
                     <input id="terminal-cmd-input" type="text" class="flex-1 bg-transparent outline-none font-mono text-xs" placeholder="Type command...">
                 </div>
             </div>
@@ -643,7 +652,7 @@
             <button id="close-project-settings-btn" class="text-[var(--ide-text-muted)] hover:text-white p-1 cursor-pointer"><i data-lucide="x" class="w-5 h-5"></i></button>
         </div>
 
-        <div class="flex items-center gap-2 px-6 pt-3 border-b border-[var(--ide-border-subtle)] bg-[var(--ide-bg)] shrink-0">
+        <div id="project-settings-tabbar" class="flex items-center gap-2 px-6 pt-3 border-b border-[var(--ide-border-subtle)] bg-[var(--ide-bg)] shrink-0">
             <button class="proj-settings-tab-btn px-3 py-1.5 text-xs rounded-lg cursor-pointer bg-[var(--ide-accent)] text-black font-bold" data-tab="general">General & Rules</button>
             <button class="proj-settings-tab-btn px-3 py-1.5 text-xs rounded-lg cursor-pointer bg-[var(--ide-elevated)] text-[var(--ide-text-secondary)]" data-tab="workspace">Workspace & SSH</button>
             <button class="proj-settings-tab-btn px-3 py-1.5 text-xs rounded-lg cursor-pointer bg-[var(--ide-elevated)] text-[var(--ide-text-secondary)]" data-tab="git">Git & GitHub</button>
