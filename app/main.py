@@ -135,6 +135,9 @@ async def diagnostics_http_middleware(request: Request, call_next):
     elapsed_ms = (time.perf_counter() - started) * 1000
     if is_api or response.status_code >= 400:
         logger.info("[HTTP] %s %s -> %s (%.1fms)", request.method, path, response.status_code, elapsed_ms)
+    if path.startswith("/static/") and "cache-control" not in response.headers:
+        # Always revalidate UI modules (ETag -> 304), so an update never runs with stale JS.
+        response.headers["Cache-Control"] = "no-cache"
     return response
 
 BASE_DIR = Path(__file__).resolve().parent

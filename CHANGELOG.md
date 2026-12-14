@@ -29,6 +29,16 @@
 - Narrow windows and phones: the chat takes the full width, side panels open as drawers (Esc or a tap on the chat closes them), settings stacks its tabs on top, workspace tabs show icons only.
 - Empty lists (sessions, projects, files) say what to do instead of staying blank. Setup assistant copy no longer says "Start Coding".
 
+### Workspaces and SSH
+- Several workspaces per project: local folders and SSH hosts are connected at the same time. The primary one is the default; agent tools take an optional `workspace` argument (name or id), so one task can, for example, read a file locally and deploy it to a server. The explorer shows each workspace as its own root and the editor saves to the workspace a file was opened from.
+- The agent no longer falls back to chat when a workspace is connected: core workspace tools are always offered (before, a prompt such as "you have SSH access now, try again" got no tools and the model asked for credentials). The system prompt lists every connected workspace with its type, `user@host` and root, and forbids asking for credentials RuntimeForce already holds.
+- SSH workspaces created from the UI were saved without credentials (the plaintext password/key was dropped), so every connection failed with "No authentication methods available". Credentials are now encrypted on save, the connection is tested before saving, and a public key pasted instead of a private one is rejected.
+- Workspaces can be edited (name, path, host, port, user, password or key); empty secret fields keep the stored ones and a replaced key is deleted when unused.
+- SSH file tree: `~` is resolved to the remote home (single-quoted `~` and SFTP never expanded it, so the tree was empty); listing is one round-trip; Paramiko no longer blocks the event loop; the sudo password goes through stdin instead of the command line.
+- The workspace "Test" button works (its endpoint was missing: `Not Found`) and reports the real reason on failure (authentication, host/port, missing key, missing folder).
+- Workspace lists no longer send encrypted passwords to the browser; file and workspace names in the explorer are HTML-escaped.
+- UI modules are served with `Cache-Control: no-cache`, so an update never runs with stale JavaScript.
+
 ## [2.0.1] - 2026-12-08
 
 ### Fixed

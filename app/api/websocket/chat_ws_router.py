@@ -152,7 +152,11 @@ async def ws_chat_endpoint(websocket: WebSocket, session_id: str):
                     await websocket.send_json({"status": "done"})
                     continue
 
-            driver = await container.workspace_manager_service.get_driver_for_project(user_id, project_id)
+            # Secondary SSH workspaces are attached only when the plan includes SSH.
+            driver = await container.workspace_manager_service.get_driver_for_project(
+                user_id, project_id,
+                allow_ssh=(entitlements.get("features") or {}).get("ssh") is True,
+            )
             if not driver:
                 await websocket.send_json({
                     "status": "error",
