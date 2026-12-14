@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-14
+
 ### Reliability (R1–R6)
 - Failure-injection suite: the real agent loop against fake Groq/OpenRouter/Gemini endpoints, 20 failure scenarios × 10 tasks. Before 182/200 runs ended with a completed task or a clear message (1 hang, 17 silent endings); now 200/200.
 - Failover: errors are classified (bad key, no access, quota, no credits, rate limit, server error, context length, interrupted stream, timeout). Retry-After and "try again in" are honoured (a 429 now pauses a model 21 s instead of 180 s), backoff has jitter, a bad key disables the provider with "update it in Settings → Providers", and a task stops after 40 model requests with a clear message.
