@@ -37,6 +37,18 @@ from app.services.agent.execution_claim_verifier import (
     CommandRecord, correction_message, record_from_result, verify_answer, warning_text,
 )
 
+MAX_CONTINUATION_NUDGES = 3
+# Endings like "Переходим к шагу 2... Выполняю..." / "Now I'll run the tests." with no tool call.
+PENDING_ACTION_PATTERNS = (
+    r"\b(выполняю|приступаю|запускаю|перехожу|переходим|продолжаю|начинаю|подключаюсь|"
+    r"устанавливаю|клонирую|создаю|настраиваю|проверяю|скачиваю|обновляю)\b[^.!?]{0,120}(\.{3}|…|:)?\s*$",
+    r"\b(сейчас|теперь|далее|дальше|затем)\b[^.!?]{0,60}\b(выполню|проверю|запущу|создам|установлю|"
+    r"склонирую|настрою|перейду|сделаю|подключусь)\b",
+    r"\b(let me|i(?:'ll| will) now|now i(?:'ll| will)|next,? i(?:'ll| will)|i(?:'m| am) going to|"
+    r"proceeding to|moving on to)\b",
+    r"\b(executing|running|starting|cloning|installing)\b[^.!?]{0,80}(\.{3}|…)\s*$",
+)
+
 logger = logging.getLogger("runtimeforce.service.agent.coordinator")
 
 MAX_AGENT_ITERATIONS = 25
@@ -1034,6 +1046,18 @@ class AgentLoopCoordinator:
         return sorted(model_id for model_id in requested_ids if LLMRouterService.is_text_model(model_id))
 
     @staticmethod
+    def _announces_pending_action(text: str) -> bool:
+        """True when a text-only answer ends by announcing an action it did not perform."""
+        tail = re.sub(r"\s+", " ", str(text or "")).strip()
+        if not tail:
+            return False
+        if tail.rstrip("*_ ").endswith("?"):
+            return False  # asking the user is a legitimate stop
+        sentences = re.split(r"(?<=[.!?…])\s+", tail)
+        last = " ".join(sentences[-2:]).lower()[-400:]
+        return any(re.search(pattern, last) for pattern in PENDING_ACTION_PATTERNS)
+
+    @staticmethod
     def _contains_conversational_refusal(text: str) -> bool:
         t_lower = text.lower()
         return any(re.search(pat, t_lower) for pat in REFUSAL_PATTERNS)
@@ -1270,6 +1294,7 @@ class AgentLoopCoordinator:
             re.IGNORECASE,
         ))
         browser_guard_nudges = 0
+        continuation_nudges = 0
         # Filesystem/workspace operations must never request local desktop consent.
         # Desktop Control is reserved for explicit GUI/screen interaction requests.
         desktop_task_requested = (
@@ -2449,6 +2474,38 @@ class AgentLoopCoordinator:
                         )
                     })
                     continue
+
+            # The model announced its next action ("Executing step 2...") but called no tool:
+            # that is not a final answer. Ask it to act, a bounded number of times per task.
+            if (
+                not tool_calls
+                and allowed_tools
+                and not force_no_tools
+                and continuation_nudges < MAX_CONTINUATION_NUDGES
+                and iteration < MAX_AGENT_ITERATIONS - 1
+                and self._announces_pending_action(iteration_text)
+            ):
+                continuation_nudges += 1
+                logger.info(
+                    "[AgentCoordinator] Announced action without a tool call; continuing. session=%s nudge=%s",
+                    session_id, continuation_nudges,
+                )
+                if self._conversation_repo:
+                    self._conversation_repo.append_trace(
+                        session_id, "CONTINUE", "The model announced the next step without running it; asking it to continue.",
+                    )
+                yield {"status": "phase", "label": "Continuing the task...", "role": "Agent"}
+                agent_messages.append({"role": "assistant", "content": iteration_text})
+                agent_messages.append({
+                    "role": "user",
+                    "content": (
+                        "You announced the next step but did not call any tool, so nothing was executed. "
+                        "Continue the task now by calling the tools for that step. Keep going until every "
+                        "requested step is done and verified by tool results. Stop only when the task is "
+                        "complete, or when a real blocker needs the user (then state it and ask)."
+                    ),
+                })
+                continue
 
             if not tool_calls:
                 if browser_vision_task_requested:

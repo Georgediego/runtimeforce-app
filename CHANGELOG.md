@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Fixed
+- The agent no longer ends a task after announcing the next step without doing it ("Шаг 1 выполнен. Переходим к шагу 2... Выполняю..." and then nothing). Such an answer is treated as unfinished: the model is told to call the tools for that step, up to three times per task; a question to the user is still a valid stop.
+- `sudo -iu USER` (combined flags) without a command is recognised as an interactive shell, both by the agent's shell guard and by the terminal, which now switches to that user.
+- SSH authentication errors say why: the methods the server accepts (e.g. only `publickey`), and for root with a password that many servers refuse root password login (`PermitRootLogin prohibit-password`, the Ubuntu default) even when the password is right.
+
 ## [2.2.0] - 2026-12-14
 
 ### Added
