@@ -1,6 +1,7 @@
 """
 HTTP API Router for Git status, diff, commit, branch, log, push, pull, and remote operations.
 """
+import contextvars
 import logging
 from typing import Optional, List, Any
 from fastapi import APIRouter, HTTPException, Depends, Request, Query
@@ -16,9 +17,12 @@ from app.container import get_workspace_manager, get_project_service, get_github
 from fastapi.responses import JSONResponse
 from app.services.git.github_api_service import GitHubApiService, GitHubApiError
 from app.services.git.github_git_auth import git_auth_env
+from app.services.git.github_credentials import fetch_saas_github_token, github_auth_header
+from app.tools.tool_github_git import build_remote_command
 from app.core.security.aes_crypto_service import AESCryptoService
 from app.services.workspace.workspace_manager_service import WorkspaceManagerService
 from app.services.workspace.workspace_ssh_driver import WorkspaceSSHDriver
+from app.services.workspace.workspace_group import WorkspaceGroup
 from app.services.project.project_service import ProjectService
 from app.services.git.git_status_service import GitStatusService
 from app.services.git.git_diff_service import GitDiffService
@@ -27,7 +31,63 @@ from app.services.git.git_branch_service import GitBranchService
 from app.services.git.git_log_service import GitLogService
 
 logger = logging.getLogger("runtimeforce.api.http.git")
-router = APIRouter(prefix="/api/v1/git", tags=["git"])
+
+# Repository selected in the Git panel (a workspace may contain several repositories).
+_REPO_PATH: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("rf_git_repo_path", default=None)
+REPO_HEADER = "X-RuntimeForce-Repo"
+
+
+async def _bind_repo_path(request: Request) -> None:
+    value = (request.headers.get(REPO_HEADER) or "").strip()
+    if any(ch in value for ch in ("\n", "\r", "\x00")):
+        raise HTTPException(status_code=400, detail="Invalid repository path")
+    _REPO_PATH.set(value or None)
+
+
+router = APIRouter(prefix="/api/v1/git", tags=["git"], dependencies=[Depends(_bind_repo_path)])
+
+
+class RepoScopedDriver:
+    """Runs git commands inside the selected repository instead of the workspace root."""
+
+    def __init__(self, inner: Any, repo_path: str):
+        self.inner = inner
+        self.repo_path = repo_path
+
+    async def execute_command(self, command: str, cwd: Optional[str] = None, **kwargs):
+        return await self.inner.execute_command(command, cwd=cwd or self.repo_path, **kwargs)
+
+    def __getattr__(self, name: str):
+        return getattr(self.inner, name)
+
+
+def _is_ssh(driver: Any) -> bool:
+    return isinstance(getattr(driver, "inner", driver), WorkspaceSSHDriver)
+
+
+async def _discover_repositories(driver: Any) -> List[str]:
+    """Git repositories up to three levels below the workspace root (fixed, read-only command)."""
+    inner = getattr(driver, "inner", driver)
+    ensure_ready = getattr(inner, "ensure_ready", None)
+    if ensure_ready:
+        await ensure_ready()
+    root = getattr(inner, "root", None) or "."
+    command = (
+        f"find {shlex.quote(root)} -maxdepth 4 \\( -name node_modules -o -name .venv -o -name venv "
+        f"-o -name .cache \\) -prune -o -type d -name .git -print 2>/dev/null | head -n 30"
+    )
+    approval = getattr(inner, "command_approval_service", None)
+    if approval is not None:
+        with approval.context(preapproved_action=True):
+            result = await inner.execute_command(command, cwd=root)
+    else:
+        result = await inner.execute_command(command, cwd=root)
+    repos = []
+    for line in str(result.get("stdout") or "").splitlines():
+        line = line.strip()
+        if line.endswith("/.git"):
+            repos.append(line[: -len("/.git")] or "/")
+    return sorted(set(repos))
 
 class CommitPayload(BaseModel):
     message: str
@@ -64,6 +124,11 @@ async def _get_project_driver(project_id: Optional[str], user_id: str, workspace
     driver = await workspace_manager.get_driver_for_project(user_id, target_id)
     if not driver:
         raise HTTPException(status_code=404, detail="No workspace connected to this project")
+    if isinstance(driver, WorkspaceGroup):
+        driver = driver.primary  # the Git panel works in the primary workspace
+    repo_path = _REPO_PATH.get()
+    if repo_path:
+        driver = RepoScopedDriver(driver, repo_path)
     return driver, target_id, project
 
 
@@ -89,14 +154,12 @@ async def _ensure_project_remote(driver: Any, project: dict, remote: str) -> Non
     configured_url = _validate_project_remote_url(project.get("github_remote_url") or "")
     if not configured_url:
         return
-    if isinstance(driver, WorkspaceSSHDriver) and configured_url.startswith("https://github.com/"):
-        # Git runs on the remote host, so use its SSH key rather than a local
-        # HTTPS credential that cannot be forwarded into the remote shell.
-        configured_url = "git@github.com:" + configured_url.removeprefix("https://github.com/")
     current = await driver.execute_command("git remote get-url origin")
     current_url = (current.get("stdout") or "").strip()
     if current.get("exit_code") == 0:
-        if current_url == configured_url:
+        if _same_github_repo(current_url, configured_url):
+            # HTTPS works on SSH hosts too (the connected account's token is sent over stdin);
+            # an existing git@github.com origin keeps using the host's SSH key.
             return
         command = f"git remote set-url origin {shlex.quote(configured_url)}"
     else:
@@ -107,28 +170,58 @@ async def _ensure_project_remote(driver: Any, project: dict, remote: str) -> Non
         raise HTTPException(status_code=400, detail=detail)
 
 
+def _github_repo_key(url: str) -> str:
+    url = str(url or "").strip().lower()
+    for prefix in ("https://github.com/", "http://github.com/", "git@github.com:", "ssh://git@github.com/"):
+        if url.startswith(prefix):
+            url = url[len(prefix):]
+            break
+    else:
+        return url
+    return url.removesuffix("/").removesuffix(".git")
+
+
+def _same_github_repo(a: str, b: str) -> bool:
+    return bool(a) and bool(b) and _github_repo_key(a) == _github_repo_key(b)
+
+
+async def _github_token_for(request: Request, project: dict, user_id: str) -> Optional[str]:
+    pat_enc = project.get("github_pat_enc")
+    if pat_enc:
+        try:
+            return AESCryptoService.decrypt(pat_enc)
+        except Exception:
+            pass
+    return await fetch_saas_github_token(request.headers.get("Authorization", ""))
+
+
+async def _run_remote_git(driver: Any, git_tokens: List[str], token: Optional[str]) -> dict:
+    """push/pull with the connected GitHub account, in local and SSH workspaces alike."""
+    if _is_ssh(driver):
+        inner = getattr(driver, "inner", driver)
+        login_user = str((getattr(inner, "workspace_info", None) or {}).get("username") or getattr(getattr(inner, "conn", None), "username", ""))
+        header = github_auth_header(token) if token else None
+        command = build_remote_command(git_tokens, getattr(driver, "repo_path", None), None, login_user, with_auth=bool(header))
+        result = await driver.execute_command(command, timeout=300.0, stdin_data=(header + "\n") if header else None)
+        secrets = [token or "", header or ""]
+    else:
+        command = "git " + " ".join(shlex.quote(t) for t in git_tokens)
+        env = git_auth_env(token) if token else {"GIT_TERMINAL_PROMPT": "0"}
+        result = await driver.execute_command(command, timeout=300.0, env=env)
+        secrets = [token or ""]
+    for key in ("stdout", "stderr"):
+        text = str(result.get(key) or "")
+        for secret in secrets:
+            if secret:
+                text = text.replace(secret, "***")
+        result[key] = text
+    return result
+
+
 async def _current_branch(driver: Any, fallback: str) -> str:
     result = await driver.execute_command("git branch --show-current")
     branch = (result.get("stdout") or "").strip()
     return branch if result.get("exit_code") == 0 and branch else fallback
-
-
-async def _get_saas_github_token(request: Request) -> Optional[str]:
-    authorization = request.headers.get("Authorization", "")
-    if not authorization.startswith("Bearer "):
-        return None
-    base_url = os.getenv("SAAS_URL", "https://runtimeforce.dev").rstrip("/")
-    try:
-        async with httpx.AsyncClient(timeout=12.0) as client:
-            response = await client.get(
-                f"{base_url}/api/v1/social/github/access-token",
-                headers={"Authorization": authorization},
-            )
-        if response.status_code == 200:
-            return response.json().get("access_token") or None
-    except Exception as exc:
-        logger.warning("SaaS GitHub credential bridge unavailable: %s", type(exc).__name__)
-    return None
 
 
 @router.get("/status")
@@ -144,10 +237,17 @@ async def git_status(
         if exc.status_code == 404:
             return {"is_repo": False, "entries": [], "workspace_connected": False}
         raise
+    repo_path = getattr(driver, "repo_path", None)
+    root = getattr(getattr(driver, "inner", driver), "root", None)
     if not driver or not await GitStatusService.is_repo(driver):
-        return {"is_repo": False, "entries": []}
+        try:
+            repositories = await _discover_repositories(driver)
+        except Exception as exc:
+            logger.warning("Repository discovery failed: %s", exc)
+            repositories = []
+        return {"is_repo": False, "entries": [], "repositories": repositories, "root": root, "repo_path": repo_path}
     entries = await GitStatusService.status(driver)
-    return {"is_repo": True, "entries": entries}
+    return {"is_repo": True, "entries": entries, "root": root, "repo_path": repo_path}
 
 @router.post("/init")
 async def git_init(
@@ -210,29 +310,8 @@ async def git_push(
     if not re.match(r"^[A-Za-z0-9._/-]{1,200}$", remote) or not re.match(r"^[A-Za-z0-9._/-]{1,200}$", branch):
         raise HTTPException(status_code=400, detail="Invalid remote or branch name")
 
-    token = None
-    pat_enc = active_proj.get("github_pat_enc")
-    if pat_enc:
-        try:
-            token = AESCryptoService.decrypt(pat_enc)
-        except Exception:
-            token = None
-
-    if not token and not isinstance(driver, WorkspaceSSHDriver) and await _is_github_remote(driver, remote):
-        token = await _get_saas_github_token(request)
-
-    if token and isinstance(driver, WorkspaceSSHDriver):
-        raise HTTPException(status_code=400, detail="Token authentication is not supported for SSH workspaces yet")
-
-    safe_remote = shlex.quote(remote)
-    safe_branch = shlex.quote(branch)
-    cmd = f"git push {safe_remote} {safe_branch}"
-
-    if token:
-        res = await driver.execute_command(cmd, env=git_auth_env(token))
-    else:
-        res = await driver.execute_command(cmd)
-
+    token = await _github_token_for(request, active_proj, user_id) if await _is_github_remote(driver, remote) else None
+    res = await _run_remote_git(driver, ["push", remote, branch], token)
     return {
         "success": res.get("exit_code") == 0,
         "stdout": res.get("stdout", ""),
@@ -258,19 +337,8 @@ async def git_pull(
         raise HTTPException(status_code=400, detail="Invalid remote or branch name")
 
 
-    token = None
-    pat_enc = active_proj.get("github_pat_enc")
-    if pat_enc:
-        try:
-            token = AESCryptoService.decrypt(pat_enc)
-        except Exception:
-            token = None
-    if not token and not isinstance(driver, WorkspaceSSHDriver) and await _is_github_remote(driver, remote):
-        token = await _get_saas_github_token(request)
-    if token and isinstance(driver, WorkspaceSSHDriver):
-        raise HTTPException(status_code=400, detail="Token authentication is not supported for SSH workspaces yet")
-    pull_command = f"git pull {shlex.quote(remote)} {shlex.quote(branch)}"
-    res = await driver.execute_command(pull_command, env=git_auth_env(token)) if token else await driver.execute_command(pull_command)
+    token = await _github_token_for(request, active_proj, user_id) if await _is_github_remote(driver, remote) else None
+    res = await _run_remote_git(driver, ["pull", remote, branch], token)
     return {
         "success": res.get("exit_code") == 0,
         "stdout": res.get("stdout", ""),
@@ -333,7 +401,7 @@ async def _get_github_token_and_project(
         except Exception:
             logger.warning("Could not decrypt project GitHub token for project %s", target_project_id)
 
-    token = await _get_saas_github_token(request)
+    token = await fetch_saas_github_token(request.headers.get("Authorization", ""))
     if token:
         return token
 

@@ -24,6 +24,7 @@ TOOL_FEATURES = {
     "git_diff": "git",
     "git_commit": "git",
     "git_log": "git",
+    "github_git": "git",
     "browser_launch": "atm",
     "browser_navigate": "atm",
     "browser_screenshot": "atm",

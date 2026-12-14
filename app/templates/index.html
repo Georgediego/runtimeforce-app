@@ -207,10 +207,11 @@
                         <span class="text-[11px] uppercase tracking-widest font-bold text-[var(--ide-text-muted)]">Git</span>
                         <button type="button" class="panel-settings-btn text-[var(--ide-text-muted)] hover:text-[var(--ide-accent)] cursor-pointer" data-settings-tab="git" aria-label="Git &amp; GitHub settings" title="Git &amp; GitHub settings"><i data-lucide="settings" class="w-3.5 h-3.5"></i></button>
                     </div>
+                    <select id="git-repo-select" aria-label="Repository" class="hidden max-w-[60%] text-[11px] font-mono bg-[var(--ide-elevated)] border border-[var(--ide-border-subtle)] rounded px-1.5 py-0.5 text-[var(--ide-text-primary)] cursor-pointer"></select>
                 </div>
                 <div id="git-empty-state" class="flex flex-col items-center justify-center flex-1 p-6 text-center">
                     <i data-lucide="git-fork" class="w-8 h-8 text-[var(--ide-text-muted)] mb-3"></i>
-                    <p class="text-xs text-[var(--ide-text-muted)] mb-4">Git not initialized</p>
+                    <p id="git-empty-hint" class="text-xs text-[var(--ide-text-muted)] mb-4 break-all">Git not initialized</p>
                     <button id="git-init-btn" class="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-[var(--ide-accent)]/10 text-[var(--ide-accent)] border border-[var(--ide-accent)]/30 rounded-md hover:bg-[var(--ide-accent)]/20 transition-colors cursor-pointer">
                         <i data-lucide="plus" class="w-3.5 h-3.5"></i> Initialize Repository
                     </button>

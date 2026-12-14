@@ -75,6 +75,7 @@ class WorkspaceSSHDriver(IWorkspaceDriver):
         timeout: float = 30.0,
         password: Optional[str] = None,
         env: Optional[Dict[str, str]] = None,
+        stdin_data: Optional[str] = None,
     ) -> Dict[str, Any]:
         approval_service = getattr(self, "command_approval_service", None)
         if approval_service:
@@ -90,7 +91,9 @@ class WorkspaceSSHDriver(IWorkspaceDriver):
             exports = " ".join(f"{k}={shlex.quote(str(v))}" for k, v in env.items() if k.isidentifier())
             if exports:
                 env_prefix += f"export {exports}; "
-        return await self.conn.execute(command, cwd=work_dir, timeout=timeout, password=password, env_prefix=env_prefix)
+        return await self.conn.execute(
+            command, cwd=work_dir, timeout=timeout, password=password, env_prefix=env_prefix, stdin_data=stdin_data,
+        )
 
     async def list_dir(self, path: str) -> List[Dict[str, Any]]:
         await self._ensure_connected()

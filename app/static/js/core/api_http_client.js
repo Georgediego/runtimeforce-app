@@ -155,51 +155,71 @@ export const workspacesApi = {
     },
 };
 
+/** Repository selected in the Git panel for a project (a workspace may contain several). */
+export const gitRepoSelection = {
+    get(projectId) {
+        try { return localStorage.getItem(`rf_git_repo_${projectId}`) || ""; } catch (e) { return ""; }
+    },
+    set(projectId, repoPath) {
+        try {
+            if (repoPath) localStorage.setItem(`rf_git_repo_${projectId}`, repoPath);
+            else localStorage.removeItem(`rf_git_repo_${projectId}`);
+        } catch (e) { /* storage may be unavailable */ }
+    },
+};
+
+function gitRequest(projectId, path, options = {}) {
+    const repo = gitRepoSelection.get(projectId || "");
+    const headers = { ...(options.headers || {}) };
+    if (repo) headers["X-RuntimeForce-Repo"] = repo;
+    return request(path, { ...options, headers });
+}
+
 export const gitApi = {
     status: (projectId = null) => {
         const pid = resolveProjectId(projectId);
-        return request(`/api/v1/git/status?project_id=${encodeURIComponent(pid)}`);
+        return gitRequest(pid, `/api/v1/git/status?project_id=${encodeURIComponent(pid)}`);
     },
     init: (projectId = null) => {
         const pid = resolveProjectId(projectId);
-        return request(`/api/v1/git/init?project_id=${encodeURIComponent(pid)}`, { method: "POST" });
+        return gitRequest(pid, `/api/v1/git/init?project_id=${encodeURIComponent(pid)}`, { method: "POST" });
     },
     diff: (path, staged = false, projectId = null) => {
         const pid = resolveProjectId(projectId);
-        return request(`/api/v1/git/diff?path=${encodeURIComponent(path || "")}&staged=${staged}&project_id=${encodeURIComponent(pid)}`);
+        return gitRequest(pid, `/api/v1/git/diff?path=${encodeURIComponent(path || "")}&staged=${staged}&project_id=${encodeURIComponent(pid)}`);
     },
     log: (n = 10, projectId = null) => {
         const pid = resolveProjectId(projectId);
-        return request(`/api/v1/git/log?n=${n}&project_id=${encodeURIComponent(pid)}`);
+        return gitRequest(pid, `/api/v1/git/log?n=${n}&project_id=${encodeURIComponent(pid)}`);
     },
     branches: (projectId = null) => {
         const pid = resolveProjectId(projectId);
-        return request(`/api/v1/git/branches?project_id=${encodeURIComponent(pid)}`);
+        return gitRequest(pid, `/api/v1/git/branches?project_id=${encodeURIComponent(pid)}`);
     },
     commit: (message, paths = null, projectId = null) => {
         const pid = resolveProjectId(projectId);
-        return request("/api/v1/git/commit", {
+        return gitRequest(pid, "/api/v1/git/commit", {
             method: "POST",
             body: JSON.stringify({ message, paths, project_id: pid }),
         });
     },
     push: (projectId = null) => {
         const pid = resolveProjectId(projectId);
-        return request("/api/v1/git/push", {
+        return gitRequest(pid, "/api/v1/git/push", {
             method: "POST",
             body: JSON.stringify({ project_id: pid }),
         });
     },
     pull: (projectId = null) => {
         const pid = resolveProjectId(projectId);
-        return request("/api/v1/git/pull", {
+        return gitRequest(pid, "/api/v1/git/pull", {
             method: "POST",
             body: JSON.stringify({ project_id: pid }),
         });
     },
     githubRepos: (projectId = null) => {
         const pid = resolveProjectId(projectId);
-        return request(`/api/v1/git/github/repos?project_id=${encodeURIComponent(pid)}`);
+        return gitRequest(pid, `/api/v1/git/github/repos?project_id=${encodeURIComponent(pid)}`);
     },
 };
 

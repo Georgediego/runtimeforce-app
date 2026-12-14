@@ -161,6 +161,7 @@ class SSHConnection:
         timeout: float = 30.0,
         password: Optional[str] = None,
         env_prefix: str = "",
+        stdin_data: Optional[str] = None,
     ) -> Dict[str, Any]:
         if not await self.is_active():
             if not await self.connect():
@@ -177,6 +178,10 @@ class SSHConnection:
             stdin, stdout, stderr = self.client.exec_command(full_command, timeout=timeout)
             if use_sudo_stdin:
                 stdin.write(password + "\n")
+                stdin.flush()
+            if stdin_data:
+                # Secrets for the command (e.g. a git auth header) travel over stdin, never argv.
+                stdin.write(stdin_data)
                 stdin.flush()
             stdin.channel.shutdown_write()
             stdout_data = stdout.read().decode("utf-8", errors="replace")

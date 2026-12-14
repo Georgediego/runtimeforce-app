@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Added
+- Agent tool `github_git`: clone, fetch, pull, push and ls-remote against GitHub with the GitHub account connected in RuntimeForce, so private repositories work in local and SSH workspaces, optionally as another user on the host (`run_as`). The token is sent over stdin and exported only inside the shell that runs git: it never appears in a command line, `.git/config`, logs or the model context, and git sends it to `https://github.com/` only.
+- Git panel finds repositories inside the workspace (up to three levels below the root) and shows a repository selector; it no longer says "Git not initialized" when the root itself is not a repository but contains one.
+- Git panel Push and Pull work in SSH workspaces with the connected GitHub account (before: "Token authentication is not supported for SSH workspaces yet"), and an existing origin pointing to the same GitHub repository is no longer rewritten.
+
 ### Fixed
 - The agent no longer ends a task after announcing the next step without doing it ("Шаг 1 выполнен. Переходим к шагу 2... Выполняю..." and then nothing). Such an answer is treated as unfinished: the model is told to call the tools for that step, up to three times per task; a question to the user is still a valid stop.
 - `sudo -iu USER` (combined flags) without a command is recognised as an interactive shell, both by the agent's shell guard and by the terminal, which now switches to that user.

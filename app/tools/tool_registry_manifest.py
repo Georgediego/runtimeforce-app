@@ -5,6 +5,23 @@ AGENT_TOOLS_MANIFEST = [
     {
         "type": "function",
         "function": {
+            "name": "github_git",
+            "description": "Run git clone/fetch/pull/push/ls-remote against GitHub with the GitHub account connected in RuntimeForce (private repositories work; never ask the user for a token). Works in local and SSH workspaces; run_as runs it as another user on that host.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "args": {"type": "string", "description": "Git arguments, e.g. 'clone https://github.com/OWNER/REPO.git DIR'"},
+                    "cwd": {"type": "string", "description": "Directory to run in (absolute, or relative to the run_as user's home)."},
+                    "run_as": {"type": "string", "description": "Optional user on the host, e.g. flhunterbot."},
+                    "workspace": {"type": "string", "description": "Workspace name or id; default primary."},
+                },
+                "required": ["args"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "execute_command",
             "description": "Run a shell command in a workspace. Each call is a fresh non-interactive shell: cd/su/export do not persist (use su - USER -c 'CMD'). Returns exit_code, stdout, stderr.",
             "parameters": {

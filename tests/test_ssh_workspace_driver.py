@@ -31,7 +31,7 @@ class FakeConn:
     async def close(self):
         pass
 
-    async def execute(self, command, cwd=None, timeout=30.0, password=None, env_prefix=""):
+    async def execute(self, command, cwd=None, timeout=30.0, password=None, env_prefix="", stdin_data=None):
         self.calls.append({"command": command, "cwd": cwd, "password": password})
         full = f"{env_prefix}cd {shlex.quote(cwd)} && {command}" if cwd else f"{env_prefix}{command}"
         r = subprocess.run(["bash", "-c", full], capture_output=True, text=True,

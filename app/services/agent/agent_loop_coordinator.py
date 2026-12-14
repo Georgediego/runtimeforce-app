@@ -551,6 +551,8 @@ class AgentLoopCoordinator:
             }
             if re.search(r"\b(git|github|commit|branch|merge|pull request|diff|repository|репозитор|коммит|ветк|слияни)\b", prompt, re.I):
                 names.update({"git_status", "git_diff", "git_commit", "git_log"})
+            if re.search(r"\b(git|github|clone|fetch|pull|push|repo|repository)\b|github\.com|репозитор|клонир|склонир|запуш|запулл|пулл", prompt, re.I):
+                names.add("github_git")
             if re.search(r"\b(browser|playwright|web app|webpage|website|localhost|frontend|ui test|visual test|браузер|веб-прилож|сайт|страниц|интерфейс|визуальн.*тест)\b", prompt, re.I):
                 names.update({
                     "browser_launch", "browser_navigate", "browser_screenshot",

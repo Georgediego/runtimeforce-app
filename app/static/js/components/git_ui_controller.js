@@ -2,7 +2,8 @@
  * Git UI Controller.
  * "Initialize Repository" redirects to Project Settings -> Git tab.
  */
-import { gitApi } from "../core/api_http_client.js";
+import { gitApi, gitRepoSelection } from "../core/api_http_client.js";
+import { escapeHtml } from "../utils/escape.js";
 import { showToast } from "./toast_ui_controller.js";
 import { projectsUIController } from "./projects_ui_controller.js";
 import { eventBus } from "../core/event_bus.js";
@@ -26,6 +27,11 @@ export const gitUIController = {
 
         // Git status is project-scoped; refresh it whenever the active project changes.
         eventBus.on("project.activated", () => this.loadGitStatus());
+        eventBus.on("workspace:changed", () => this.loadGitStatus());
+        document.getElementById("git-repo-select")?.addEventListener("change", (e) => {
+            gitRepoSelection.set(this.getProjectId(), e.target.value);
+            this.loadGitStatus();
+        });
     },
 
     async handleInitClick() {
@@ -68,10 +74,25 @@ export const gitUIController = {
         // Clear the previous project's state while the new project is loading.
         showEmptyState();
         try {
-            const data = await gitApi.status(projectId);
+            let data = await gitApi.status(projectId);
             if (generation !== gitStatusGeneration || projectId !== this.getProjectId()) return;
+            const repositories = data.repositories || [];
+            if (!data.is_repo && !gitRepoSelection.get(projectId) && repositories.length) {
+                // The workspace root is not a repository but contains some: open the first one.
+                gitRepoSelection.set(projectId, repositories[0]);
+                data = await gitApi.status(projectId);
+                if (generation !== gitStatusGeneration || projectId !== this.getProjectId()) return;
+            } else if (!data.is_repo && gitRepoSelection.get(projectId) && repositories.length
+                       && !repositories.includes(gitRepoSelection.get(projectId))) {
+                // The remembered repository is gone (deleted or other workspace): fall back.
+                gitRepoSelection.set(projectId, repositories[0]);
+                data = await gitApi.status(projectId);
+                if (generation !== gitStatusGeneration || projectId !== this.getProjectId()) return;
+            }
+            this.renderRepoSelector(projectId, data, repositories);
             if (!data.is_repo) {
                 showEmptyState();
+                this.renderEmptyHint(data);
                 return;
             }
             if (emptyState) emptyState.classList.add("hidden");
@@ -102,9 +123,9 @@ export const gitUIController = {
                 filesList.innerHTML = entries
                     .map(
                         (e) => `
-                    <div class="git-file-item flex items-center justify-between p-1.5 text-xs hover:bg-[var(--ide-elevated)] rounded cursor-pointer border-b border-[var(--ide-border-subtle)]" data-path="${e.path}">
-                        <span class="truncate text-[var(--ide-text-primary)] font-mono text-[11px]" title="${e.path}">${e.path}</span>
-                        <span class="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded ${this.getStatusBadgeClass(e.status)}">${e.status}</span>
+                    <div class="git-file-item flex items-center justify-between p-1.5 text-xs hover:bg-[var(--ide-elevated)] rounded cursor-pointer border-b border-[var(--ide-border-subtle)]" data-path="${escapeHtml(e.path)}">
+                        <span class="truncate text-[var(--ide-text-primary)] font-mono text-[11px]" title="${escapeHtml(e.path)}">${escapeHtml(e.path)}</span>
+                        <span class="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded ${this.getStatusBadgeClass(e.status)}">${escapeHtml(e.status)}</span>
                     </div>`
                     )
                     .join("");
@@ -117,6 +138,36 @@ export const gitUIController = {
                 showEmptyState();
             }
         }
+    },
+
+    renderRepoSelector(projectId, data, repositories) {
+        const select = document.getElementById("git-repo-select");
+        if (!select) return;
+        const current = data.repo_path || gitRepoSelection.get(projectId) || "";
+        const options = [...new Set([...(repositories || []), ...(current ? [current] : [])])];
+        if (options.length <= 1 && (!current || data.is_repo && !data.repo_path)) {
+            select.classList.add("hidden");
+            select.replaceChildren();
+            return;
+        }
+        const root = data.root || "";
+        select.replaceChildren(...options.map((path) => {
+            const option = document.createElement("option");
+            option.value = path;
+            option.textContent = root && path.startsWith(root + "/") ? path.slice(root.length + 1) : path;
+            option.selected = path === current;
+            return option;
+        }));
+        select.title = current;
+        select.classList.remove("hidden");
+    },
+
+    renderEmptyHint(data) {
+        const hint = document.getElementById("git-empty-hint");
+        if (!hint) return;
+        hint.textContent = data.root
+            ? `No Git repository in ${data.repo_path || data.root}`
+            : "Git not initialized";
     },
 
     async loadBranchName(el, projectId = this.getProjectId(), generation = gitStatusGeneration) {
