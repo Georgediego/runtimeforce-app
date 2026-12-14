@@ -205,3 +205,25 @@ def test_http_specific_ssh_workspace_requires_plan(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         asyncio.run(router_mod._resolve_request_driver("u1", "p1", None, SSH["id"]))
     assert exc.value.status_code == 403
+
+
+def test_identity_reports_where_terminal_commands_run(monkeypatch):
+    monkeypatch.setattr(router_mod, "container", Container([SSH, LOCAL]))
+
+    async def allowed(*args, **kwargs):
+        return {"valid": True, "features": {"ssh": True}}
+
+    async def no_check(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(router_mod, "_verified_entitlements", allowed)
+    monkeypatch.setattr(router_mod, "_ensure_ssh_workspace_allowed", no_check)
+    monkeypatch.setattr(router_mod, "_get_active_project_id", lambda user_id: "p1")
+
+    ident = asyncio.run(router_mod.get_workspace_identity(request=None, project_id="p1", workspace_id=SSH["id"], user_id="u1"))
+    assert ident["connected"] and ident["type"] == "ssh"
+    assert (ident["username"], ident["hostname"], ident["root"]) == ("root", "149.33.7.188", "/home")
+
+    # Without workspace_id the terminal targets the primary (active) workspace: LOCAL here.
+    primary = asyncio.run(router_mod.get_workspace_identity(request=None, project_id="p1", workspace_id=None, user_id="u1"))
+    assert primary["type"] == "local" and primary["root"] == "/home/dm/proj" and primary["hostname"]

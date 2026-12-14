@@ -8,8 +8,79 @@ import { eventBus } from "../core/event_bus.js";
 let currentSessionId = null;
 let saveQueue = [];
 let isSaving = false;
-let terminalIdentity = { username: "user", hostname: "localhost" };
+let terminalIdentity = { username: "user", hostname: "localhost", root: "~", home: "", type: "local", workspace_id: "" };
 let terminalIdentityPromise = Promise.resolve();
+// Every command runs in a fresh shell on the server, so the terminal itself keeps
+// the working directory and the "su" user and applies them to each command.
+let shellState = { runAs: null, runAsHome: null, cwd: null, stack: [] };
+
+const SHELL_STATE_KEY = "rf_terminal_shell_state";
+
+function shellQuote(value) {
+    return "'" + String(value).replace(/'/g, "'\\''") + "'";
+}
+
+function loadShellState(workspaceId) {
+    try {
+        const saved = JSON.parse(localStorage.getItem(SHELL_STATE_KEY) || "{}");
+        if (saved && saved.workspaceId === workspaceId) {
+            return { runAs: saved.runAs || null, runAsHome: saved.runAsHome || null, cwd: saved.cwd || null, stack: saved.stack || [] };
+        }
+    } catch (e) { /* storage may be unavailable */ }
+    return { runAs: null, runAsHome: null, cwd: null, stack: [] };
+}
+
+function saveShellState() {
+    try {
+        localStorage.setItem(SHELL_STATE_KEY, JSON.stringify({ workspaceId: terminalIdentity.workspace_id || "", ...shellState }));
+    } catch (e) { /* storage may be unavailable */ }
+}
+
+function effectiveUser() {
+    return shellState.runAs || terminalIdentity.username || "user";
+}
+
+function effectiveHome() {
+    if (shellState.runAs) return shellState.runAsHome || (shellState.runAs === "root" ? "/root" : `/home/${shellState.runAs}`);
+    return terminalIdentity.home || "";
+}
+
+function currentDir() {
+    return shellState.cwd || terminalIdentity.root || "~";
+}
+
+function displayPath(path) {
+    const home = effectiveHome();
+    if (home && path === home) return "~";
+    if (home && path.startsWith(home + "/")) return "~" + path.slice(home.length);
+    return path;
+}
+
+function promptText({ agent = false } = {}) {
+    const user = agent ? (terminalIdentity.username || "user") : effectiveUser();
+    const dir = agent ? (terminalIdentity.root || "~") : currentDir();
+    const sigil = user === "root" ? "#" : "$";
+    return `${user}@${terminalIdentity.hostname || "localhost"}:${agent ? dir : displayPath(dir)}${sigil}`;
+}
+
+/** Wrap a command so it runs as the "su" user in the remembered directory. */
+function buildCommand(cmd) {
+    if (!shellState.runAs) {
+        return { command: cmd, cwd: shellState.cwd };
+    }
+    const inner = `cd ${shellQuote(currentDir())} && ${cmd}`;
+    return { command: runAsCommand(shellState.runAs, inner, true), cwd: null };
+}
+
+function runAsCommand(user, inner, login) {
+    if ((terminalIdentity.username || "") === "root") {
+        return `su ${login ? "- " : ""}${user} -c ${shellQuote(inner)}`;
+    }
+    return `sudo -u ${user} -H bash -lc ${shellQuote(inner)}`;
+}
+
+const SU_PATTERN = /^(?:sudo\s+)?su(?:\s+(-|-l|--login))?(?:\s+([A-Za-z_][A-Za-z0-9._-]*))?$/;
+const SUDO_SHELL_PATTERN = /^sudo\s+(?:-i|-s)(?:\s+-u\s+([A-Za-z_][A-Za-z0-9._-]*))?$/;
 let approvalPollTimer = null;
 let approvalPollRunning = false;
 let approvalDialogOpen = false;
@@ -41,12 +112,9 @@ export const terminalUIController = {
             approvalPollTimer = setInterval(() => this.pollCommandApprovals(), 700);
             this.pollCommandApprovals();
         }
-        terminalIdentityPromise = workspacesApi.environment().then((environment) => {
-            terminalIdentity = {
-                username: environment.username || "user",
-                hostname: environment.hostname || "localhost",
-            };
-        }).catch((error) => console.warn("Could not detect terminal identity:", error));
+        this.refreshIdentity(false);
+        eventBus.on("workspace:changed", () => this.refreshIdentity(true));
+        eventBus.on("project.activated", () => this.refreshIdentity(true));
         const cmdInput = document.getElementById("terminal-cmd-input");
         cmdInput?.addEventListener("keydown", async (e) => {
             if (e.key === "Enter") {
@@ -55,19 +123,7 @@ export const terminalUIController = {
                 cmdInput.value = "";
                 await terminalIdentityPromise;
                 this.appendPromptLine(cmd, true);
-                try {
-                    const activeProjectId = localStorage.getItem("rf_active_project_id") || "";
-                    const res = await workspacesApi.execute(cmd, null, null, activeProjectId, currentSessionId);
-                    if (res.stdout) {
-                        this.appendOutput(res.stdout, "text-slate-200", true);
-                    }
-                    if (res.stderr) {
-                        this.appendOutput(res.stderr, "text-red-400", true);
-                    }
-                } catch (err) {
-                    const errText = `Error: ${err.message}\n`;
-                    this.appendOutput(errText, "text-red-400", true);
-                }
+                await this.runUserCommand(cmd);
             }
         });
 
@@ -84,7 +140,7 @@ export const terminalUIController = {
         eventBus.on("terminal.agent_output", (data) => {
             if (data && data.session_id === currentSessionId) {
                 if (data.command) {
-                    this.appendPromptLine(`[AGENT] ${data.command}`, false);
+                    this.appendPromptLine(`[AGENT] ${data.command}`, false, { agent: true });
                 }
                 if (data.output) {
                     const styleClass = data.exit_code === 0 ? "text-emerald-300" : "text-red-400";
@@ -92,6 +148,152 @@ export const terminalUIController = {
                 }
             }
         });
+    },
+
+    async refreshIdentity(announce) {
+        const activeProjectId = localStorage.getItem("rf_active_project_id") || "";
+        terminalIdentityPromise = (async () => {
+            try {
+                const identity = await workspacesApi.identity(activeProjectId);
+                if (identity && identity.connected) {
+                    terminalIdentity = {
+                        username: identity.username || "user",
+                        hostname: identity.hostname || "localhost",
+                        root: identity.root || "~",
+                        home: identity.home || "",
+                        type: identity.type || "local",
+                        workspace_id: identity.workspace_id || "",
+                        name: identity.name || "",
+                    };
+                    shellState = loadShellState(terminalIdentity.workspace_id);
+                    if (announce) {
+                        this.appendOutput(
+                            `Connected to ${terminalIdentity.name || "workspace"} (${terminalIdentity.type.toUpperCase()}): ` +
+                            `${terminalIdentity.username}@${terminalIdentity.hostname}:${terminalIdentity.root}` +
+                            (identity.error ? ` — ${identity.error}` : ""),
+                            "text-cyan-400", false,
+                        );
+                    }
+                    this.updateInputPrompt();
+                    return;
+                }
+            } catch (error) {
+                console.warn("Could not detect workspace identity:", error);
+            }
+            try {
+                const environment = await workspacesApi.environment();
+                terminalIdentity = {
+                    ...terminalIdentity,
+                    username: environment.username || "user",
+                    hostname: environment.hostname || "localhost",
+                    root: environment.cwd || "~",
+                    home: environment.home || "",
+                };
+            } catch (error) {
+                console.warn("Could not detect terminal identity:", error);
+            }
+            this.updateInputPrompt();
+        })();
+        return terminalIdentityPromise;
+    },
+
+    updateInputPrompt() {
+        const label = document.getElementById("terminal-prompt-label");
+        if (label) label.textContent = promptText();
+        const input = document.getElementById("terminal-cmd-input");
+        if (input) input.title = `Runs as ${effectiveUser()} in ${currentDir()} on ${terminalIdentity.hostname}`;
+    },
+
+    async execRaw(command, cwd = null) {
+        const activeProjectId = localStorage.getItem("rf_active_project_id") || "";
+        return workspacesApi.execute(command, cwd, null, activeProjectId, currentSessionId);
+    },
+
+    showResult(res) {
+        if (res.stdout) this.appendOutput(res.stdout, "text-slate-200", true);
+        if (res.stderr) this.appendOutput(res.stderr, "text-red-400", true);
+        const code = Number(res.exit_code);
+        if (!res.stderr && Number.isFinite(code) && code !== 0) {
+            this.appendOutput(`[exit ${code}]`, "text-red-400", true);
+        }
+    },
+
+    async runUserCommand(cmd) {
+        try {
+            if (await this.handleBuiltin(cmd)) return;
+            const { command, cwd } = buildCommand(cmd);
+            this.showResult(await this.execRaw(command, cwd));
+        } catch (err) {
+            this.appendOutput(`Error: ${err.message}\n`, "text-red-400", true);
+        }
+    },
+
+    /** cd / su / sudo -i / exit change the remembered state instead of a throw-away shell. */
+    async handleBuiltin(cmd) {
+        const cdMatch = cmd.match(/^cd(?:\s+(.+))?$/);
+        if (cdMatch) {
+            const target = (cdMatch[1] || "").trim();
+            const { command, cwd } = buildCommand(`cd ${target} && pwd`);
+            const res = await this.execRaw(command, cwd);
+            const lines = String(res.stdout || "").trim().split("\n");
+            const resolved = lines[lines.length - 1];
+            if (Number(res.exit_code) === 0 && resolved.startsWith("/")) {
+                shellState.cwd = resolved;
+                saveShellState();
+                this.updateInputPrompt();
+            } else {
+                this.showResult(res);
+            }
+            return true;
+        }
+
+        const su = cmd.match(SU_PATTERN);
+        const sudoShell = cmd.match(SUDO_SHELL_PATTERN);
+        if (su || sudoShell) {
+            const login = sudoShell ? true : Boolean(su[1]);
+            const user = (sudoShell ? sudoShell[1] : su[2]) || "root";
+            const previous = { runAs: shellState.runAs, runAsHome: shellState.runAsHome, cwd: shellState.cwd };
+            if (user === terminalIdentity.username) {
+                shellState = { ...shellState, runAs: null, runAsHome: null, cwd: login ? null : shellState.cwd, stack: [...shellState.stack, previous] };
+            } else {
+                const inner = login ? "whoami && pwd" : `cd ${shellQuote(currentDir())} && whoami && pwd`;
+                const res = await this.execRaw(runAsCommand(user, inner, true));
+                const lines = String(res.stdout || "").trim().split("\n");
+                if (Number(res.exit_code) !== 0 || lines[0] !== user) {
+                    this.showResult(res);
+                    this.appendOutput(`Could not switch to ${user}.`, "text-red-400", true);
+                    return true;
+                }
+                const home = login ? lines[lines.length - 1] : null;
+                shellState = {
+                    runAs: user,
+                    runAsHome: home || shellState.runAsHome,
+                    cwd: login ? home : shellState.cwd,
+                    stack: [...shellState.stack, previous],
+                };
+            }
+            saveShellState();
+            this.updateInputPrompt();
+            this.appendOutput(
+                `Commands now run as ${effectiveUser()} in ${currentDir()}. Type "exit" to return.`,
+                "text-cyan-400", true,
+            );
+            return true;
+        }
+
+        if (/^(exit|logout)$/.test(cmd)) {
+            if (shellState.stack.length) {
+                const previous = shellState.stack[shellState.stack.length - 1];
+                shellState = { ...previous, stack: shellState.stack.slice(0, -1) };
+                saveShellState();
+                this.updateInputPrompt();
+                this.appendOutput(`Back to ${effectiveUser()} in ${currentDir()}.`, "text-cyan-400", true);
+            } else {
+                this.appendOutput("Nothing to exit: every command runs in its own shell.", "text-cyan-400", true);
+            }
+            return true;
+        }
+        return false;
     },
 
     async pollCommandApprovals() {
@@ -188,7 +390,7 @@ export const terminalUIController = {
         }
     },
 
-    appendPromptLine(cmd, persist = true) {
+    appendPromptLine(cmd, persist = true, options = {}) {
         const output = document.getElementById("terminal-output");
         if (!output) return;
         const line = document.createElement("div");
@@ -197,10 +399,12 @@ export const terminalUIController = {
             .replace(/&/g, "&amp;")
             .replace(/</g, "&lt;")
             .replace(/>/g, "&gt;");
-        const safeUser = String(terminalIdentity.username || "user").replace(/[&<>"]/g, "");
-        const safeHost = String(terminalIdentity.hostname || "localhost").replace(/[&<>"]/g, "");
+        const safePrompt = promptText(options)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;");
         line.innerHTML =
-            `<span class="text-[#07f77a] font-bold shrink-0">${safeUser}@${safeHost}:~$</span> ` +
+            `<span class="text-[#07f77a] font-bold shrink-0">${safePrompt}</span> ` +
             `<span class="text-white truncate font-bold">${safeCmd}</span>`;
         output.appendChild(line);
         output.scrollTop = output.scrollHeight;

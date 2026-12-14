@@ -101,6 +101,10 @@ function workspaceQuery(projectId, workspaceId, lead) {
 
 export const workspacesApi = {
     environment: () => request("/api/v1/workspaces/environment"),
+    identity: (projectId = null, workspaceId = null) => {
+        const pid = resolveProjectId(projectId);
+        return request(`/api/v1/workspaces/identity${workspaceQuery(pid, workspaceId, "?")}`);
+    },
     list: (projectId = null) => {
         const pid = resolveProjectId(projectId);
         return request(`/api/v1/workspaces${pid ? `?project_id=${encodeURIComponent(pid)}` : ""}`);
