@@ -40,7 +40,8 @@ export const projectsUIController = {
             });
         });
 
-        document.getElementById("ps-checkout-btn")?.addEventListener("click", () => this.checkoutRepository());
+        document.getElementById("ps-checkout-btn")?.addEventListener("click", () => this.linkRepositories());
+        document.getElementById("ps-repo-link-add")?.addEventListener("click", () => this.addRepoLinkRow());
 
         // Gear icons in panel headers (Explorer, Git) open just that panel's settings.
         document.querySelectorAll(".panel-settings-btn").forEach((btn) => {
@@ -324,8 +325,7 @@ export const projectsUIController = {
             }
             await this.loadGitHubStatus();
             await this.loadGitHubRepositories(proj.github_remote_url || "");
-            await this.renderCheckoutTargets(projectId);
-            await this.renderLinkedRepositories(projectId);
+            await this.renderRepoLinks(projectId);
 
             workspaceUIController.setActiveEditingProject(projectId);
             await workspaceUIController.loadWorkspacesList(projectId);
@@ -363,169 +363,208 @@ export const projectsUIController = {
         }
     },
 
-    selectedRepositoryName() {
-        const url = document.getElementById("ps-github-url")?.value || "";
-        return url.match(/github\.com[:/][^/]+\/([^/]+?)(?:\.git)?\/?$/i)?.[1] || "";
+    repoNameFromUrl(url) {
+        return String(url || "").match(/github\.com[:/][^/]+\/([^/]+?)(?:\.git)?\/?$/i)?.[1] || "";
     },
 
-    defaultCheckoutPath(ws) {
-        const name = this.selectedRepositoryName() || "repository";
-        if ((ws.type || "local").toLowerCase() === "ssh") return `~/${name}`;
-        return ws.path || `~/${name}`;
+    defaultLinkPath(ws, repoUrl) {
+        const name = this.repoNameFromUrl(repoUrl) || "repository";
+        if ((ws?.type || "local").toLowerCase() === "ssh") return `~/${name}`;
+        return ws?.path || `~/${name}`;
     },
 
-    updateCheckoutDefaults() {
-        document.querySelectorAll("#ps-checkout-targets .ps-checkout-row").forEach((row) => {
-            const input = row.querySelector(".ps-checkout-path");
-            if (input && !input.dataset.edited) {
-                input.value = this.defaultCheckoutPath(JSON.parse(row.dataset.workspace || "{}"));
-            }
-        });
-    },
-
-    async renderCheckoutTargets(projectId) {
-        const container = document.getElementById("ps-checkout-targets");
+    /** Link editor: one row per repository → workspace pair, "+ Add link" adds another row. */
+    async renderRepoLinks(projectId) {
+        const container = document.getElementById("ps-repo-links");
         if (!container) return;
         let workspaces = [];
+        let links = [];
         try {
-            workspaces = (await workspacesApi.list(projectId)).workspaces || [];
-        } catch (e) {
-            workspaces = [];
-        }
+            [workspaces, links] = await Promise.all([
+                workspacesApi.list(projectId).then((r) => r.workspaces || []).catch(() => []),
+                gitApi.repositories(projectId).then((r) => r.links || []).catch(() => []),
+            ]);
+        } catch (e) { /* rendered as empty below */ }
+        this.linkWorkspaces = workspaces;
+        this.linkProjectId = projectId;
         container.replaceChildren();
-        if (!workspaces.length) {
-            container.textContent = "Add a workspace to this project to check the repository out.";
-            return;
-        }
-        const inputClass = "p-1.5 bg-[var(--ide-bg)] border border-[var(--ide-border-subtle)] rounded text-white font-mono text-[11px]";
-        workspaces.forEach((ws) => {
-            const isSsh = (ws.type || "local").toLowerCase() === "ssh";
-            const row = document.createElement("div");
-            row.className = "ps-checkout-row flex flex-wrap items-center gap-2 rounded-lg border border-[var(--ide-border-subtle)] p-2";
-            row.dataset.workspaceId = ws.id;
-            row.dataset.workspace = JSON.stringify({ type: ws.type, path: ws.path });
-
-            const checkbox = document.createElement("input");
-            checkbox.type = "checkbox";
-            checkbox.className = "ps-checkout-enabled accent-[var(--ide-accent)]";
-
-            const label = document.createElement("span");
-            label.className = "min-w-[8rem] flex-1 truncate text-[var(--ide-text-primary)]";
-            const target = isSsh ? `${ws.username || "?"}@${ws.host || "?"}` : "this computer";
-            label.textContent = `${ws.name || target} · ${isSsh ? "SSH" : "LOCAL"} · ${target}`;
-            label.title = label.textContent;
-
-            const path = document.createElement("input");
-            path.type = "text";
-            path.className = `ps-checkout-path flex-1 min-w-[10rem] ${inputClass}`;
-            path.value = this.defaultCheckoutPath(ws);
-            path.setAttribute("aria-label", "Folder");
-            path.addEventListener("input", () => { path.dataset.edited = "true"; });
-
-            row.append(checkbox, label, path);
-            if (isSsh) {
-                const runAs = document.createElement("input");
-                runAs.type = "text";
-                runAs.className = `ps-checkout-runas w-28 ${inputClass}`;
-                runAs.placeholder = `as ${ws.username || "login user"}`;
-                runAs.setAttribute("aria-label", "Run as user");
-                row.append(runAs);
-            }
-            const status = document.createElement("div");
-            status.className = "ps-checkout-result w-full text-[11px] hidden break-all";
-            row.append(status);
-            container.appendChild(row);
-        });
+        links.forEach((link) => container.appendChild(this.buildLinkRow(link)));
+        if (!links.length) this.addRepoLinkRow();
+        if (window.lucide) window.lucide.createIcons({ root: container });
     },
 
-    async renderLinkedRepositories(projectId, links = null) {
-        const container = document.getElementById("ps-linked-repos");
-        if (!container) return;
-        if (!links) {
-            try {
-                links = (await gitApi.repositories(projectId)).links || [];
-            } catch (e) {
-                links = [];
-            }
+    repositoryOptions() {
+        const repos = this.githubRepositories || [];
+        return repos.map((repo) => ({ value: repo.clone_url || repo.html_url, label: repo.full_name + (repo.private ? " 🔒" : "") }));
+    },
+
+    buildLinkRow(link = null) {
+        const inputClass = "p-1.5 bg-[var(--ide-bg)] border border-[var(--ide-border-subtle)] rounded text-white text-[11px] min-w-0";
+        const row = document.createElement("div");
+        row.className = "ps-link-row rounded-lg border border-[var(--ide-border-subtle)] p-2 space-y-1.5";
+        if (link) row.dataset.linkId = link.id;
+
+        const top = document.createElement("div");
+        top.className = "grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] items-center gap-2";
+
+        const repoSelect = document.createElement("select");
+        repoSelect.className = `ps-link-repo ${inputClass}`;
+        repoSelect.setAttribute("aria-label", "Repository");
+        const repoOptions = [{ value: "", label: "Select repository…" }, ...this.repositoryOptions()];
+        if (link && !repoOptions.some((o) => o.value === link.remote_url)) {
+            repoOptions.push({ value: link.remote_url, label: link.full_name });
         }
-        container.replaceChildren();
-        if (!links.length) {
-            container.textContent = "No repositories linked yet.";
-            return;
-        }
-        links.forEach((link) => {
-            const row = document.createElement("div");
-            row.className = "flex items-center gap-2 rounded-lg border border-[var(--ide-border-subtle)] px-2 py-1.5";
-            const text = document.createElement("span");
-            text.className = "min-w-0 flex-1 truncate text-[var(--ide-text-primary)]";
-            text.textContent = `${link.full_name} → ${link.workspace_name} (${link.workspace_type.toUpperCase()}) · ${link.path}${link.run_as ? ` · as ${link.run_as}` : ""}`;
-            text.title = text.textContent;
-            const unlink = document.createElement("button");
-            unlink.type = "button";
-            unlink.className = "text-[11px] text-red-400 hover:text-red-300 font-bold cursor-pointer";
-            unlink.textContent = "Unlink";
-            unlink.title = "Forget this link; files stay in the folder";
-            unlink.addEventListener("click", async () => {
+        repoOptions.forEach((o) => {
+            const option = document.createElement("option");
+            option.value = o.value;
+            option.textContent = o.label;
+            repoSelect.appendChild(option);
+        });
+
+        const arrow = document.createElement("span");
+        arrow.className = "text-[var(--ide-text-muted)]";
+        arrow.textContent = "→";
+
+        const wsSelect = document.createElement("select");
+        wsSelect.className = `ps-link-workspace ${inputClass}`;
+        wsSelect.setAttribute("aria-label", "Workspace");
+        [{ id: "", label: "Select workspace…" }, ...(this.linkWorkspaces || []).map((ws) => {
+            const ssh = (ws.type || "local").toLowerCase() === "ssh";
+            const target = ssh ? `${ws.username || "?"}@${ws.host || "?"}` : "local";
+            return { id: ws.id, label: `${ws.name || target} (${ssh ? "SSH" : "LOCAL"})` };
+        })].forEach((o) => {
+            const option = document.createElement("option");
+            option.value = o.id;
+            option.textContent = o.label;
+            wsSelect.appendChild(option);
+        });
+
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "ps-link-remove text-[var(--ide-text-muted)] hover:text-red-400 font-bold px-1 cursor-pointer";
+        remove.textContent = "×";
+        remove.title = link ? "Unlink (files stay in the folder)" : "Remove this row";
+        top.append(repoSelect, arrow, wsSelect, remove);
+
+        const bottom = document.createElement("div");
+        bottom.className = "flex items-center gap-2";
+        const path = document.createElement("input");
+        path.type = "text";
+        path.className = `ps-link-path flex-1 font-mono ${inputClass}`;
+        path.placeholder = "Folder";
+        path.setAttribute("aria-label", "Folder");
+        const runAs = document.createElement("input");
+        runAs.type = "text";
+        runAs.className = `ps-link-runas w-28 font-mono ${inputClass} hidden`;
+        runAs.setAttribute("aria-label", "Run as user");
+        const status = document.createElement("span");
+        status.className = "ps-link-status text-[11px] shrink-0";
+        bottom.append(path, runAs, status);
+
+        const result = document.createElement("div");
+        result.className = "ps-link-result text-[11px] break-all hidden";
+        row.append(top, bottom, result);
+
+        const workspaceOf = () => (this.linkWorkspaces || []).find((ws) => ws.id === wsSelect.value);
+        const refreshDefaults = () => {
+            const ws = workspaceOf();
+            const ssh = (ws?.type || "local").toLowerCase() === "ssh";
+            runAs.classList.toggle("hidden", !ssh);
+            runAs.placeholder = ssh ? `as ${ws.username || "login user"}` : "";
+            if (!path.dataset.edited && ws) path.value = this.defaultLinkPath(ws, repoSelect.value);
+        };
+        repoSelect.addEventListener("change", refreshDefaults);
+        wsSelect.addEventListener("change", refreshDefaults);
+        path.addEventListener("input", () => { path.dataset.edited = "true"; });
+
+        if (link) {
+            repoSelect.value = link.remote_url;
+            wsSelect.value = link.workspace_id;
+            path.value = link.path;
+            runAs.value = link.run_as || "";
+            refreshDefaults();
+            [repoSelect, wsSelect, path, runAs].forEach((el) => { el.disabled = true; });
+            status.textContent = "✓ linked";
+            status.classList.add("text-[var(--ide-success)]");
+            remove.addEventListener("click", async () => {
                 try {
-                    const res = await gitApi.unlink(link.id, projectId);
-                    await this.renderLinkedRepositories(projectId, res.links || []);
+                    await gitApi.unlink(link.id, this.linkProjectId);
+                    row.remove();
+                    const container = document.getElementById("ps-repo-links");
+                    if (container && !container.children.length) this.addRepoLinkRow();
                     eventBus.emit("workspace:changed");
                 } catch (error) {
                     showToast(`Unlink failed: ${error.message}`, "error");
                 }
             });
-            row.append(text, unlink);
-            container.appendChild(row);
-        });
+        } else {
+            row.dataset.new = "true";
+            remove.addEventListener("click", () => {
+                row.remove();
+                const container = document.getElementById("ps-repo-links");
+                if (container && !container.children.length) this.addRepoLinkRow();
+            });
+        }
+        return row;
     },
 
-    async checkoutRepository() {
-        const projectId = activeSettingsProjectId || localStorage.getItem("rf_active_project_id") || "";
-        const remoteUrl = document.getElementById("ps-github-url")?.value || "";
+    addRepoLinkRow() {
+        const container = document.getElementById("ps-repo-links");
+        if (!container) return null;
+        const row = this.buildLinkRow();
+        container.appendChild(row);
+        return row;
+    },
+
+    async linkRepositories() {
+        const projectId = this.linkProjectId || activeSettingsProjectId || localStorage.getItem("rf_active_project_id") || "";
         const status = document.getElementById("ps-checkout-status");
         const button = document.getElementById("ps-checkout-btn");
-        if (!remoteUrl) {
-            showToast("Select a GitHub repository first.", "warning");
+        const rows = [...document.querySelectorAll("#ps-repo-links .ps-link-row[data-new='true']")];
+        const ready = rows.filter((row) => row.querySelector(".ps-link-repo").value && row.querySelector(".ps-link-workspace").value);
+        if (!ready.length) {
+            showToast("Choose a repository and a workspace in at least one row.", "warning");
             return;
         }
-        const rows = [...document.querySelectorAll("#ps-checkout-targets .ps-checkout-row")]
-            .filter((row) => row.querySelector(".ps-checkout-enabled")?.checked);
-        if (!rows.length) {
-            showToast("Choose at least one workspace folder.", "warning");
-            return;
-        }
-        const targets = rows.map((row) => ({
-            workspace_id: row.dataset.workspaceId,
-            path: row.querySelector(".ps-checkout-path")?.value.trim() || "",
-            run_as: row.querySelector(".ps-checkout-runas")?.value.trim() || null,
-        }));
         button.disabled = true;
-        if (status) status.textContent = "Checking out…";
-        try {
-            const res = await gitApi.checkout(remoteUrl, targets, projectId);
-            let failures = 0;
-            (res.results || []).forEach((result) => {
-                const row = rows.find((r) => r.dataset.workspaceId === result.workspace_id);
-                const box = row?.querySelector(".ps-checkout-result");
-                if (!box) return;
-                box.classList.remove("hidden");
+        let failures = 0;
+        for (const [index, row] of ready.entries()) {
+            if (status) status.textContent = `Checking out ${index + 1}/${ready.length}…`;
+            const box = row.querySelector(".ps-link-result");
+            const target = {
+                workspace_id: row.querySelector(".ps-link-workspace").value,
+                path: row.querySelector(".ps-link-path").value.trim(),
+                run_as: row.querySelector(".ps-link-runas").value.trim() || null,
+            };
+            try {
+                const res = await gitApi.checkout(row.querySelector(".ps-link-repo").value, [target], projectId);
+                const result = (res.results || [])[0] || { status: "error", error: "No result" };
                 const ok = ["cloned", "initialized", "exists"].includes(result.status);
                 if (!ok) failures += 1;
-                box.className = `ps-checkout-result w-full text-[11px] break-all ${ok ? "text-[var(--ide-success)]" : "text-[var(--ide-error)]"}`;
-                const labels = { cloned: "Cloned", initialized: `Checked out (${result.branch || "default branch"})`, exists: "Already checked out" };
+                box.classList.remove("hidden");
+                box.className = `ps-link-result text-[11px] break-all ${ok ? "text-[var(--ide-success)]" : "text-[var(--ide-error)]"}`;
+                const labels = { cloned: "Cloned", initialized: `Checked out (${result.branch || "default branch"})`, exists: "Already checked out, linked" };
                 box.textContent = ok
-                    ? `✓ ${labels[result.status]}: ${result.path}${result.message && result.status === "initialized" ? " — " + result.message : ""}`
+                    ? `✓ ${labels[result.status]}: ${result.path}`
                     : `✗ ${result.error || "Failed"}${result.hint ? " — " + result.hint : ""}`;
-            });
-            if (status) status.textContent = failures ? `${failures} failed` : "Done";
-            await this.renderLinkedRepositories(projectId, res.links || null);
-            eventBus.emit("workspace:changed");
-        } catch (error) {
-            if (status) status.textContent = "";
-            showToast(`Checkout failed: ${error.message}`, "error");
-        } finally {
-            button.disabled = false;
+                if (ok) {
+                    const linked = (res.links || []).find((l) => l.id === result.link_id);
+                    if (linked) {
+                        const replacement = this.buildLinkRow(linked);
+                        replacement.querySelector(".ps-link-result").replaceWith(box);
+                        row.replaceWith(replacement);
+                    }
+                }
+            } catch (error) {
+                failures += 1;
+                box.classList.remove("hidden");
+                box.className = "ps-link-result text-[11px] break-all text-[var(--ide-error)]";
+                box.textContent = `✗ ${error.message}`;
+            }
         }
+        if (status) status.textContent = failures ? `${failures} failed` : "Done";
+        button.disabled = false;
+        eventBus.emit("workspace:changed");
     },
 
     async loadGitHubRepositories(selectedUrl = "") {
@@ -547,6 +586,7 @@ export const projectsUIController = {
             }
             const data = await response.json();
             const repositories = data.repositories || [];
+            this.githubRepositories = repositories;
             container.replaceChildren();
             if (!repositories.length) {
                 container.textContent = "No repositories available for this GitHub account.";
@@ -576,7 +616,6 @@ export const projectsUIController = {
                         if (item !== checkbox) item.checked = false;
                     });
                     remoteInput.value = checkbox.checked ? checkbox.value : "";
-                    this.updateCheckoutDefaults();
                 });
                 container.appendChild(label);
             });

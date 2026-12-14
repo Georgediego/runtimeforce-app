@@ -799,22 +799,20 @@
                     </div>
                     <p class="text-[11px] text-[var(--ide-text-muted)] mt-1">Select one repository for this project. Access is provided by your linked GitHub account; no PAT is required.</p>
                 </div>
-                <div class="space-y-2 pt-2 border-t border-[var(--ide-border-subtle)]">
-                    <label class="block text-[var(--ide-text-muted)] font-bold">Linked repositories</label>
-                    <div id="ps-linked-repos" class="space-y-1 text-xs">
-                        <div class="text-[var(--ide-text-muted)]">No repositories linked yet.</div>
+                <div id="ps-repo-links-section" class="space-y-2 pt-2 border-t border-[var(--ide-border-subtle)]">
+                    <label class="block text-[var(--ide-text-muted)] font-bold">Repository links</label>
+                    <div class="hidden sm:grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-2 text-[11px] uppercase tracking-wider text-[var(--ide-text-muted)] px-1">
+                        <span>Repository</span><span></span><span>Workspace</span>
                     </div>
-                </div>
-                <div id="ps-checkout-section" class="space-y-2 pt-2 border-t border-[var(--ide-border-subtle)]">
-                    <label class="block text-[var(--ide-text-muted)] font-bold">Link and check out the selected repository</label>
-                    <div id="ps-checkout-targets" class="space-y-1.5 text-xs">
-                        <div class="text-[var(--ide-text-muted)]">Add a workspace to this project to check the repository out.</div>
-                    </div>
+                    <div id="ps-repo-links" class="space-y-1.5 text-xs"></div>
+                    <button id="ps-repo-link-add" type="button" class="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg border border-dashed border-[var(--ide-border-subtle)] text-[11px] font-bold text-[var(--ide-text-muted)] hover:text-[var(--ide-accent)] hover:border-[var(--ide-accent)] cursor-pointer">
+                        <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add link
+                    </button>
                     <div class="flex items-center gap-2">
                         <button id="ps-checkout-btn" type="button" class="px-3 py-1.5 bg-[var(--ide-accent)] text-black font-bold text-[11px] rounded-lg hover:brightness-110 cursor-pointer disabled:opacity-50">Link &amp; check out</button>
                         <span id="ps-checkout-status" class="text-[11px] text-[var(--ide-text-muted)]"></span>
                     </div>
-                    <p class="text-[11px] text-[var(--ide-text-muted)]">Pick a repository above, tick workspaces, repeat for other repositories: any repository can be linked to any workspaces of this project. Missing or empty folder: cloned. Existing folder: checked out around the files already there. SSH: optionally as another user.</p>
+                    <p class="text-[11px] text-[var(--ide-text-muted)]">Any repository can go to any workspace of this project. Missing or empty folder: cloned. Existing folder: checked out around the files already there. SSH: optionally as another user on the server. × on a linked row forgets the link; files stay.</p>
                 </div>
                 <div class="grid grid-cols-3 gap-2">
                     <div>

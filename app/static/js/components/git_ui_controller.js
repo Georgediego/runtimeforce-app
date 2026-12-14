@@ -125,7 +125,7 @@ export const gitUIController = {
                         (e) => `
                     <div class="git-file-item flex items-center justify-between p-1.5 text-xs hover:bg-[var(--ide-elevated)] rounded cursor-pointer border-b border-[var(--ide-border-subtle)]" data-path="${escapeHtml(e.path)}">
                         <span class="truncate text-[var(--ide-text-primary)] font-mono text-[11px]" title="${escapeHtml(e.path)}">${escapeHtml(e.path)}</span>
-                        <span class="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded ${this.getStatusBadgeClass(e.status)}">${escapeHtml(e.status)}</span>
+                        <span class="text-[11px] uppercase font-bold px-1.5 py-0.5 rounded ${this.getStatusBadgeClass(e.status)}">${escapeHtml(e.status)}</span>
                     </div>`
                     )
                     .join("");
@@ -252,7 +252,7 @@ export const gitUIController = {
                         (e) => `
                     <div class="flex items-center justify-between text-[11px] font-mono">
                         <span class="truncate">${e.path}</span>
-                        <span class="uppercase font-bold text-[9px]">${e.status}</span>
+                        <span class="uppercase font-bold text-[11px]">${e.status}</span>
                     </div>`
                     )
                     .join("");
