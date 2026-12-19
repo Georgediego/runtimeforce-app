@@ -134,6 +134,21 @@ CREATE TABLE IF NOT EXISTS model_scores (
     user_id TEXT DEFAULT 'anonymous',
     PRIMARY KEY (model_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS tool_outputs (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    project_id TEXT DEFAULT '',
+    session_id TEXT NOT NULL,
+    tool_call_id TEXT DEFAULT '',
+    tool_name TEXT NOT NULL,
+    arguments TEXT DEFAULT '',
+    content TEXT NOT NULL,
+    line_count INTEGER DEFAULT 0,
+    char_count INTEGER DEFAULT 0,
+    exit_code INTEGER,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_tool_outputs_session ON tool_outputs(user_id, session_id);
 CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id);
 CREATE INDEX IF NOT EXISTS idx_workspaces_active ON workspaces(is_active);
 CREATE INDEX IF NOT EXISTS idx_workspaces_user ON workspaces(user_id);

@@ -25,6 +25,8 @@ from app.repository.project_db_repository import ProjectDBRepository
 from app.repository.versioning_db_repository import VersioningDBRepository
 from app.repository.graph_db_repository import GraphDBRepository
 from app.repository.decision_db_repository import DecisionDBRepository
+from app.repository.tool_output_db_repository import ToolOutputDBRepository
+from app.services.memory.tool_output_store import ToolOutputStore
 from app.repository.embeddings_db_repository import EmbeddingsDBRepository
 
 # Workspace & Project Services
@@ -126,6 +128,8 @@ class ApplicationContainer:
         self.versioning_repo = VersioningDBRepository(self.db_manager)
         self.graph_repo = GraphDBRepository(self.db_manager)
         self.decision_repo = DecisionDBRepository(self.db_manager)
+        self.tool_output_repo = ToolOutputDBRepository(self.db_manager)
+        self.tool_output_store = ToolOutputStore(self.tool_output_repo)
         
         self.local_embedding_service = LocalEmbeddingService()
         self.embeddings_repo = EmbeddingsDBRepository(self.db_manager, embedding_engine=self.local_embedding_service)
@@ -217,6 +221,7 @@ class ApplicationContainer:
             llm_router=self.llm_router,
             quota_tracker=self.quota_tracker,
             usage_meter=UsageMeter(path=os.path.join(os.path.dirname(self.db_manager.db_path), "usage_meter.json")),
+            tool_output_store=self.tool_output_store,
         )
         
         self.register(EventBus, self.event_bus, name="event_bus")

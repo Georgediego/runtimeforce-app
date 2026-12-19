@@ -24,6 +24,8 @@ from app.tools.desktop_control_service import desktop_control_service
 from app.services.memory.token_estimator import estimate_tokens
 from app.services.memory import memory_retrieval_service as memory_retrieval
 from app.services.memory import memory_tools as memory_tool_module
+from app.services.memory import tool_output_store as tool_output_module
+from app.services.memory.tool_output_store import OUTPUT_ID_KEY, ToolOutputStore
 from app.services.llm.task_profile import (
     FAILED_STEPS_TO_ESCALATE, MAX_ESCALATIONS, output_cap, plan_context, profile_task, reprofile_step,
 )
@@ -129,6 +131,7 @@ class AgentLoopCoordinator:
         usage_meter: Optional[UsageMeter] = None,
         quota_tracker: Optional[Any] = None,
         route_telemetry: Optional[RouteTelemetry] = None,
+        tool_output_store: Optional[ToolOutputStore] = None,
     ):
         self._quota_tracker = quota_tracker
         self._telemetry = route_telemetry or RouteTelemetry()
@@ -150,6 +153,8 @@ class AgentLoopCoordinator:
 
         self._model_request_limits: Dict[str, int] = {}
         self._memory_backfilled_sessions: set[str] = set()
+        # Lossless context: full tool outputs live here; the prompt holds references.
+        self._tool_output_store = tool_output_store or ToolOutputStore()
 
     def _persist_chat_message_memory(
         self, message_id: int, session_id: str, user_id: str,
@@ -304,6 +309,50 @@ class AgentLoopCoordinator:
             {"trust": "untrusted_data", "tool": tool_name, "result": result},
             ensure_ascii=False,
         )
+
+    def _output_store(self) -> ToolOutputStore:
+        store = getattr(self, "_tool_output_store", None)
+        if store is None:
+            store = ToolOutputStore()
+            self._tool_output_store = store
+        return store
+
+    def _tool_result_message(
+        self, *, tool_id: str, tool_name: str, result: Any, arguments: str,
+        session_id: str, user_id: str, project_id: str,
+    ) -> Dict[str, Any]:
+        """Tool message for the agent history; the full output is stored for later recall."""
+        message: Dict[str, Any] = {
+            "role": "tool", "tool_call_id": tool_id,
+            "content": self._untrusted_tool_content(tool_name, result),
+        }
+        if tool_name == tool_output_module.RECALL_TOOL_NAME:
+            return message  # a recall is a view of an output that is already stored
+        record = self._output_store().save(
+            user_id=user_id, project_id=project_id, session_id=session_id,
+            tool_call_id=str(tool_id), tool_name=tool_name, arguments=arguments, result=result,
+        )
+        if record is not None:
+            # Process-local marker; _prune_messages_for_model removes it before any request.
+            message[OUTPUT_ID_KEY] = record
+        return message
+
+    @staticmethod
+    def _compact_tool_content(message: Dict[str, Any], record: Optional[Dict[str, Any]],
+                              preview_chars: int, fallback_note: str) -> bool:
+        """Shrink one tool message in place. Stored outputs become a recallable reference."""
+        content = message.get("content")
+        if not isinstance(content, str):
+            return False
+        if record is not None:
+            for chars in (preview_chars, 0):
+                candidate = tool_output_module.reference_content(record, chars)
+                if len(candidate) < len(content):
+                    message["content"] = candidate
+                    return True
+            return False
+        message["content"] = content[:preview_chars] + fallback_note + content[-preview_chars:]
+        return True
 
     @staticmethod
     def _format_tool_call_for_history(call: Dict[str, Any], fallback_id: str) -> Dict[str, Any]:
@@ -874,6 +923,12 @@ class AgentLoopCoordinator:
     ) -> tuple[List[Dict[str, Any]], int, int, int]:
         """Prune obsolete history and context while preserving the active task and current-iteration tool results."""
         prepared = [dict(message) for message in messages]
+        # Stored-output records ride along in memory only; never in a request or its estimate.
+        stored_records: Dict[int, Dict[str, Any]] = {}
+        for message in prepared:
+            record = message.pop(OUTPUT_ID_KEY, None)
+            if isinstance(record, dict) and record.get("id"):
+                stored_records[id(message)] = record
         limit = self._request_limit_for_model(model_id, provider)
         estimate = self._estimate_request_tokens(prepared, tools)
         # Reserve enough room for a useful completion; 512 tokens was too small
@@ -909,9 +964,11 @@ class AgentLoopCoordinator:
                 content = message.get("content")
                 if not isinstance(content, str) or len(content) <= 1200:
                     continue
-                message["content"] = (
-                    content[:600] + "\n[Earlier tool output compacted to fit model context.]\n" + content[-600:]
-                )
+                if not self._compact_tool_content(
+                    message, stored_records.get(id(message)), 600,
+                    "\n[Earlier tool output compacted to fit model context.]\n",
+                ):
+                    continue
                 removed += 1
                 estimate = self._estimate_request_tokens(prepared, tools)
                 if estimate <= input_budget:
@@ -954,11 +1011,11 @@ class AgentLoopCoordinator:
                 content = prepared[index].get("content")
                 if not isinstance(content, str) or len(content) <= 500:
                     continue
-                prepared[index]["content"] = (
-                    content[:240]
-                    + "\\n[Earlier tool result compacted; inspect workspace before repeating actions.]\\n"
-                    + content[-240:]
-                )
+                if not self._compact_tool_content(
+                    prepared[index], stored_records.get(id(prepared[index])), 240,
+                    "\\n[Earlier tool result compacted; inspect workspace before repeating actions.]\\n",
+                ):
+                    continue
                 removed += 1
                 estimate = self._estimate_request_tokens(prepared, tools)
         if estimate > input_budget:
@@ -970,9 +1027,23 @@ class AgentLoopCoordinator:
                 content = message.get("content")
                 if not isinstance(content, str) or len(content) <= 500:
                     continue
-                message["content"] = content[:180] + "\\n[Earlier tool result compacted.]\\n" + content[-180:]
+                if not self._compact_tool_content(
+                    message, stored_records.get(id(message)), 180, "\\n[Earlier tool result compacted.]\\n",
+                ):
+                    continue
                 removed += 1
                 estimate = self._estimate_request_tokens(prepared, tools)
+        # Last lossless tier: stored outputs keep only their reference line.
+        if estimate > input_budget:
+            for message in prepared:
+                if estimate <= input_budget:
+                    break
+                record = stored_records.get(id(message))
+                if message.get("role") != "tool" or record is None:
+                    continue
+                if self._compact_tool_content(message, record, 0, ""):
+                    removed += 1
+                    estimate = self._estimate_request_tokens(prepared, tools)
 
         return prepared, estimate, limit, removed
 
@@ -1321,6 +1392,9 @@ class AgentLoopCoordinator:
         if allowed_tools and not desktop_task_requested and not browser_vision_task_requested and self._graph_memory:
             # R7.6 pull tools: the agent can ask for more memory than the small injected pack.
             allowed_tools = [*allowed_tools, *memory_tool_module.MANIFEST]
+        if allowed_tools:
+            # Lossless context: shortened tool outputs are read back on demand.
+            allowed_tools = [*allowed_tools, *tool_output_module.MANIFEST]
         requires_tool_calling = bool(allowed_tools)
 
         strict_enabled = self._resolve_strict_whitelist(enabled_models, user_id, strategy_upper)
@@ -1907,6 +1981,7 @@ class AgentLoopCoordinator:
             agent_messages.append(cap_history_message({"role": m["role"], "content": m["content"]}))
         usage_task_id = f"{session_id}:{time.time_ns()}"
         memory_tool_usage: Dict[str, int] = {"calls": 0, "tokens": 0}
+        recall_calls = 0
         task_stats = self._task_stats.setdefault(session_id, {})
         task_stats.update({"limit_errors": 0, "attempts": 0,
                            "route_ms": float(getattr(self._llm_router, "last_route_ms", 0.0) or 0.0)})
@@ -2598,7 +2673,9 @@ class AgentLoopCoordinator:
                 tool_name = str(call.get("name") or "").strip()
                 if not tool_name:
                     continue
-                total_tool_executions += 1
+                if tool_name != tool_output_module.RECALL_TOOL_NAME:
+                    # Reading stored output back is not a new action; it has its own cap.
+                    total_tool_executions += 1
                 tool_execution_counts[tool_name] = tool_execution_counts.get(tool_name, 0) + 1
                 args_raw = call.get("arguments", {})
                 if isinstance(args_raw, str):
@@ -2630,11 +2707,11 @@ class AgentLoopCoordinator:
                             "tool_name": tool_name,
                             "result": cached_json,
                         }
-                        agent_messages.append({
-                            "role": "tool",
-                            "tool_call_id": tool_id,
-                            "content": self._untrusted_tool_content(tool_name, cached_command_result),
-                        })
+                        agent_messages.append(self._tool_result_message(
+                            tool_id=tool_id, tool_name=tool_name, result=cached_command_result,
+                            arguments=json.dumps(guard_args, ensure_ascii=False),
+                            session_id=session_id, user_id=user_id, project_id=project_id,
+                        ))
                         continue
                     if tool_execution_counts[tool_name] > 5:
                         error_text = "Stopped: reached the limit of 5 shell commands per run. Results are saved; you can continue from the last verified step."
@@ -2694,7 +2771,21 @@ class AgentLoopCoordinator:
                         else 45.0 if tool_name in ("desktop_screenshot", "desktop_record_start", "desktop_record_stop", "browser_launch", "browser_navigate", "browser_screenshot")
                         else 30.0
                     )
-                    if tool_name in memory_tool_module.MEMORY_TOOL_NAMES:
+                    if tool_name == tool_output_module.RECALL_TOOL_NAME:
+                        recall_calls += 1
+                        if recall_calls > tool_output_module.RECALL_TASK_CALLS:
+                            recall_result = {
+                                "success": False, "error_code": "RECALL_BUDGET",
+                                "error": "recall_output limit for this task is used up; continue with what you have.",
+                            }
+                        else:
+                            recall_result = self._output_store().recall(guard_args, user_id, session_id)
+
+                        async def _recall_done(value=recall_result):
+                            return value
+
+                        tool_task = asyncio.create_task(_recall_done())
+                    elif tool_name in memory_tool_module.MEMORY_TOOL_NAMES:
                         tool_task = asyncio.create_task(self._run_memory_tool(
                             tool_name, guard_args, session_id, user_id, project_id, memory_tool_usage,
                         ))
@@ -2785,7 +2876,8 @@ class AgentLoopCoordinator:
                 if tool_name == "execute_command" and cmd_str:
                     command_signature = hashlib.sha256(cmd_str.strip().encode("utf-8")).hexdigest()
                     executed_command_results[command_signature] = public_result
-                if tool_name not in memory_tool_module.MEMORY_TOOL_NAMES:  # memory must not feed on itself
+                if (tool_name not in memory_tool_module.MEMORY_TOOL_NAMES
+                        and tool_name != tool_output_module.RECALL_TOOL_NAME):  # memory must not feed on itself
                     self._persist_tool_result_memory(
                         session_id=session_id, user_id=user_id, project_id=project_id,
                         tool_id=str(tool_id), tool_name=tool_name,
@@ -2798,10 +2890,10 @@ class AgentLoopCoordinator:
                     "result": json.dumps(public_result, ensure_ascii=False)
                 }
 
-                agent_messages.append({
-                    "role": "tool", "tool_call_id": tool_id,
-                    "content": self._untrusted_tool_content(tool_name, public_result),
-                })
+                agent_messages.append(self._tool_result_message(
+                    tool_id=tool_id, tool_name=tool_name, result=public_result, arguments=arguments_json,
+                    session_id=session_id, user_id=user_id, project_id=project_id,
+                ))
                 step_tool_count += 1
                 step_tool_failures += 0 if succeeded else 1
                 step_tool_texts.append(json.dumps(public_result, ensure_ascii=False)[:20000])

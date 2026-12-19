@@ -284,6 +284,7 @@ class ConversationDBRepository:
         conn.execute("DELETE FROM session_traces WHERE session_id=?", (session_id,))
         conn.execute("DELETE FROM session_tools WHERE session_id=?", (session_id,))
         conn.execute("DELETE FROM session_terminal WHERE session_id=?", (session_id,))
+        conn.execute("DELETE FROM tool_outputs WHERE session_id=?", (session_id,))
         conn.execute("DELETE FROM messages WHERE session_id=?", (session_id,))
         conn.execute("DELETE FROM sessions WHERE id=?", (session_id,))
         conn.commit()
