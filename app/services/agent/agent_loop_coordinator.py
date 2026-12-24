@@ -38,6 +38,12 @@ from app.services.agent.execution_claim_verifier import (
 )
 
 MAX_CONTINUATION_NUDGES = 3
+# Local-only key on tool messages: the graph node that holds the complete output.
+OUTPUT_REF_KEY = "rf_output_ref"
+_KEY_OUTPUT_LINE = re.compile(
+    r"error|exception|traceback|fail|fatal|denied|refused|not found|exit[ _]?code|returncode|warning",
+    re.IGNORECASE,
+)
 # Endings like "Переходим к шагу 2... Выполняю..." / "Now I'll run the tests." with no tool call.
 PENDING_ACTION_PATTERNS = (
     r"\b(выполняю|приступаю|запускаю|перехожу|переходим|продолжаю|начинаю|подключаюсь|"
@@ -231,10 +237,13 @@ class AgentLoopCoordinator:
     def _persist_tool_result_memory(
         self, session_id: str, user_id: str, project_id: str,
         tool_id: str, tool_name: str, arguments: str, result: Dict[str, Any],
-    ) -> None:
-        """Persist tool outcomes so later turns can retrieve verified actions and errors."""
+    ) -> Optional[str]:
+        """Persist tool outcomes so later turns can retrieve verified actions and errors.
+
+        Returns the graph node id that holds the complete result, or None.
+        """
         if not self._graph_memory:
-            return
+            return None
         try:
             session_key = hashlib.sha256(
                 f"{user_id}:{project_id}:{session_id}".encode("utf-8")
@@ -273,8 +282,10 @@ class AgentLoopCoordinator:
                     text_for_search=f"Conversation {session_id}",
                 )
             self._graph_memory.link_entities(session_node_id, node_id, "CONTAINS")
+            return node_id
         except Exception:
             logger.exception("Failed to persist tool result in Graph Memory: tool=%s", tool_name)
+        return None
 
     @staticmethod
     def _resolve_candidate_stream_output(
@@ -296,6 +307,44 @@ class AgentLoopCoordinator:
         function = dict(tool["function"])
         function["parameters"] = {**params, "properties": {k: v for k, v in props.items() if k != "workspace"}}
         return {**tool, "function": function}
+
+    @staticmethod
+    def _compact_tool_text(original: str, keep: int, note: str, output_ref: Optional[str] = None) -> str:
+        """Shrink a tool message for the prompt without losing the way back to the full output.
+
+        Keeps the head and tail, surfaces a few diagnostic lines from the cut middle,
+        and, when the complete output is stored locally, says how to read it again.
+        """
+        original = str(original or "")
+        if len(original) <= keep * 2 + 16:
+            return original
+        middle = original[keep:-keep]
+        try:  # the envelope is JSON, so real lines live inside escaped strings
+            decoded = json.loads(original)
+            middle_text = json.dumps(decoded.get("result", decoded), ensure_ascii=False, indent=0) \
+                if isinstance(decoded, dict) else middle
+            middle_text = middle_text.replace("\\n", "\n")
+        except (ValueError, TypeError):
+            middle_text = middle.replace("\\n", "\n")
+        head, tail = original[:keep], original[-keep:]
+        key_lines: List[str] = []
+        for line in middle_text.splitlines():
+            line = line.strip()
+            if not line or not _KEY_OUTPUT_LINE.search(line) or line in head or line in tail:
+                continue
+            key_lines.append(line[:160])
+            if len(key_lines) >= 3:
+                break
+        parts = [head, f"\n[{note}]\n"]
+        if key_lines:
+            parts.append("Key lines from the cut part:\n" + "\n".join(key_lines) + "\n")
+        parts.append(tail)
+        if output_ref:
+            parts.append(
+                f'\n[Full output is stored locally: call recall_output with ref="{output_ref}" '
+                "and a grep pattern or a line range instead of repeating the action.]"
+            )
+        return "".join(parts)
 
     @staticmethod
     def _untrusted_tool_content(tool_name: str, result: Any) -> str:
@@ -648,9 +697,11 @@ class AgentLoopCoordinator:
         self, tool_name: str, args: Dict[str, Any], session_id: str, user_id: str, project_id: str,
         usage: Dict[str, int],
     ) -> Dict[str, Any]:
-        """memory_search / memory_expand with per-task caps (calls and tokens)."""
+        """memory_search / memory_expand / recall_output with per-task caps (calls and tokens)."""
         if not self._graph_memory:
             return {"success": False, "error": "Memory is not available in this session."}
+        if tool_name == "recall_output":
+            return await self._run_recall_tool(args, session_id, user_id, project_id, usage)
         if usage["calls"] >= memory_tool_module.TASK_CALLS or usage["tokens"] >= memory_tool_module.TASK_TOKENS:
             return {"success": False, "error_code": "MEMORY_TOOL_BUDGET",
                     "error": "Memory lookup budget for this task is used up; continue with what you have."}
@@ -668,6 +719,33 @@ class AgentLoopCoordinator:
         usage["tokens"] += int(result.get("tokens") or 0)
         logger.info("[AgentCoordinator] MEMORY TOOL %s session=%s tokens=%s calls=%s",
                     tool_name, session_id, result.get("tokens"), usage["calls"])
+        return result
+
+    async def _run_recall_tool(
+        self, args: Dict[str, Any], session_id: str, user_id: str, project_id: str, usage: Dict[str, int],
+    ) -> Dict[str, Any]:
+        """Read back a stored tool output; its own budget, so recall never starves memory_search."""
+        calls, tokens = usage.get("recall_calls", 0), usage.get("recall_tokens", 0)
+        if calls >= memory_tool_module.RECALL_TASK_CALLS or tokens >= memory_tool_module.RECALL_TASK_TOKENS:
+            return {"success": False, "error_code": "RECALL_BUDGET",
+                    "error": "Stored-output budget for this task is used up; continue with what you have."}
+        tools = memory_tool_module.MemoryTools(self._graph_memory.embeddings_repo, self._graph_memory.graph_repo)
+
+        def as_int(value: Any) -> Optional[int]:
+            try:
+                return int(value) if value not in (None, "") else None
+            except (TypeError, ValueError):
+                return None
+
+        result = await asyncio.to_thread(
+            tools.recall, str(args.get("ref") or ""), project_id, user_id, session_id,
+            str(args.get("grep") or "") or None, as_int(args.get("start_line")), as_int(args.get("end_line")),
+            min(memory_tool_module.RECALL_CALL_TOKENS, memory_tool_module.RECALL_TASK_TOKENS - tokens),
+        )
+        usage["recall_calls"] = calls + 1
+        usage["recall_tokens"] = tokens + int(result.get("tokens") or 0)
+        logger.info("[AgentCoordinator] RECALL OUTPUT session=%s tokens=%s calls=%s",
+                    session_id, result.get("tokens"), usage["recall_calls"])
         return result
 
     def _repack_memory_for_candidate(
@@ -874,6 +952,18 @@ class AgentLoopCoordinator:
     ) -> tuple[List[Dict[str, Any]], int, int, int]:
         """Prune obsolete history and context while preserving the active task and current-iteration tool results."""
         prepared = [dict(message) for message in messages]
+        # Output references are local bookkeeping: never sent, never counted.
+        output_refs: Dict[int, str] = {}
+        full_contents: Dict[int, str] = {}
+        for message in prepared:
+            ref = message.pop(OUTPUT_REF_KEY, None)
+            if ref:
+                output_refs[id(message)] = str(ref)
+
+        def compact_tool(message: Dict[str, Any], keep: int, note: str) -> None:
+            original = full_contents.setdefault(id(message), str(message.get("content") or ""))
+            message["content"] = self._compact_tool_text(original, keep, note, output_refs.get(id(message)))
+
         limit = self._request_limit_for_model(model_id, provider)
         estimate = self._estimate_request_tokens(prepared, tools)
         # Reserve enough room for a useful completion; 512 tokens was too small
@@ -909,9 +999,7 @@ class AgentLoopCoordinator:
                 content = message.get("content")
                 if not isinstance(content, str) or len(content) <= 1200:
                     continue
-                message["content"] = (
-                    content[:600] + "\n[Earlier tool output compacted to fit model context.]\n" + content[-600:]
-                )
+                compact_tool(message, 600, "Earlier tool output compacted to fit model context.")
                 removed += 1
                 estimate = self._estimate_request_tokens(prepared, tools)
                 if estimate <= input_budget:
@@ -954,10 +1042,9 @@ class AgentLoopCoordinator:
                 content = prepared[index].get("content")
                 if not isinstance(content, str) or len(content) <= 500:
                     continue
-                prepared[index]["content"] = (
-                    content[:240]
-                    + "\\n[Earlier tool result compacted; inspect workspace before repeating actions.]\\n"
-                    + content[-240:]
+                compact_tool(
+                    prepared[index], 240,
+                    "Earlier tool result compacted; inspect workspace before repeating actions.",
                 )
                 removed += 1
                 estimate = self._estimate_request_tokens(prepared, tools)
@@ -970,7 +1057,7 @@ class AgentLoopCoordinator:
                 content = message.get("content")
                 if not isinstance(content, str) or len(content) <= 500:
                     continue
-                message["content"] = content[:180] + "\\n[Earlier tool result compacted.]\\n" + content[-180:]
+                compact_tool(message, 180, "Earlier tool result compacted.")
                 removed += 1
                 estimate = self._estimate_request_tokens(prepared, tools)
 
@@ -1321,6 +1408,9 @@ class AgentLoopCoordinator:
         if allowed_tools and not desktop_task_requested and not browser_vision_task_requested and self._graph_memory:
             # R7.6 pull tools: the agent can ask for more memory than the small injected pack.
             allowed_tools = [*allowed_tools, *memory_tool_module.MANIFEST]
+        if allowed_tools and self._graph_memory:
+            # Shortened tool output always points at recall_output, so it must stay callable.
+            allowed_tools = [*allowed_tools, *memory_tool_module.RECALL_MANIFEST]
         requires_tool_calling = bool(allowed_tools)
 
         strict_enabled = self._resolve_strict_whitelist(enabled_models, user_id, strategy_upper)
@@ -2785,8 +2875,9 @@ class AgentLoopCoordinator:
                 if tool_name == "execute_command" and cmd_str:
                     command_signature = hashlib.sha256(cmd_str.strip().encode("utf-8")).hexdigest()
                     executed_command_results[command_signature] = public_result
+                output_ref = None
                 if tool_name not in memory_tool_module.MEMORY_TOOL_NAMES:  # memory must not feed on itself
-                    self._persist_tool_result_memory(
+                    output_ref = self._persist_tool_result_memory(
                         session_id=session_id, user_id=user_id, project_id=project_id,
                         tool_id=str(tool_id), tool_name=tool_name,
                         arguments=arguments_json, result=public_result,
@@ -2798,10 +2889,13 @@ class AgentLoopCoordinator:
                     "result": json.dumps(public_result, ensure_ascii=False)
                 }
 
-                agent_messages.append({
+                tool_message = {
                     "role": "tool", "tool_call_id": tool_id,
                     "content": self._untrusted_tool_content(tool_name, public_result),
-                })
+                }
+                if output_ref:
+                    tool_message[OUTPUT_REF_KEY] = output_ref
+                agent_messages.append(tool_message)
                 step_tool_count += 1
                 step_tool_failures += 0 if succeeded else 1
                 step_tool_texts.append(json.dumps(public_result, ensure_ascii=False)[:20000])

@@ -8,7 +8,8 @@ have per-call token caps; the coordinator enforces per-task caps.
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List
+import re
+from typing import Any, Dict, List, Optional
 
 from app.services.memory import memory_retrieval_service as retrieval
 from app.services.memory.token_estimator import estimate_tokens
@@ -17,7 +18,12 @@ SEARCH_CALL_TOKENS = 600
 EXPAND_CALL_TOKENS = 1200
 TASK_CALLS = 6
 TASK_TOKENS = 3000
-MEMORY_TOOL_NAMES = ("memory_search", "memory_expand")
+RECALL_CALL_TOKENS = 2000
+RECALL_TASK_CALLS = 12
+RECALL_TASK_TOKENS = 16000
+RECALL_MAX_GREP_MATCHES = 60
+MEMORY_TOOL_NAMES = ("memory_search", "memory_expand", "recall_output")
+RECALL_FIELDS = ("stdout", "output", "content", "stderr", "error", "message", "diff", "text")
 
 MANIFEST = [
     {"type": "function", "function": {
@@ -32,6 +38,48 @@ MANIFEST = [
         "parameters": {"type": "object", "properties": {"node_id": {"type": "string"}}, "required": ["node_id"]},
     }},
 ]
+
+# Offered whenever memory exists: shortened tool output points at it.
+RECALL_MANIFEST = [
+    {"type": "function", "function": {
+        "name": "recall_output",
+        "description": "Read a shortened tool output by its ref, filtered by grep regex or a line range; "
+                       "use it instead of repeating the command.",
+        "parameters": {"type": "object", "properties": {
+            "ref": {"type": "string"}, "grep": {"type": "string"},
+            "start_line": {"type": "integer"}, "end_line": {"type": "integer"},
+        }, "required": ["ref"]},
+    }},
+]
+
+
+def output_lines(result_json: str) -> List[str]:
+    """Readable lines of a stored tool result (its text fields first, else the JSON)."""
+    try:
+        result = json.loads(result_json or "")
+    except (ValueError, TypeError):
+        return str(result_json or "").splitlines()
+    if isinstance(result, dict):
+        chunks = []
+        for field in RECALL_FIELDS:
+            value = result.get(field)
+            if isinstance(value, str) and value.strip():
+                chunks.append(value if len(chunks) == 0 else f"--- {field} ---\n{value}")
+        if chunks:
+            return "\n".join(chunks).splitlines()
+    return json.dumps(result, ensure_ascii=False, indent=1).splitlines()
+
+
+def _fit(lines: List[str], budget: int) -> tuple[List[str], bool]:
+    """Keep whole lines that fit the token budget."""
+    kept, used = [], 0
+    for line in lines:
+        cost = estimate_tokens(line) + 1
+        if used + cost > budget:
+            return kept, True
+        kept.append(line)
+        used += cost
+    return kept, False
 
 
 class MemoryTools:
@@ -96,4 +144,45 @@ class MemoryTools:
         return {"success": True, "id": node["id"], "type": node.get("node_type"), "label": node.get("label"),
                 "text": text + ("\n[truncated to the memory_expand cap]" if truncated else ""),
                 "related": [{"id": r[0], "label": str(r[1])[:120]} for r in neighbours],
+                "tokens": estimate_tokens(text)}
+
+    def recall(self, ref: str, project_id: str, user_id: str, session_id: str,
+               grep: Optional[str] = None, start_line: Optional[int] = None, end_line: Optional[int] = None,
+               budget: int = RECALL_CALL_TOKENS) -> Dict[str, Any]:
+        """Lossless read-back of a stored tool output, sliced by regex or line range."""
+        conn = self.graph_repo.db.get_connection()
+        row = conn.execute(
+            """
+            SELECT id, attributes_json FROM graph_nodes
+            WHERE id=? AND project_id=? AND user_id=? AND node_type IN ('ToolResult', 'ToolError')
+              AND json_extract(attributes_json, '$.session_id')=?
+            """, (str(ref or ""), project_id, user_id, session_id)).fetchone()
+        if not row:
+            return {"success": False, "error": "No stored tool output with this ref in this chat."}
+        attrs = json.loads(row[1] or "{}")
+        lines = output_lines(str(attrs.get("result") or ""))
+        total = len(lines)
+        header = {"success": True, "ref": row[0], "tool": attrs.get("tool_name"), "total_lines": total}
+        if grep:
+            try:
+                pattern = re.compile(str(grep), re.IGNORECASE)
+            except re.error as exc:
+                return {"success": False, "error": f"Invalid grep pattern: {exc}"}
+            matches = [f"{number}: {line}" for number, line in enumerate(lines, start=1) if pattern.search(line)]
+            selected, cut = _fit(matches[:RECALL_MAX_GREP_MATCHES], budget)
+            text = "\n".join(selected)
+            more = len(matches) - len(selected)
+            return {**header, "matches": len(matches), "text": text or "No matching lines.",
+                    "note": f"{more} more matching lines; narrow the pattern or use a line range." if more > 0 else "",
+                    "tokens": estimate_tokens(text)}
+        start = max(1, int(start_line or 1))
+        end = min(total, int(end_line or total)) if total else 0
+        if total and start > total:
+            return {**header, "text": "", "error": f"start_line is beyond the last line ({total})."}
+        window = [f"{number}: {lines[number - 1]}" for number in range(start, end + 1)]
+        selected, cut = _fit(window, budget)
+        last = start + len(selected) - 1
+        text = "\n".join(selected)
+        return {**header, "start_line": start, "end_line": last, "text": text,
+                "note": f"Continue with start_line={last + 1}." if cut else "",
                 "tokens": estimate_tokens(text)}
