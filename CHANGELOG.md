@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Added
+- Lossless context compaction, step 1: when a tool output has to be shortened to fit a model's context, the prompt keeps its head and tail, up to three diagnostic lines from the cut part (errors, exit codes, warnings) and a `ref` to the complete output, which stays in the local encrypted memory. New agent tool `recall_output(ref, grep | start_line/end_line)` reads the needed part back (per-call and per-task token caps, scoped to the chat), so the agent no longer repeats a command to see output it already had. Works the same for every provider; the bookkeeping key never reaches a provider request.
+
 ## [2.3.0] - 2026-12-15
 
 ### Added
