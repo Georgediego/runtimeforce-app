@@ -245,3 +245,8 @@ body, body.h-screen { background-image: none !important; background-color: var(-
   border-radius: var(--radius-lg) !important;
   box-shadow: none !important;
 }
+
+/* Tints written as accent/opacity utilities (Tailwind cannot apply opacity to var() colours). */
+[class*="bg-[var(--ide-accent)]/"] { background-color: var(--color-accent-subtle) !important; }
+[class*="border-[var(--ide-accent)]/"] { border-color: var(--color-border-strong) !important; }
+[class*="bg-[var(--ide-error)]/"] { background-color: var(--color-danger-subtle) !important; }
