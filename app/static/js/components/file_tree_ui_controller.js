@@ -67,7 +67,7 @@ export const fileTreeUIController = {
                     <i data-lucide="chevron-right" class="w-3 h-3 text-[var(--ide-text-muted)] tree-chevron transition-transform duration-150"></i>
                     <i data-lucide="${(ws.type || "local") === "ssh" ? "server" : "hard-drive"}" class="w-3.5 h-3.5 text-[var(--ide-accent)]"></i>
                     <span class="text-xs font-bold truncate">${esc(ws.name || workspaceTarget(ws))}</span>
-                    <span class="text-[11px] font-mono font-bold px-1 rounded bg-[var(--ide-accent)]/10 text-[var(--ide-accent)] uppercase">${esc((ws.type || "local").toUpperCase())}</span>
+                    <span class="text-xs font-mono font-bold px-1 rounded bg-[var(--ide-accent)]/10 text-[var(--ide-accent)]">${esc((ws.type || "local").toUpperCase())}</span>
                     ${ws.is_active ? '<span class="text-[11px] font-bold text-[var(--ide-success)]">PRIMARY</span>' : ""}
                 </div>
                 <div class="tree-ws-children hidden pl-3"></div>

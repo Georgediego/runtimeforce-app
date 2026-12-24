@@ -5,28 +5,28 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>RuntimeForce | Personal AI Operator</title>
     <link rel="icon" type="image/png" href="/static/favicon.png">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-    <link rel="stylesheet" href="/static/css/main.css?v={{ app_version }}-sidebar-memory-2">
-    <link rel="stylesheet" href="/static/css/agent-graph.css?v={{ app_version }}-bug-reports-3">
-    <link rel="stylesheet" href="/static/css/redesign.css?v={{ app_version }}-redesign-1">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-python.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-javascript.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-typescript.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-bash.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-json.min.js"></script>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css">
-    <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs/loader.min.js"></script>
+    <!-- All assets are local: the IDE must work offline (scripts/build_assets.sh). -->
+    <link rel="stylesheet" href="/static/css/tailwind.css?v={{ app_version }}">
+    <script src="/static/vendor/lucide.min.js?v={{ app_version }}"></script>
+    <script src="/static/vendor/marked.min.js?v={{ app_version }}"></script>
+    <link rel="stylesheet" href="/static/css/main.css?v={{ app_version }}">
+    <link rel="stylesheet" href="/static/css/agent-graph.css?v={{ app_version }}">
+    <link rel="stylesheet" href="/static/css/redesign.css?v={{ app_version }}">
+    <link rel="stylesheet" href="/static/vendor/prism/prism-tomorrow.min.css">
+    <link rel="stylesheet" href="/static/vendor/xterm/xterm.css">
+    <link rel="stylesheet" href="/static/css/tokens.css?v={{ app_version }}">
+    <link rel="stylesheet" href="/static/css/rf-ui.css?v={{ app_version }}">
+    <script src="/static/vendor/prism/prism.js"></script>
+    <script src="/static/vendor/prism/components/prism-python.min.js"></script>
+    <script src="/static/vendor/prism/components/prism-javascript.min.js"></script>
+    <script src="/static/vendor/prism/components/prism-typescript.min.js"></script>
+    <script src="/static/vendor/prism/components/prism-bash.min.js"></script>
+    <script src="/static/vendor/prism/components/prism-json.min.js"></script>
+    <script src="/static/vendor/xterm/xterm.js"></script>
+    <script src="/static/vendor/xterm/xterm-addon-fit.js"></script>
+    <script src="/static/vendor/monaco/vs/loader.js"></script>
     <script>
-        require.config({ paths: { 'vs': 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs' }});
+        require.config({ paths: { 'vs': '/static/vendor/monaco/vs' }});
     </script>
 </head>
 <body class="h-screen flex flex-col">
@@ -96,7 +96,7 @@
                     <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--ide-accent)]/10 text-[var(--ide-accent)]">
                         <i data-lucide="shield-check" class="w-4 h-4"></i>
                     </span>
-                    <span class="text-[11px] font-bold tracking-[0.16em] uppercase text-[var(--ide-text-secondary)]">One RuntimeForce account</span>
+                    <span class="text-xs font-bold text-[var(--ide-text-secondary)]">One RuntimeForce account</span>
                 </div>
                 <p class="text-xs text-[var(--ide-text-secondary)] leading-relaxed">
                     Sign in once on RuntimeForce to verify your <span class="font-semibold text-[var(--ide-text-primary)]">account and plan</span>. The app needs this connection to run tasks.
@@ -159,7 +159,7 @@
 
             <div id="left-panel-sessions" class="left-panel-content flex-1 flex flex-col overflow-hidden">
                 <div class="px-4 py-2.5 flex items-center justify-between">
-                    <span class="text-[11px] uppercase tracking-widest font-bold text-[var(--ide-text-muted)]">Sessions</span>
+                    <span class="text-xs font-bold text-[var(--ide-text-muted)]">Sessions</span>
                     <div class="flex gap-2">
                         <button type="button" id="refresh-sessions-btn" aria-label="Refresh sessions" title="Refresh sessions" class="text-[var(--ide-text-muted)] hover:text-[var(--ide-text-primary)] cursor-pointer"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i></button>
                         <button type="button" id="new-chat-btn" aria-label="New session" title="New session" class="text-[var(--ide-text-muted)] hover:text-[var(--ide-text-primary)] cursor-pointer"><i data-lucide="plus" class="w-3.5 h-3.5"></i></button>
@@ -170,7 +170,7 @@
 
             <div id="left-panel-projects" class="left-panel-content hidden flex-1 flex flex-col overflow-hidden">
                 <div class="px-4 py-2.5 flex items-center justify-between">
-                    <span class="text-[11px] uppercase tracking-widest font-bold text-[var(--ide-text-muted)]">Projects</span>
+                    <span class="text-xs font-bold text-[var(--ide-text-muted)]">Projects</span>
                     <div class="flex gap-2">
                         <button type="button" id="refresh-projects-btn" aria-label="Refresh projects" title="Refresh projects" class="text-[var(--ide-text-muted)] hover:text-[var(--ide-text-primary)] cursor-pointer"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i></button>
                         <button type="button" id="add-project-btn" aria-label="Add project" title="Add project" class="text-[var(--ide-text-muted)] hover:text-[var(--ide-text-primary)] cursor-pointer"><i data-lucide="plus" class="w-3.5 h-3.5"></i></button>
@@ -184,7 +184,7 @@
             <div id="left-panel-explorer" class="left-panel-content hidden flex-1 flex flex-col overflow-hidden">
                 <div class="px-4 py-2.5 flex items-center justify-between shrink-0">
                     <div class="flex items-center gap-1.5">
-                        <span class="text-[11px] uppercase tracking-widest font-bold text-[var(--ide-text-muted)]">Explorer</span>
+                        <span class="text-xs font-bold text-[var(--ide-text-muted)]">Explorer</span>
                         <button type="button" class="panel-settings-btn text-[var(--ide-text-muted)] hover:text-[var(--ide-accent)] cursor-pointer" data-settings-tab="workspace" aria-label="Workspace settings" title="Workspace settings"><i data-lucide="settings" class="w-3.5 h-3.5"></i></button>
                     </div>
                     <button type="button" id="refresh-tree-btn" aria-label="Refresh files" title="Refresh files" class="text-[var(--ide-text-muted)] hover:text-[var(--ide-text-primary)] cursor-pointer"><i data-lucide="folder-sync" class="w-3.5 h-3.5"></i></button>
@@ -193,7 +193,7 @@
                 <div id="workspace-info-card" class="mx-3 mb-2 p-3 bg-[var(--ide-elevated)] border border-[var(--ide-border-subtle)] rounded-xl flex flex-col gap-1 shrink-0 glass-cover">
                     <div class="flex items-center justify-between">
                         <span id="ws-card-name" class="text-xs font-bold text-[var(--ide-text-primary)] truncate">No Workspace</span>
-                        <span id="ws-card-type" class="text-[11px] font-mono font-bold px-1.5 py-0.2 bg-[var(--ide-accent)]/10 text-[var(--ide-accent)] rounded uppercase">LOCAL</span>
+                        <span id="ws-card-type" class="text-xs font-mono font-bold px-1.5 py-0.2 bg-[var(--ide-accent)]/10 text-[var(--ide-accent)] rounded">LOCAL</span>
                     </div>
                     <div id="ws-card-path" class="text-[11px] text-[var(--ide-text-muted)] font-mono truncate">~</div>
                 </div>
@@ -204,7 +204,7 @@
             <div id="left-panel-git" class="left-panel-content hidden flex-1 flex flex-col overflow-hidden">
                 <div class="px-4 py-2.5 flex items-center justify-between shrink-0">
                     <div class="flex items-center gap-1.5">
-                        <span class="text-[11px] uppercase tracking-widest font-bold text-[var(--ide-text-muted)]">Git</span>
+                        <span class="text-xs font-bold text-[var(--ide-text-muted)]">Git</span>
                         <button type="button" class="panel-settings-btn text-[var(--ide-text-muted)] hover:text-[var(--ide-accent)] cursor-pointer" data-settings-tab="git" aria-label="Git &amp; GitHub settings" title="Git &amp; GitHub settings"><i data-lucide="settings" class="w-3.5 h-3.5"></i></button>
                     </div>
                     <select id="git-repo-select" aria-label="Repository" class="hidden max-w-[60%] text-[11px] font-mono bg-[var(--ide-elevated)] border border-[var(--ide-border-subtle)] rounded px-1.5 py-0.5 text-[var(--ide-text-primary)] cursor-pointer"></select>
@@ -238,7 +238,7 @@
 
             <section id="rf-memory-widget" class="rf-memory-widget" aria-label="Runtime memory graph">
                 <div class="rf-memory-widget-heading">
-                    <span class="rf-memory-heading-title"><span class="rf-memory-live-dot"></span> MEMORY GRAPH</span>
+                    <span class="rf-memory-heading-title"><span class="rf-memory-live-dot"></span> Memory graph</span>
                     <button id="rf-memory-widget-toggle" class="rf-memory-widget-toggle" type="button" aria-label="Hide memory graph" aria-expanded="true" title="Hide memory graph">
                         <i data-lucide="chevron-down" class="w-3.5 h-3.5"></i>
                     </button>
@@ -250,7 +250,7 @@
             </section>
             <button id="rf-memory-widget-restore" type="button" class="rf-memory-widget-restore hidden" aria-label="Show memory graph" title="Show memory graph">
                 <i data-lucide="orbit" class="w-3.5 h-3.5"></i>
-                <span>MEMORY GRAPH</span>
+                <span>Memory graph</span>
             </button>
 
         </section>
@@ -393,8 +393,8 @@
         <section id="right-sidebar-col" class="w-[280px] shrink-0 bg-[var(--ide-surface)] flex flex-col p-3 gap-3 overflow-y-auto border-l border-[var(--ide-border-subtle)] h-full">
             <section id="rf-agent-graph" class="rf-agent-graph rf-agent-workflow-panel relative glass-cover flex flex-col" aria-label="Live agent workflow">
                         <div class="rf-graph-heading">
-                            <div><span class="rf-live-dot"></span><span>AGENT WORKFLOW</span></div>
-                            <span id="rf-graph-state" class="rf-graph-state">IDLE</span>
+                            <div><span class="rf-live-dot"></span><span>Agent workflow</span></div>
+                            <span id="rf-graph-state" class="rf-graph-state">Idle</span>
                         </div>
                         <div class="rf-graph-stages" id="rf-graph-stages">
                             <div class="rf-graph-stage" data-stage="context"><span class="rf-stage-icon">⌕</span><span>Context</span><i></i></div>
@@ -407,11 +407,11 @@
                         <div id="rf-graph-tools" class="rf-graph-tools hidden" aria-hidden="true"></div>
                 <div class="rf-orchestrator-controls">
                     <div class="rf-orchestrator-heading">
-                        <div class="rf-orchestrator-title"><i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i><span>MODEL CONTROL</span></div>
+                        <div class="rf-orchestrator-title"><i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i><span>Model control</span></div>
                         <span id="orchestrator-status-badge" class="hidden rf-orchestrator-status animate-pulse">Running</span>
                     </div>
                     <div class="rf-orchestrator-model-row">
-                        <span class="rf-model-caption">ACTIVE MODEL</span>
+                        <span class="rf-model-caption">Active model</span>
                         <span id="current-model-display" class="text-[var(--ide-text-secondary)] font-mono truncate">No active model</span>
                     </div>
                     <div class="rf-orchestrator-progress"><div id="orchestrator-progress-bar" class="h-full bg-[var(--ide-accent)] w-0 transition-all duration-300 shadow-[0_0_8px_var(--ide-accent)]"></div></div>
@@ -424,7 +424,7 @@
 
                         <!-- MANUAL Panel -->
                         <div id="settings-manual-panel" class="hidden space-y-1.5">
-                            <div class="text-[11px] uppercase tracking-wider font-bold text-[var(--ide-text-muted)]">Model</div>
+                            <div class="text-xs font-bold text-[var(--ide-text-muted)]">Model</div>
                             <div class="custom-select-wrapper relative">
                                 <div id="model-lock-trigger" class="w-full bg-[var(--ide-elevated-2)] border border-[var(--ide-border-subtle)] rounded-lg px-2.5 py-1.5 text-xs flex items-center justify-between cursor-pointer text-[var(--ide-text-primary)]">
                                     <span>Auto (recommended)</span>
@@ -437,7 +437,7 @@
 
                         <!-- ATM Panel -->
                         <div id="settings-atm-panel" class="hidden space-y-2 dynamic-atm-wrapper">
-                            <div class="text-[11px] uppercase tracking-wider font-bold text-[var(--ide-text-muted)]">ATM Role Models</div>
+                            <div class="text-xs font-bold text-[var(--ide-text-muted)]">ATM Role Models</div>
                             <div class="grid grid-cols-1 gap-2">
                                 <div>
                                     <label class="block text-[11px] font-semibold text-[var(--ide-text-secondary)] mb-0.5">Architect model</label>
@@ -501,13 +501,13 @@
             </section>
             <section class="rf-agent-trace-panel glass-cover" aria-label="Agent trace">
                 <div class="rf-trace-heading">
-                    <span><i data-lucide="activity" class="w-3.5 h-3.5"></i> AGENT TRACE</span><span class="rf-panel-live-label">LIVE EVENTS</span>
+                    <span><i data-lucide="activity" class="w-3.5 h-3.5"></i> Agent trace</span><span class="rf-panel-live-label">Live events</span>
                 </div>
                 <div id="debug-trace-log" class="flex flex-col text-xs custom-scrollbar"></div>
             </section>
             <div class="rf-active-tools-panel glass-cover">
                 <div class="rf-trace-heading">
-                    <span><i data-lucide="wrench" class="w-3.5 h-3.5"></i> ACTIVE TOOLS</span><span class="rf-panel-live-label">LIVE</span>
+                    <span><i data-lucide="wrench" class="w-3.5 h-3.5"></i> Active tools</span><span class="rf-panel-live-label">Live</span>
                 </div>
                 <div id="active-tools-list" class="flex flex-col gap-1 text-xs custom-scrollbar"></div>
             </div>
@@ -551,21 +551,21 @@
             <div id="stab-providers" class="settings-tab hidden space-y-4">
                 <details class="group rounded-xl border border-[var(--ide-border-subtle)] bg-[var(--ide-surface)] p-3">
                     <summary class="flex cursor-pointer list-none items-center justify-between gap-3">
-                        <span class="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-[var(--ide-text-primary)]"><i data-lucide="monitor" class="w-4 h-4 text-[var(--ide-accent)]"></i> Local Models</span>
+                        <span class="flex items-center gap-2 text-xs font-bold text-[var(--ide-text-primary)]"><i data-lucide="monitor" class="w-4 h-4 text-[var(--ide-accent)]"></i> Local Models</span>
                         <i data-lucide="chevron-down" class="w-4 h-4 text-[var(--ide-text-muted)] transition-transform group-open:rotate-180"></i>
                     </summary>
                     <div id="providers-list-local" class="space-y-2 mt-3"></div>
                 </details>
                 <details class="group rounded-xl border border-[var(--ide-border-subtle)] bg-[var(--ide-surface)] p-3">
                     <summary class="flex cursor-pointer list-none items-center justify-between gap-3">
-                        <span class="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-[var(--ide-text-primary)]"><i data-lucide="gift" class="w-4 h-4 text-emerald-400"></i> Free Providers</span>
+                        <span class="flex items-center gap-2 text-xs font-bold text-[var(--ide-text-primary)]"><i data-lucide="gift" class="w-4 h-4 text-emerald-400"></i> Free Providers</span>
                         <i data-lucide="chevron-down" class="w-4 h-4 text-[var(--ide-text-muted)] transition-transform group-open:rotate-180"></i>
                     </summary>
                     <div id="providers-list-free" class="space-y-2 mt-3"></div>
                 </details>
                 <details class="group rounded-xl border border-[var(--ide-border-subtle)] bg-[var(--ide-surface)] p-3">
                     <summary class="flex cursor-pointer list-none items-center justify-between gap-3">
-                        <span class="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-[var(--ide-text-primary)]"><i data-lucide="credit-card" class="w-4 h-4 text-purple-400"></i> Additional BYOK Providers</span>
+                        <span class="flex items-center gap-2 text-xs font-bold text-[var(--ide-text-primary)]"><i data-lucide="credit-card" class="w-4 h-4 text-purple-400"></i> Additional BYOK Providers</span>
                         <i data-lucide="chevron-down" class="w-4 h-4 text-[var(--ide-text-muted)] transition-transform group-open:rotate-180"></i>
                     </summary>
                     <div id="providers-list-pro" class="space-y-2 mt-3"></div>
@@ -620,7 +620,7 @@
                             <strong id="rf-update-settings-latest" class="font-mono text-[var(--ide-text-primary)]">—</strong>
                         </div>
                         <div id="rf-update-settings-status" class="text-[11px] text-[var(--ide-text-secondary)]">Checking for updates...</div>
-                        <button id="rf-update-settings-apply-btn" type="button" class="hidden px-3 py-2 text-xs font-extrabold rounded-lg bg-[var(--ide-accent)] text-black hover:brightness-110">
+                        <button id="rf-update-settings-apply-btn" type="button" class="hidden px-3 py-2 text-xs font-semibold rounded-lg bg-[var(--ide-accent)] text-black hover:brightness-110">
                             Update Now
                         </button>
                         <button id="rf-update-settings-check-btn" type="button" class="px-3 py-2 text-xs font-bold rounded-lg bg-[var(--ide-accent)] text-black hover:brightness-110">
@@ -718,7 +718,7 @@
                         <i data-lucide="chevron-down" class="w-4 h-4"></i>
                     </button>
                     <div id="ssh-ws-form" class="hidden space-y-3 p-3 bg-[var(--ide-elevated)] rounded-xl border border-[var(--ide-border-subtle)]">
-                        <span class="text-[11px] font-bold text-[var(--ide-accent)] uppercase tracking-wide">Remote SSH VPS Connection</span>
+                        <span class="text-xs font-bold text-[var(--ide-accent)]">Remote SSH VPS Connection</span>
                         <div>
                             <label class="block text-[var(--ide-text-muted)] mb-1 font-bold">Workspace Name</label>
                             <input type="text" id="ssh-name" placeholder="Prod Server" class="w-full p-2 bg-[var(--ide-bg)] border border-[var(--ide-border-subtle)] rounded text-white">
@@ -801,7 +801,7 @@
                 </div>
                 <div id="ps-repo-links-section" class="space-y-2 pt-2 border-t border-[var(--ide-border-subtle)]">
                     <label class="block text-[var(--ide-text-muted)] font-bold">Repository links</label>
-                    <div class="hidden sm:grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-2 text-[11px] uppercase tracking-wider text-[var(--ide-text-muted)] px-1">
+                    <div class="hidden sm:grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-2 text-xs text-[var(--ide-text-muted)] px-1">
                         <span>Repository</span><span></span><span>Workspace</span>
                     </div>
                     <div id="ps-repo-links" class="space-y-1.5 text-xs"></div>
@@ -928,7 +928,7 @@
                     </select>
                 </div>
 
-                <button id="wiz-btn-start" type="button" class="w-full py-2.5 rounded-xl bg-[var(--ide-accent)] text-black font-extrabold text-xs hover:brightness-110 cursor-pointer shadow-lg transition-all">
+                <button id="wiz-btn-start" type="button" class="w-full py-2.5 rounded-xl bg-[var(--ide-accent)] text-black font-semibold text-xs hover:brightness-110 cursor-pointer shadow-lg transition-all">
                     Start your first task
                 </button>
             </div>
@@ -963,7 +963,7 @@
                     All
                 </button>
                 <div class="flex items-center gap-1 overflow-x-auto custom-scrollbar">
-                    <span class="text-[11px] text-[var(--ide-text-muted)] font-bold uppercase shrink-0">Filter:</span>
+                    <span class="text-xs text-[var(--ide-text-muted)] font-bold shrink-0">Filter:</span>
                     <button class="model-tag-filter-btn text-[11px] px-2 py-0.5 rounded bg-[var(--ide-elevated-2)] text-[var(--ide-text-secondary)] hover:text-white cursor-pointer shrink-0" data-tag="code">Code</button>
                     <button class="model-tag-filter-btn text-[11px] px-2 py-0.5 rounded bg-[var(--ide-elevated-2)] text-[var(--ide-text-secondary)] hover:text-white cursor-pointer shrink-0" data-tag="thinking">Thinking</button>
                     <button class="model-tag-filter-btn text-[11px] px-2 py-0.5 rounded bg-[var(--ide-elevated-2)] text-[var(--ide-text-secondary)] hover:text-white cursor-pointer shrink-0" data-tag="flash">Flash</button>
@@ -991,7 +991,7 @@
         <div id="approval-context-box" class="text-xs text-[var(--ide-text-secondary)] leading-relaxed"></div>
         <pre id="approval-cmd-box" class="bg-[var(--ide-bg)] p-3 rounded-lg font-mono text-xs text-amber-300 border border-[var(--ide-border-subtle)] overflow-x-auto whitespace-pre-wrap break-all"></pre>
         <div>
-            <div class="text-[11px] uppercase font-bold text-[var(--ide-text-muted)] mb-2">Choose permission</div>
+            <div class="text-xs font-bold text-[var(--ide-text-muted)] mb-2">Choose permission</div>
             <div id="approval-choice-buttons" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <button type="button" data-approval-choice="once" class="px-3 py-2.5 rounded-lg text-xs text-left border border-[var(--ide-border-subtle)] hover:border-[var(--ide-accent)] hover:bg-[var(--ide-accent)]/10 transition-colors">Allow once</button>
                 <button type="button" data-approval-choice="session" class="px-3 py-2.5 rounded-lg text-xs text-left border border-[var(--ide-border-subtle)] hover:border-[var(--ide-accent)] hover:bg-[var(--ide-accent)]/10 transition-colors">Allow for this session</button>
@@ -1041,20 +1041,20 @@
                 <i data-lucide="download" class="w-6 h-6"></i>
             </div>
             <div class="min-w-0">
-                <div class="text-[11px] uppercase tracking-widest font-bold text-[var(--ide-accent)] mb-1">RuntimeForce IDE Update</div>
-                <h2 id="rf-update-title" class="text-lg font-extrabold text-[var(--ide-text-primary)]">A new version is available</h2>
+                <div class="text-xs font-bold text-[var(--ide-accent)] mb-1">RuntimeForce IDE Update</div>
+                <h2 id="rf-update-title" class="text-lg font-semibold text-[var(--ide-text-primary)]">A new version is available</h2>
                 <p class="text-xs text-[var(--ide-text-secondary)] mt-1">A newer stable release is ready. Update when it is convenient — your current work will not be interrupted.</p>
             </div>
         </div>
 
         <div class="flex items-center gap-3 rounded-xl bg-[var(--ide-bg)] border border-[var(--ide-border-subtle)] p-3">
             <div class="flex-1 min-w-0">
-                <div class="text-[11px] uppercase tracking-wider text-[var(--ide-text-muted)]">Installed version</div>
+                <div class="text-xs text-[var(--ide-text-muted)]">Installed version</div>
                 <div id="rf-update-current-version" class="font-mono text-sm text-[var(--ide-text-secondary)]">v0.0.0</div>
             </div>
             <i data-lucide="arrow-right" class="w-4 h-4 text-[var(--ide-text-muted)]"></i>
             <div class="flex-1 min-w-0">
-                <div class="text-[11px] uppercase tracking-wider text-[var(--ide-text-muted)]">Latest stable</div>
+                <div class="text-xs text-[var(--ide-text-muted)]">Latest stable</div>
                 <div id="rf-update-latest-version" class="font-mono text-sm font-bold text-[var(--ide-accent)]">v0.0.0</div>
             </div>
         </div>
@@ -1069,7 +1069,7 @@
             <button id="rf-update-later-btn" type="button" class="px-4 py-2.5 rounded-lg border border-[var(--ide-border-subtle)] text-xs font-bold text-[var(--ide-text-secondary)] hover:bg-[var(--ide-elevated)] transition-colors">
                 Remind Me in 4 Hours
             </button>
-            <button id="rf-update-copy-btn" type="button" class="px-4 py-2.5 rounded-lg bg-[var(--ide-accent)] text-black text-xs font-extrabold hover:brightness-110 transition-all">
+            <button id="rf-update-copy-btn" type="button" class="px-4 py-2.5 rounded-lg bg-[var(--ide-accent)] text-black text-xs font-semibold hover:brightness-110 transition-all">
                 Copy Update Commands
             </button>
         </div>

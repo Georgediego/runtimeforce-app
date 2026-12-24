@@ -130,7 +130,7 @@ export const providersUIController = {
                     <div>
                         <span class="font-bold">Hardware:</span> ${cachedHardwareInfo.total_ram_gb} GB RAM • ${cachedHardwareInfo.cpu_cores} Cores • ${gpuText}
                     </div>
-                    ${isLow ? '<span class="text-[10px] uppercase font-bold text-amber-400">Performance notice</span>' : '<span class="text-[10px] uppercase font-bold text-emerald-400">Optimal</span>'}
+                    ${isLow ? '<span class="text-xs font-bold text-amber-400">Performance notice</span>' : '<span class="text-xs font-bold text-emerald-400">Optimal</span>'}
                 </div>
             `;
         }
@@ -145,7 +145,7 @@ export const providersUIController = {
                     </button>
                 </div>
                 <div id="local-providers-list" class="space-y-2"></div>
-                <div class="flex flex-wrap gap-3 border-t border-[var(--ide-border-subtle)] pt-3 text-[10px]">
+                <div class="flex flex-wrap gap-3 border-t border-[var(--ide-border-subtle)] pt-3 text-[11px]">
                     <a href="https://runtimeforce.dev/providers/ollama" target="_blank" rel="noopener noreferrer" class="text-[var(--ide-accent)] hover:underline">Ollama setup guide ↗</a>
                     <a href="https://runtimeforce.dev/providers/lm-studio" target="_blank" rel="noopener noreferrer" class="text-[var(--ide-accent)] hover:underline">LM Studio setup guide ↗</a>
                     <a href="https://runtimeforce.dev/providers/bitnet" target="_blank" rel="noopener noreferrer" class="text-[var(--ide-accent)] hover:underline">BitNet setup guide ↗</a>
@@ -183,7 +183,7 @@ export const providersUIController = {
                 <div>
                     <label class="block text-[11px] font-bold text-[var(--ide-text-muted)] mb-1">Base URL</label>
                     <input type="text" id="local-provider-url-input" placeholder="http://localhost:11434" class="w-full p-2 bg-[var(--ide-bg)] border border-[var(--ide-border-subtle)] rounded text-white font-mono outline-none focus:border-[var(--ide-accent)]">
-                    <div class="text-[10px] text-[var(--ide-text-muted)] mt-1 font-mono leading-relaxed">
+                    <div class="text-[11px] text-[var(--ide-text-muted)] mt-1 font-mono leading-relaxed">
                         Ollama: http://localhost:11434<br>
                         LM Studio: http://localhost:1234<br>
                         BitNet: enter your OpenAI-compatible server URL<br>
@@ -278,7 +278,7 @@ export const providersUIController = {
                 container.innerHTML = `
                     <div class="text-center py-4 text-[var(--ide-text-muted)] border border-dashed border-[var(--ide-border-subtle)] rounded-lg space-y-1">
                         <div class="font-bold text-xs text-[var(--ide-text-primary)]">No local engines detected</div>
-                        <div class="text-[10px]">Install a local engine such as Ollama, LM Studio or BitNet</div>
+                        <div class="text-[11px]">Install a local engine such as Ollama, LM Studio or BitNet</div>
                     </div>
                 `;
                 return;
@@ -292,8 +292,8 @@ export const providersUIController = {
                     <div class="border border-[var(--ide-border-subtle)] bg-[var(--ide-elevated)] rounded-lg p-3 space-y-2">
                         <div class="flex items-center justify-between">
                             <div>
-                                <div class="font-bold text-xs text-[var(--ide-text-primary)] uppercase">${pName}</div>
-                                <div class="text-[10px] ${selectedCount ? "text-[var(--ide-success)]" : "text-[var(--ide-text-muted)]"} font-mono font-bold">
+                                <div class="font-bold text-xs text-[var(--ide-text-primary)]">${pName}</div>
+                                <div class="text-[11px] ${selectedCount ? "text-[var(--ide-success)]" : "text-[var(--ide-text-muted)]"} font-mono font-bold">
                                     ${selectedCount ? "Enabled" : "Disconnected"} • ${selectedCount}/${totalCount} models selected
                                 </div>
                             </div>
@@ -308,7 +308,7 @@ export const providersUIController = {
                                 <label class="flex items-center justify-between p-1.5 rounded hover:bg-[var(--ide-surface)] cursor-pointer text-xs">
                                     <div class="flex flex-col min-w-0 pr-2">
                                         <span class="font-semibold text-[var(--ide-text-primary)] truncate">${m.name || m.id}</span>
-                                        <span class="text-[10px] text-[var(--ide-text-muted)] font-mono">${(m.capabilities || []).join(", ")}</span>
+                                        <span class="text-[11px] text-[var(--ide-text-muted)] font-mono">${(m.capabilities || []).join(", ")}</span>
                                     </div>
                                     <input type="checkbox" value="${m.id}" data-provider="${pName}" ${this.isModelSelected(pName, m.id) ? 'checked' : ''} class="local-model-cb w-4 h-4 rounded accent-[var(--ide-accent)] cursor-pointer">
                                 </label>
@@ -406,10 +406,10 @@ export const providersUIController = {
     providerCardHTML(p) {
         const savedSelections = this._selectedModelsMap[(p.id || "").toLowerCase()] || null;
         const countBadgeText = Array.isArray(savedSelections) ? `${savedSelections.length} models selected` : "";
-        const refLinkHTML = `<a href="${p.docsUrl || "#"}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[var(--ide-accent)]/30 bg-[var(--ide-accent)]/10 text-[10px] font-bold text-[var(--ide-accent)] hover:bg-[var(--ide-accent)]/20">Setup guide ↗</a>${p.refUrl ? `<a href="${p.refUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[var(--ide-border-subtle)] text-[10px] font-semibold text-[var(--ide-text-secondary)] hover:text-[var(--ide-accent)]">API keys ↗</a>` : ""}`;
+        const refLinkHTML = `<a href="${p.docsUrl || "#"}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[var(--ide-accent)]/30 bg-[var(--ide-accent)]/10 text-[11px] font-bold text-[var(--ide-accent)] hover:bg-[var(--ide-accent)]/20">Setup guide ↗</a>${p.refUrl ? `<a href="${p.refUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[var(--ide-border-subtle)] text-[11px] font-semibold text-[var(--ide-text-secondary)] hover:text-[var(--ide-accent)]">API keys ↗</a>` : ""}`;
         const requiresFullByok = PRO_PROVIDERS.some(provider => provider.id === p.id);
         const locked = requiresFullByok && this._entitlements?.features?.full_pro_byok !== true;
-        const lockNote = locked ? `<button type="button" class="provider-upgrade-btn text-[10px] text-amber-400 hover:underline" data-provider="${p.id}">Requires Full Pro BYOK — view upgrade options</button>` : "";
+        const lockNote = locked ? `<button type="button" class="provider-upgrade-btn text-[11px] text-amber-400 hover:underline" data-provider="${p.id}">Requires Full Pro BYOK — view upgrade options</button>` : "";
 
         return `
             <div class="p-3 bg-[var(--ide-elevated)] rounded-lg border border-[var(--ide-border-subtle)] space-y-2.5">
@@ -418,16 +418,16 @@ export const providersUIController = {
                         <span>${p.name}</span>
                         ${refLinkHTML}
                     </div>
-                    <span class="text-[10px] key-status-${p.id} text-[var(--ide-text-muted)] shrink-0">No API key</span>
+                    <span class="text-[11px] key-status-${p.id} text-[var(--ide-text-muted)] shrink-0">No API key</span>
                 </div>
                 <input type="password" id="key-input-${p.id}" placeholder="${p.placeholder}" ${locked ? "disabled" : ""} class="w-full p-2 text-xs bg-[var(--ide-bg)] border border-[var(--ide-border-subtle)] rounded text-white font-mono outline-none focus:border-[var(--ide-accent)] ${locked ? "opacity-50 cursor-not-allowed" : ""}">
                 ${lockNote}
                 <div class="flex items-center justify-between gap-2">
-                    <span class="text-[10px] text-[var(--ide-accent)] font-mono selected-count-${p.id}">${countBadgeText}</span>
+                    <span class="text-[11px] text-[var(--ide-accent)] font-mono selected-count-${p.id}">${countBadgeText}</span>
                     <div class="flex items-center gap-1.5 shrink-0">
-                        <button type="button" class="provider-toggle-btn text-[10px] px-3 py-1 rounded bg-[var(--ide-accent)]/10 text-[var(--ide-accent)] border border-[var(--ide-accent)]/30 hover:bg-[var(--ide-accent)]/20 cursor-pointer" data-provider="${p.id}" ${locked ? "disabled" : ""}>Connect</button>
-                        <button type="button" class="provider-delete-key-btn text-[10px] px-3 py-1 rounded text-red-400 border border-red-500/30 hover:bg-red-500/10 cursor-pointer" data-provider="${p.id}" disabled>Delete key</button>
-                        <button type="button" class="configure-models-btn hidden text-[10px] px-2 py-1 rounded bg-[var(--ide-accent)]/10 text-[var(--ide-accent)] hover:bg-[var(--ide-accent)]/20 cursor-pointer" data-provider="${p.id}" ${locked ? "disabled" : ""}>Select Models</button>
+                        <button type="button" class="provider-toggle-btn text-[11px] px-3 py-1 rounded bg-[var(--ide-accent)]/10 text-[var(--ide-accent)] border border-[var(--ide-accent)]/30 hover:bg-[var(--ide-accent)]/20 cursor-pointer" data-provider="${p.id}" ${locked ? "disabled" : ""}>Connect</button>
+                        <button type="button" class="provider-delete-key-btn text-[11px] px-3 py-1 rounded text-red-400 border border-red-500/30 hover:bg-red-500/10 cursor-pointer" data-provider="${p.id}" disabled>Delete key</button>
+                        <button type="button" class="configure-models-btn hidden text-[11px] px-2 py-1 rounded bg-[var(--ide-accent)]/10 text-[var(--ide-accent)] hover:bg-[var(--ide-accent)]/20 cursor-pointer" data-provider="${p.id}" ${locked ? "disabled" : ""}>Select Models</button>
                     </div>
                 </div>
             </div>
@@ -537,7 +537,7 @@ export const providersUIController = {
                 if (countEl) countEl.textContent = selectedCount ? selectedCount + " models selected" : "";
                 if (statusEl) {
                     statusEl.textContent = !hasKey ? "No API key" : (enabled ? "Enabled" : "Disconnected") + " • " + selectedCount + "/" + (totalAvailable || selectedCount) + " models";
-                    statusEl.className = "text-[10px] key-status-" + p.id + " " + (enabled ? "text-[var(--ide-success)]" : "text-[var(--ide-text-muted)]") + " font-bold";
+                    statusEl.className = "text-[11px] key-status-" + p.id + " " + (enabled ? "text-[var(--ide-success)]" : "text-[var(--ide-text-muted)]") + " font-bold";
                     statusEl.removeAttribute("title");
                 }
                 if (toggleBtn) { toggleBtn.textContent = enabled ? "Disconnect" : "Connect"; toggleBtn.disabled = !hasKey; }
@@ -550,7 +550,7 @@ export const providersUIController = {
                 const statusEl = document.querySelector(".key-status-" + p.id);
                 const toggleBtn = document.querySelector(".provider-toggle-btn[data-provider=\"" + p.id + "\"]");
                 const deleteBtn = document.querySelector(".provider-delete-key-btn[data-provider=\"" + p.id + "\"]");
-                if (statusEl) { statusEl.textContent = "Status unavailable"; statusEl.title = e.message || "Could not verify saved API keys."; statusEl.className = "text-[10px] key-status-" + p.id + " text-amber-400 font-bold"; }
+                if (statusEl) { statusEl.textContent = "Status unavailable"; statusEl.title = e.message || "Could not verify saved API keys."; statusEl.className = "text-[11px] key-status-" + p.id + " text-amber-400 font-bold"; }
                 if (toggleBtn) toggleBtn.disabled = true;
                 if (deleteBtn) deleteBtn.disabled = true;
             });
@@ -609,9 +609,9 @@ export const providersUIController = {
                     <div class="flex flex-col min-w-0 pr-2">
                         <div class="flex items-center gap-1.5">
                             <span class="text-xs font-semibold text-[var(--ide-text-primary)] truncate">${m.name || m.id}</span>
-                            <span class="text-[9px] px-1 py-0.2 rounded bg-[var(--ide-accent)]/10 text-[var(--ide-accent)] uppercase font-bold">${m.tier || 'std'}</span>
+                            <span class="text-xs px-1 py-0.2 rounded bg-[var(--ide-accent)]/10 text-[var(--ide-accent)] font-bold">${m.tier || 'std'}</span>
                         </div>
-                        <span class="text-[10px] text-[var(--ide-text-muted)] font-mono truncate">${m.id}</span>
+                        <span class="text-[11px] text-[var(--ide-text-muted)] font-mono truncate">${m.id}</span>
                     </div>
                     <input type="checkbox" value="${m.id}" data-model-id="${m.id}" ${isChecked ? 'checked' : ''} class="model-picker-cb w-4 h-4 rounded accent-[var(--ide-accent)]">
                 </label>
@@ -677,7 +677,7 @@ export const providersUIController = {
 
     resetTagButtonsUI() {
         document.querySelectorAll(".model-tag-filter-btn").forEach(btn => {
-            btn.className = "model-tag-filter-btn text-[10px] px-2 py-0.5 rounded bg-[var(--ide-elevated-2)] text-[var(--ide-text-secondary)] hover:text-white cursor-pointer shrink-0";
+            btn.className = "model-tag-filter-btn text-[11px] px-2 py-0.5 rounded bg-[var(--ide-elevated-2)] text-[var(--ide-text-secondary)] hover:text-white cursor-pointer shrink-0";
         });
     },
 
@@ -830,7 +830,7 @@ export const providersUIController = {
                 } else {
                     activeFilterTag = clickedTag;
                     this.resetTagButtonsUI();
-                    e.currentTarget.className = "model-tag-filter-btn text-[10px] px-2 py-0.5 rounded bg-[var(--ide-accent)] text-black font-bold cursor-pointer shrink-0";
+                    e.currentTarget.className = "model-tag-filter-btn text-[11px] px-2 py-0.5 rounded bg-[var(--ide-accent)] text-black font-bold cursor-pointer shrink-0";
                 }
                 this.applyFilters();
             });

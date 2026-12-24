@@ -405,7 +405,7 @@ export const terminalUIController = {
             .replace(/</g, "&lt;")
             .replace(/>/g, "&gt;");
         line.innerHTML =
-            `<span class="text-[#07f77a] font-bold shrink-0">${safePrompt}</span> ` +
+            `<span class="text-[var(--ide-accent)] font-bold shrink-0">${safePrompt}</span> ` +
             `<span class="text-white truncate font-bold">${safeCmd}</span>`;
         output.appendChild(line);
         output.scrollTop = output.scrollHeight;

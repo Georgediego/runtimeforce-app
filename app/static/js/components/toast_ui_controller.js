@@ -35,7 +35,7 @@ export function showToast(message, type = "info", duration = 3000) {
         <div class="flex-1 min-w-0">
             <div class="text-sm font-semibold text-[var(--ide-text-primary)] leading-tight rf-toast-heading"></div>
             <div class="text-xs text-[var(--ide-text-secondary)] leading-relaxed mt-1 rf-toast-message whitespace-pre-wrap break-words"></div>
-            ${isError ? '<div class="flex gap-2 mt-3"><button class="rf-toast-report px-3 py-1.5 rounded-lg text-[11px] font-bold bg-[var(--ide-accent)] text-black hover:brightness-110">Send to developer</button><span class="rf-toast-report-status text-[10px] text-[var(--ide-text-muted)] self-center"></span></div>' : ''}
+            ${isError ? '<div class="flex gap-2 mt-3"><button class="rf-toast-report px-3 py-1.5 rounded-lg text-[11px] font-bold bg-[var(--ide-accent)] text-black hover:brightness-110">Send to developer</button><span class="rf-toast-report-status text-[11px] text-[var(--ide-text-muted)] self-center"></span></div>' : ''}
         </div>
         <button class="shrink-0 text-[var(--ide-text-muted)] hover:text-[var(--ide-text-primary)] toast-close cursor-pointer" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
     `;
@@ -405,11 +405,11 @@ if (typeof window !== "undefined" && !window.__rfInboxStarted) {
         button.type = "button";
         button.className = "relative w-8 h-8 rounded-full hover:bg-[var(--ide-elevated)] flex items-center justify-center text-[var(--ide-text-secondary)] cursor-pointer";
         button.setAttribute("aria-label", "Developer inbox");
-        button.innerHTML = '<i data-lucide="mail" class="w-4 h-4"></i><span id="rf-inbox-badge" class="hidden absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-red-500 text-white text-[9px] leading-4 font-bold text-center"></span>';
+        button.innerHTML = '<i data-lucide="mail" class="w-4 h-4"></i><span id="rf-inbox-badge" class="hidden absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-red-500 text-white text-[11px] leading-4 font-bold text-center"></span>';
         const panel = document.createElement("section");
         panel.id = "rf-inbox-panel";
         panel.className = "hidden absolute top-10 right-0 z-[250] w-[min(390px,calc(100vw-24px))] max-h-[min(70vh,620px)] overflow-hidden rounded-xl border border-[var(--ide-border-subtle)] bg-[var(--ide-surface)] shadow-2xl";
-        panel.innerHTML = '<div class="flex items-center justify-between px-3 py-3 border-b border-[var(--ide-border-subtle)]"><div class="text-xs font-bold text-[var(--ide-text-primary)]">Developer messages</div><button type="button" id="rf-inbox-refresh" class="text-[10px] text-[var(--ide-text-muted)] hover:text-[var(--ide-text-primary)]">Refresh</button></div><div id="rf-inbox-list" class="overflow-y-auto max-h-[calc(min(70vh,620px)-48px)] p-2 space-y-2"><div class="p-4 text-xs text-[var(--ide-text-muted)]">Loading messages…</div></div>';
+        panel.innerHTML = '<div class="flex items-center justify-between px-3 py-3 border-b border-[var(--ide-border-subtle)]"><div class="text-xs font-bold text-[var(--ide-text-primary)]">Developer messages</div><button type="button" id="rf-inbox-refresh" class="text-[11px] text-[var(--ide-text-muted)] hover:text-[var(--ide-text-primary)]">Refresh</button></div><div id="rf-inbox-list" class="overflow-y-auto max-h-[calc(min(70vh,620px)-48px)] p-2 space-y-2"><div class="p-4 text-xs text-[var(--ide-text-muted)]">Loading messages…</div></div>';
         profile.insertBefore(button, profile.firstChild);
         profile.appendChild(panel);
         button.addEventListener("click", event => {
@@ -443,7 +443,7 @@ if (typeof window !== "undefined" && !window.__rfInboxStarted) {
             const messages = (item.messages || []).map(message => {
                 const own = message.sender === "user";
                 return '<div class="rounded-lg p-2.5 ' + (own ? 'bg-[var(--ide-elevated)]' : 'bg-[var(--ide-accent)]/10') + '">' +
-                    '<div class="flex justify-between gap-2 text-[9px] text-[var(--ide-text-muted)]"><b>' + (own ? 'You' : 'RuntimeForce Support') + '</b><time>' + escInbox(message.created_at ? new Date(message.created_at).toLocaleString() : '') + '</time></div>' +
+                    '<div class="flex justify-between gap-2 text-[11px] text-[var(--ide-text-muted)]"><b>' + (own ? 'You' : 'RuntimeForce Support') + '</b><time>' + escInbox(message.created_at ? new Date(message.created_at).toLocaleString() : '') + '</time></div>' +
                     '<div class="mt-1 text-xs text-[var(--ide-text-primary)] whitespace-pre-wrap break-words">' + escInbox(message.message) + '</div></div>';
             }).join("");
             return '<article class="rounded-lg border border-[var(--ide-border-subtle)] p-2.5 space-y-2" data-inbox-report="' + Number(item.report_id) + '">' +
@@ -451,7 +451,7 @@ if (typeof window !== "undefined" && !window.__rfInboxStarted) {
                 '<div class="space-y-2">' + messages + '</div>' +
                 '<form class="rf-inbox-reply flex gap-2" data-reply-report="' + Number(item.report_id) + '">' +
                 '<textarea rows="2" maxlength="8000" required placeholder="Write a reply…" class="min-w-0 flex-1 resize-y rounded-lg border border-[var(--ide-border-subtle)] bg-[var(--ide-bg)] p-2 text-xs text-[var(--ide-text-primary)] outline-none focus:border-[var(--ide-accent)]"></textarea>' +
-                '<button type="submit" class="shrink-0 self-end rounded-lg bg-[var(--ide-accent)] px-3 py-2 text-[10px] font-bold text-black">Send</button></form></article>';
+                '<button type="submit" class="shrink-0 self-end rounded-lg bg-[var(--ide-accent)] px-3 py-2 text-[11px] font-bold text-black">Send</button></form></article>';
         }).join("");
         list.querySelectorAll(".rf-inbox-reply").forEach(form => form.addEventListener("submit", async event => {
             event.preventDefault();

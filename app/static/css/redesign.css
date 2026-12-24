@@ -27,11 +27,11 @@
     --rf-radius-md: 12px;
     --rf-radius-lg: 16px;
 
-    --rf-focus: #07f77a;
-    --rf-accent-text: #07f77a;
+    --rf-focus: var(--color-accent);
+    --rf-accent-text: var(--color-accent);
 }
 
-/* Contrast: muted text was #64748b (3.2:1 on elevated surfaces); now >= 5.4:1. */
+/* Contrast: muted text was var(--color-text-muted) (3.2:1 on elevated surfaces); now >= 5.4:1. */
 html.dark,
 html:not(.light) {
     --ide-text-muted: #8b9bb0;
@@ -81,7 +81,7 @@ body {
 #refresh-sessions-btn,
 #new-chat-btn,
 #refresh-projects-btn,
-#add-project-btn,
+var(--color-text-secondary)-project-btn,
 #refresh-tree-btn,
 #attach-btn {
     min-width: 28px;
@@ -94,7 +94,7 @@ body {
 #refresh-sessions-btn:hover,
 #new-chat-btn:hover,
 #refresh-projects-btn:hover,
-#add-project-btn:hover,
+var(--color-text-secondary)-project-btn:hover,
 #refresh-tree-btn:hover,
 #attach-btn:hover {
     background: var(--ide-hover);
@@ -118,7 +118,7 @@ body {
     padding: 0 var(--rf-space-4);
     border-radius: var(--rf-radius-md);
     font-size: var(--rf-text-sm);
-    font-weight: 700;
+    font-weight:600;
     white-space: nowrap;
     cursor: pointer;
     transition: filter .15s ease, background .15s ease;
@@ -154,7 +154,7 @@ body {
     place-items: center;
     border-radius: var(--rf-radius-lg);
     color: var(--ide-accent);
-    background: rgba(7, 247, 122, .08);
+    background: var(--color-hover);
     border: 1px solid var(--ide-border-subtle);
 }
 html.light .rf-empty-icon {
@@ -162,7 +162,7 @@ html.light .rf-empty-icon {
 }
 .rf-empty-title {
     font-size: var(--rf-text-xl);
-    font-weight: 700;
+    font-weight:600;
     color: var(--ide-text-primary);
     letter-spacing: -0.01em;
 }
@@ -192,7 +192,7 @@ html.light .rf-empty-icon {
 }
 .rf-onboarding-title {
     font-size: var(--rf-text-sm);
-    font-weight: 700;
+    font-weight:600;
     color: var(--ide-text-primary);
 }
 .rf-onboarding-text {

@@ -110,7 +110,7 @@ export const orchestratorUIController = {
                             <i data-lucide="${m.icon}" class="w-4 h-4"></i>
                             <span class="font-bold text-xs">${m.name}</span>
                         </div>
-                        ${!enabled ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[var(--ide-elevated)] text-[var(--ide-text-muted)] uppercase">Not included</span>' : ""}
+                        ${!enabled ? '<span class="text-xs font-bold px-1.5 py-0.5 rounded bg-[var(--ide-elevated)] text-[var(--ide-text-muted)]">Not included</span>' : ""}
                     </div>
                     <p class="text-[11px] text-[var(--ide-text-secondary)] leading-tight">${m.desc}</p>
                 </div>`;

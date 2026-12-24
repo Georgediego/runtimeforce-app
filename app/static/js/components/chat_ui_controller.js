@@ -770,7 +770,7 @@ export const chatUIController = {
             '<div class="pt-2 border-t border-red-500/20 flex flex-wrap justify-end items-center gap-2">' +
                 '<button type="button" class="change-model-provider-btn px-3 py-1.5 rounded bg-[var(--ide-accent)] text-white font-bold text-[11px] hover:brightness-110 transition-colors inline-flex items-center gap-1.5 shadow-md"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Change model / provider</button>' +
                 '<button type="button" class="send-error-report-btn px-3 py-1.5 rounded bg-red-500 text-white font-bold text-[11px] hover:bg-red-600 transition-colors inline-flex items-center gap-1.5 shadow-md"><i data-lucide="send" class="w-3.5 h-3.5"></i> Send to developer</button>' +
-                '<span class="error-report-status text-[10px] text-[var(--ide-text-secondary)]" aria-live="polite"></span>' +
+                '<span class="error-report-status text-[11px] text-[var(--ide-text-secondary)]" aria-live="polite"></span>' +
             '</div></div>';
         if (window.lucide) window.lucide.createIcons({ root: container });
         container.querySelector(".change-model-provider-btn")?.addEventListener("click", () => {
@@ -1027,8 +1027,8 @@ export const chatUIController = {
             alt="AI"
         />
     </div>
-    <span class="live-phase-label text-[10px] text-[var(--ide-text-secondary)] truncate max-w-[260px]">${this.escapeHtml(currentPhaseLabel || "Processing request...")}</span>
-    <span class="live-exec-timer font-bold text-[var(--ide-accent)] ml-auto font-mono text-[10px]">
+    <span class="live-phase-label text-[11px] text-[var(--ide-text-secondary)] truncate max-w-[260px]">${this.escapeHtml(currentPhaseLabel || "Processing request...")}</span>
+    <span class="live-exec-timer font-bold text-[var(--ide-accent)] ml-auto font-mono text-[11px]">
         ${elapsedSeconds ? elapsedSeconds + 's' : ''}
     </span>
 </div>`;
@@ -1044,7 +1044,7 @@ export const chatUIController = {
             if (!preBlock.querySelector(".code-copy-btn")) {
                 preBlock.style.position = "relative";
                 const copyBtn = document.createElement("button");
-                copyBtn.className = "code-copy-btn text-[10px] px-2 py-1 rounded bg-[var(--ide-surface)] border border-[var(--ide-border-subtle)] text-[var(--ide-text-secondary)] hover:text-emerald-400 transition-colors absolute top-2 right-2 cursor-pointer";
+                copyBtn.className = "code-copy-btn text-[11px] px-2 py-1 rounded bg-[var(--ide-surface)] border border-[var(--ide-border-subtle)] text-[var(--ide-text-secondary)] hover:text-emerald-400 transition-colors absolute top-2 right-2 cursor-pointer";
                 copyBtn.innerHTML = `<i data-lucide="copy" class="w-3.5 h-3.5"></i>`;
                 copyBtn.addEventListener("click", () => {
                     const code = preBlock.querySelector("code")?.innerText || preBlock.innerText;
@@ -1081,10 +1081,10 @@ export const chatUIController = {
         const iconName = (iconNames.find(([pattern]) => pattern.test(String(toolName))) || [null, "wrench"])[1];
         const icon = document.createElement("i");
         icon.dataset.lucide = iconName;
-        icon.className = "rf-active-tool-icon " + (isRunning ? "is-running" : "is-complete");
+        icon.className = "rf-active-tool-icon" + (isRunning ? "is-running" : "is-complete");
         icon.setAttribute("aria-hidden", "true");
         const label = document.createElement("span");
-        label.className = "rf-active-tool-name " + (isRunning ? "is-running" : "is-complete");
+        label.className = "rf-active-tool-name" + (isRunning ? "is-running" : "is-complete");
         label.textContent = String(toolName || "Tool");
         const time = document.createElement("span");
         time.className = "rf-active-tool-time";
@@ -1142,7 +1142,7 @@ export const chatUIController = {
             
             const avatarHtml = avatarUrl
                 ? `<img src="${this.escapeHtml(avatarUrl)}" class="w-5 h-5 rounded-full object-cover border border-[var(--ide-accent)]" alt="User Avatar" />`
-                : `<div class="w-5 h-5 rounded-full bg-[var(--ide-accent)] text-black font-bold flex items-center justify-center text-[10px]">${this.escapeHtml(userEmail.charAt(0).toUpperCase())}</div>`;
+                : `<div class="w-5 h-5 rounded-full bg-[var(--ide-accent)] text-black font-bold flex items-center justify-center text-[11px]">${this.escapeHtml(userEmail.charAt(0).toUpperCase())}</div>`;
 
             userHeader.innerHTML = avatarHtml;
             msgWrapper.appendChild(userHeader);
@@ -1159,7 +1159,7 @@ export const chatUIController = {
         msgWrapper.appendChild(contentDiv);
 
         const actionsBar = document.createElement("div");
-        actionsBar.className = `flex items-center gap-2 pt-1 border-t border-[var(--ide-border-subtle)] text-[10px] opacity-70 hover:opacity-100 transition-opacity ${isUser ? "justify-end" : "justify-start"}`;
+        actionsBar.className = `flex items-center gap-2 pt-1 border-t border-[var(--ide-border-subtle)] text-[11px] opacity-70 hover:opacity-100 transition-opacity ${isUser ? "justify-end" : "justify-start"}`;
 
         if (isUser) {
             actionsBar.innerHTML = `
