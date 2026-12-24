@@ -78,14 +78,14 @@ function ensureApplyButton() {
     const button = document.createElement("button");
     button.id = "rf-update-apply-btn";
     button.type = "button";
-    button.className = "px-4 py-2.5 rounded-lg bg-[var(--ide-accent)] text-black text-xs font-extrabold hover:brightness-110 transition-all";
+    button.className = "px-4 py-2.5 rounded-lg bg-[var(--ide-accent)] text-black text-xs font-semibold hover:brightness-110 transition-all";
     button.textContent = "Update Now";
     button.addEventListener("click", applyUpdate);
     copyButton.parentElement.insertBefore(button, copyButton);
 
     const status = document.createElement("p");
     status.id = "rf-update-apply-status";
-    status.className = "text-[10px] text-[var(--ide-text-muted)] text-center";
+    status.className = "text-[11px] text-[var(--ide-text-muted)] text-center";
     status.setAttribute("aria-live", "polite");
     copyButton.closest("#rf-update-modal")?.querySelector(".border-t")?.after(status);
 }

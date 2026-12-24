@@ -188,7 +188,7 @@ export const setupWizardUIController = {
 
         if (step3Btn) {
             if (isReady) {
-                step3Btn.className = "w-full py-2.5 rounded-xl bg-[var(--ide-accent)] text-black font-extrabold text-xs hover:brightness-110 cursor-pointer shadow-lg";
+                step3Btn.className = "w-full py-2.5 rounded-xl bg-[var(--ide-accent)] text-black font-semibold text-xs hover:brightness-110 cursor-pointer shadow-lg";
             } else {
                 step3Btn.className = "w-full py-2.5 rounded-xl bg-[var(--ide-elevated)] border border-[var(--ide-border-subtle)] text-[var(--ide-text-muted)] text-xs font-semibold cursor-pointer";
             }

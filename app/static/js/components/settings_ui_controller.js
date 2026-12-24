@@ -124,8 +124,8 @@ export const settingsUIController = {
             if (statusEl) {
                 statusEl.textContent = armed ? "ENABLED" : available ? "AVAILABLE · DISABLED" : "UNAVAILABLE";
                 statusEl.className = armed
-                    ? "text-[10px] font-bold text-[var(--ide-accent)]"
-                    : available ? "text-[10px] text-[var(--ide-text-secondary)]" : "text-[10px] text-red-400";
+                    ? "text-[11px] font-bold text-[var(--ide-accent)]"
+                    : available ? "text-[11px] text-[var(--ide-text-secondary)]" : "text-[11px] text-red-400";
             }
             if (detailsEl) detailsEl.textContent = result.reason || (armed
                 ? "Desktop access is enabled for this local session. ATM can now inspect and operate desktop applications."

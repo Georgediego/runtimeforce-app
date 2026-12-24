@@ -52,7 +52,7 @@ def run_self_check(container: Any) -> Dict[str, Any]:
         return WARN, "no provider keys yet: add one in Settings → Providers"
 
     def ui_files():
-        missing = [p for p in ("templates/index.html", "static/js") if not os.path.exists(os.path.join(APP_DIR, p))]
+        missing = [p for p in ("templates/index.html", "static/js", "static/css/tailwind.css", "static/css/tokens.css", "static/vendor/lucide.min.js") if not os.path.exists(os.path.join(APP_DIR, p))]
         return (FATAL, f"missing: {', '.join(missing)}") if missing else (OK, "present")
 
     def process():

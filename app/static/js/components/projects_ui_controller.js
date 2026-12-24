@@ -92,13 +92,13 @@ export const projectsUIController = {
         const listEl = document.getElementById("ps-attached-files-list");
         if (!listEl) return;
         if (!projectAttachedContextFiles.length) {
-            listEl.innerHTML = '<span class="text-[10px] text-[var(--ide-text-muted)] italic">No attached context files</span>';
+            listEl.innerHTML = '<span class="text-[11px] text-[var(--ide-text-muted)] italic">No attached context files</span>';
             return;
         }
         listEl.innerHTML = projectAttachedContextFiles
             .map(
                 (f, idx) => `
-            <div class="flex items-center gap-1.5 px-2 py-1 rounded bg-[var(--ide-elevated)] border border-[var(--ide-border-subtle)] text-[10px] font-mono text-[var(--ide-accent)]">
+            <div class="flex items-center gap-1.5 px-2 py-1 rounded bg-[var(--ide-elevated)] border border-[var(--ide-border-subtle)] text-[11px] font-mono text-[var(--ide-accent)]">
                 <i data-lucide="file-text" class="w-3 h-3"></i>
                 <span class="truncate max-w-[120px]">${f.name}</span>
                 <button type="button" class="remove-proj-file-btn text-red-400 hover:text-red-300 ml-1 cursor-pointer" data-index="${idx}">&times;</button>
@@ -139,16 +139,16 @@ export const projectsUIController = {
                             <span class="w-2 h-2 rounded-full ${p.id === activeProj.id ? "bg-[var(--ide-success)] animate-pulse" : "bg-gray-500"}"></span>
                             <span class="text-xs font-bold text-[var(--ide-text-primary)] truncate">${p.name}</span>
                         </div>
-                        <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--ide-accent)]/10 text-[var(--ide-accent)] font-bold">${p.current_version || "v1.0.0"}</span>
+                        <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-[var(--ide-accent)]/10 text-[var(--ide-accent)] font-bold">${p.current_version || "v1.0.0"}</span>
                     </div>
                     <div class="flex items-center justify-between pt-2 border-t border-[var(--ide-border-subtle)] gap-1">
-                        ${p.id !== activeProj.id ? `<button class="activate-proj-btn text-[10px] px-2 py-1 rounded bg-[var(--ide-accent)]/10 text-[var(--ide-accent)] hover:bg-[var(--ide-accent)]/20 cursor-pointer font-bold" data-id="${p.id}">Activate</button>` : '<span class="text-[10px] text-[var(--ide-success)] font-bold">Active</span>'}
+                        ${p.id !== activeProj.id ? `<button class="activate-proj-btn text-[11px] px-2 py-1 rounded bg-[var(--ide-accent)]/10 text-[var(--ide-accent)] hover:bg-[var(--ide-accent)]/20 cursor-pointer font-bold" data-id="${p.id}">Activate</button>` : '<span class="text-[11px] text-[var(--ide-success)] font-bold">Active</span>'}
                         <div class="flex items-center gap-1">
-                            <button class="bump-ver-btn text-[10px] px-2 py-1 rounded bg-[var(--ide-surface)] hover:text-[var(--ide-accent)] cursor-pointer transition-colors" data-id="${p.id}" title="Release Version & Publish">+ Bump</button>
-                            <button class="edit-proj-btn text-[10px] text-[var(--ide-text-secondary)] hover:text-[var(--ide-text-primary)] p-1 cursor-pointer" data-id="${p.id}" title="Project Settings">
+                            <button class="bump-ver-btn text-[11px] px-2 py-1 rounded bg-[var(--ide-surface)] hover:text-[var(--ide-accent)] cursor-pointer transition-colors" data-id="${p.id}" title="Release Version & Publish">+ Bump</button>
+                            <button class="edit-proj-btn text-[11px] text-[var(--ide-text-secondary)] hover:text-[var(--ide-text-primary)] p-1 cursor-pointer" data-id="${p.id}" title="Project Settings">
                                 <i data-lucide="settings" class="w-3.5 h-3.5"></i>
                             </button>
-                            <button class="delete-proj-btn text-[10px] text-[var(--ide-error)] hover:text-red-400 p-1 cursor-pointer" data-id="${p.id}" title="Delete Project">
+                            <button class="delete-proj-btn text-[11px] text-[var(--ide-error)] hover:text-red-400 p-1 cursor-pointer" data-id="${p.id}" title="Delete Project">
                                 <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                             </button>
                         </div>
@@ -350,11 +350,11 @@ export const projectsUIController = {
             const payload = await response.json();
             const github = (payload.accounts || []).find((account) => account.platform === "github") || {};
             if (github.connected) {
-                if (statusEl) statusEl.innerHTML = `<span class="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 font-bold font-mono text-[10px]">✓ Connected${github.username ? ` · ${github.username}` : ""}</span>`;
+                if (statusEl) statusEl.innerHTML = `<span class="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 font-bold font-mono text-[11px]">✓ Connected${github.username ? ` · ${github.username}` : ""}</span>`;
                 if (connectBtn) connectBtn.classList.add("hidden");
                 if (disconnectBtn) disconnectBtn.classList.remove("hidden");
             } else {
-                if (statusEl) statusEl.innerHTML = '<span class="text-[10px] text-[var(--ide-text-muted)]">Not connected</span>';
+                if (statusEl) statusEl.innerHTML = '<span class="text-[11px] text-[var(--ide-text-muted)]">Not connected</span>';
                 if (connectBtn) connectBtn.classList.remove("hidden");
                 if (disconnectBtn) disconnectBtn.classList.add("hidden");
             }

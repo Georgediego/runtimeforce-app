@@ -1,0 +1,247 @@
+/*
+ * RuntimeForce UI layer — components on top of design tokens (tokens.css).
+ * Loaded last: it settles typography, controls and surfaces for every screen.
+ * Only tokens here; no raw colours.
+ */
+
+html { -webkit-text-size-adjust: 100%; }
+body {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--leading-normal);
+  color: var(--color-text);
+  background: var(--color-canvas);
+  font-feature-settings: "kern", "liga", "calt";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+code, pre, kbd, samp, .mono, .font-mono { font-family: var(--font-mono); }
+.font-sans { font-family: var(--font-sans); }
+
+::selection { background: var(--color-accent-subtle); color: var(--color-text); }
+
+/* Focus: always visible for keyboard users, never for mouse clicks. */
+:focus { outline: none; }
+:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus) !important;
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+/* Scrollbars. */
+* { scrollbar-width: thin; scrollbar-color: var(--color-border-strong) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--color-border-strong);
+  border: 3px solid transparent;
+  border-radius: var(--radius-full);
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover { background-color: var(--color-text-muted); }
+
+/* Decoration from the previous look: no glow, no glass, no gradient washes. */
+.glass-header, .rf-agent-workflow-panel, .rf-trace-panel, .rf-tools-panel,
+#right-panel-container > *, .ws-card, .provider-card, .confirm-modal, .toast {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  text-shadow: none !important;
+}
+.glass-header {
+  background: var(--color-surface) !important;
+  border-bottom: 1px solid var(--color-border) !important;
+  box-shadow: none !important;
+}
+
+/* Buttons. Primary = accent; secondary = outlined; ghost = text; danger. */
+.ide-btn-primary, .btn-positive,
+#confirm-commit-btn, #update-now-btn, #ctx-picker-confirm, #model-picker-confirm,
+#git-init-btn, #confirm-context-picker-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  min-height: var(--control-md);
+  padding: 0 var(--space-4);
+  border: 1px solid transparent !important;
+  border-radius: var(--radius-md) !important;
+  background: var(--color-accent) !important;
+  color: var(--color-on-accent) !important;
+  font-size: var(--text-sm); font-weight: var(--weight-semibold);
+  box-shadow: none !important;
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+.ide-btn-primary:hover, .btn-positive:hover,
+#confirm-commit-btn:hover, #update-now-btn:hover, #ctx-picker-confirm:hover, #model-picker-confirm:hover,
+#git-init-btn:hover, #confirm-context-picker-btn:hover { background: var(--color-accent-hover) !important; }
+
+.ide-btn-ghost, .confirm-btn-cancel, #ctx-picker-cancel, #model-picker-cancel, #cancel-commit-btn, #update-later-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  min-height: var(--control-md);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-border-strong) !important;
+  border-radius: var(--radius-md) !important;
+  background: transparent !important;
+  color: var(--color-text) !important;
+  font-size: var(--text-sm); font-weight: var(--weight-medium);
+  box-shadow: none !important;
+}
+.ide-btn-ghost:hover, .confirm-btn-cancel:hover, #ctx-picker-cancel:hover, #model-picker-cancel:hover,
+#cancel-commit-btn:hover, #update-later-btn:hover { background: var(--color-hover) !important; }
+
+.ide-btn-danger, .btn-negative, .confirm-btn-cancel-danger, #clear-keys-btn {
+  border-radius: var(--radius-md) !important;
+  border: 1px solid transparent !important;
+  background: var(--color-danger) !important;
+  color: var(--color-on-accent) !important;
+  font-weight: var(--weight-semibold);
+  box-shadow: none !important;
+}
+html.light .ide-btn-danger, html.light .btn-negative, html.light .confirm-btn-cancel-danger, html.light #clear-keys-btn {
+  color: #ffffff !important;
+}
+button:disabled, button[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+
+/* Text fields. */
+.ide-input, input[type="text"], input[type="email"], input[type="password"], input[type="search"],
+input[type="url"], input[type="number"], select, textarea {
+  font-family: inherit;
+  color: var(--color-text);
+  border-radius: var(--radius-md);
+}
+.ide-input, .settings-modal input:not([type="checkbox"]):not([type="radio"]), #settings-modal select {
+  min-height: var(--control-md);
+  padding: 0 var(--space-3);
+  background: var(--color-canvas) !important;
+  border: 1px solid var(--color-border-strong) !important;
+  box-shadow: none !important;
+  font-size: var(--text-sm);
+  transition: border-color var(--duration-fast) var(--ease-standard);
+}
+textarea.ide-input { padding: var(--space-2) var(--space-3); min-height: auto; }
+.ide-input:hover { border-color: var(--color-text-muted) !important; }
+.ide-input:focus, .ide-input:focus-visible { border-color: var(--color-focus) !important; outline: 1px solid var(--color-focus) !important; outline-offset: 0; }
+::placeholder { color: var(--color-text-muted); opacity: 1; }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent); }
+
+/* Modals and dialogs. */
+.confirm-overlay, [id$="-modal"].fixed { background-color: var(--color-scrim) !important; }
+.confirm-modal {
+  background: var(--color-overlay) !important;
+  border: 1px solid var(--color-border) !important;
+  border-radius: var(--radius-xl) !important;
+  box-shadow: var(--shadow-3) !important;
+  padding: var(--space-6) !important;
+}
+.confirm-title { font-size: var(--text-md); font-weight: var(--weight-semibold); color: var(--color-text); }
+.confirm-message { font-size: var(--text-sm); color: var(--color-text-secondary); line-height: var(--leading-relaxed); }
+.confirm-actions { gap: var(--space-2); margin-top: var(--space-6); }
+
+/* Toasts. */
+.toast {
+  background: var(--color-overlay) !important;
+  border: 1px solid var(--color-border) !important;
+  border-radius: var(--radius-lg) !important;
+  box-shadow: var(--shadow-2) !important;
+  color: var(--color-text) !important;
+  font-size: var(--text-sm);
+}
+.toast.success .toast-icon { color: var(--color-success); }
+.toast.error .toast-icon { color: var(--color-danger); }
+.toast.warning .toast-icon { color: var(--color-warning); }
+.toast.info .toast-icon { color: var(--color-info); }
+
+/* Navigation: settings, tabs, tree, sessions. */
+.settings-nav-btn, .settings-tab {
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--color-text-secondary);
+}
+.settings-nav-btn:hover, .settings-tab:hover { background: var(--color-hover); color: var(--color-text); }
+.settings-nav-btn.active, .settings-tab.active {
+  background: var(--color-selected) !important;
+  color: var(--color-text) !important;
+  box-shadow: none !important;
+}
+.tab-active { color: var(--color-text) !important; }
+.tree-folder-toggle, .tree-file-item, .file-tree-item, .session-item {
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+}
+.tree-folder-toggle:hover, .tree-file-item:hover, .file-tree-item:hover, .session-item:hover { background: var(--color-hover); }
+.file-tree-active, .session-item.active { background: var(--color-selected) !important; color: var(--color-text) !important; }
+
+/* Cards. */
+.ws-card, .provider-card {
+  background: var(--color-surface) !important;
+  border: 1px solid var(--color-border) !important;
+  border-radius: var(--radius-lg) !important;
+  box-shadow: none !important;
+}
+.ws-card:hover, .provider-card:hover { border-color: var(--color-border-strong) !important; }
+.ws-card.active { border-color: var(--color-accent) !important; background: var(--color-selected) !important; }
+
+/* Badges. */
+.trace-badge, .provider-badge, .agent-role-badge {
+  border-radius: var(--radius-xs);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0;
+}
+
+/* Status dots. */
+.conn-dot.connected, .key-status-dot.saved { background: var(--color-success) !important; box-shadow: none !important; }
+.conn-dot.connecting { background: var(--color-warning) !important; }
+.conn-dot.error, .conn-dot.disconnected { background: var(--color-danger) !important; box-shadow: none !important; }
+
+/* Chat content typography. */
+.content-div { font-size: var(--text-base); line-height: var(--leading-relaxed); }
+.content-div h2 { font-size: var(--text-lg); font-weight: var(--weight-semibold); margin: var(--space-6) 0 var(--space-2); }
+.content-div h3 { font-size: var(--text-md); font-weight: var(--weight-semibold); margin: var(--space-5) 0 var(--space-2); }
+.content-div h4 { font-size: var(--text-base); font-weight: var(--weight-semibold); margin: var(--space-4) 0 var(--space-1); }
+.content-div p { margin: 0 0 var(--space-3); }
+.content-div code:not(pre code) {
+  font-size: 0.92em;
+  padding: 1px var(--space-1);
+  border-radius: var(--radius-xs);
+  background: var(--color-raised);
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
+}
+.content-div pre {
+  background: var(--color-canvas) !important;
+  border: 1px solid var(--color-border) !important;
+  border-radius: var(--radius-md) !important;
+  padding: var(--space-3) var(--space-4) !important;
+  font-size: var(--text-sm);
+}
+.content-div blockquote { border-left: 2px solid var(--color-border-strong); color: var(--color-text-secondary); padding-left: var(--space-3); }
+
+/* Tooltip. */
+#rf-custom-tooltip {
+  background: var(--color-text) !important;
+  color: var(--color-canvas) !important;
+  border: 0 !important;
+  border-radius: var(--radius-sm) !important;
+  font-size: var(--text-xs) !important;
+  box-shadow: var(--shadow-2) !important;
+}
+
+/* Small screens: one column, touch-size controls. */
+@media (max-width: 768px) {
+  .ide-btn-primary, .ide-btn-ghost, .ide-btn-danger, .ide-input { min-height: var(--control-touch); }
+}
+
+/* App shell: flat layers — canvas behind, surfaces for chrome and side columns. */
+body, body.h-screen { background-image: none !important; background-color: var(--color-canvas) !important; }
+#file-explorer-col, #right-sidebar-col, .glass-header, #activity-bar, #left-activity-bar {
+  background-color: var(--color-surface) !important;
+  background-image: none !important;
+}
+#file-explorer-col { border-right: 1px solid var(--color-border) !important; }
+#right-sidebar-col { border-left: 1px solid var(--color-border) !important; }
+#center-panel-col, #right-panel-chat { background-image: none !important; background-color: var(--color-canvas) !important; }
+.rf-agent-graph, .rf-agent-workflow-panel, .rf-trace-panel, .rf-tools-panel {
+  background: var(--color-raised) !important;
+  border: 1px solid var(--color-border) !important;
+  border-radius: var(--radius-lg) !important;
+  box-shadow: none !important;
+}

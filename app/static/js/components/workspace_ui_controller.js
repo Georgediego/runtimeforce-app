@@ -136,7 +136,7 @@ export const workspaceUIController = {
                         <div class="min-w-0 flex-1">
                             <div class="flex items-center gap-2">
                                 <span class="text-xs font-bold text-[var(--ide-text-primary)] truncate">${esc(w.name)}</span>
-                                <span class="text-[11px] font-mono font-bold px-1.5 py-0.2 rounded bg-[var(--ide-accent)]/10 text-[var(--ide-accent)] uppercase">${esc((w.type || 'local').toUpperCase())}</span>
+                                <span class="text-xs font-mono font-bold px-1.5 py-0.2 rounded bg-[var(--ide-accent)]/10 text-[var(--ide-accent)]">${esc((w.type || 'local').toUpperCase())}</span>
                             </div>
                             <div class="text-[11px] text-[var(--ide-text-muted)] font-mono truncate">${esc(w.type === "ssh" ? `${w.username || ""}@${w.host || ""}:${w.path || "~"}` : (w.path || "~"))}</div>
                         </div>

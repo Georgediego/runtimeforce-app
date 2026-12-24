@@ -1,6 +1,8 @@
 ## [Unreleased]
 
 ### Added
+- Design system: shared tokens (`design/tokens.css`) for colour, type, spacing (4px baseline), radii, elevation and motion in light and dark themes; IBM Plex Sans/Mono; flat graphite surfaces with one green accent instead of neon, glass and glows; consistent buttons, fields, dialogs, toasts, tabs, cards and focus rings; sentence-case labels; nothing smaller than 11px.
+- The interface works offline: Tailwind is compiled at build time and Lucide, Marked, Prism, xterm.js, Monaco and the fonts are served from `app/static` instead of CDNs (`scripts/build_assets.sh` rebuilds them).
 - Lossless context compaction, step 1: when a tool output has to be shortened to fit a model's context, the prompt keeps its head and tail, up to three diagnostic lines from the cut part (errors, exit codes, warnings) and a `ref` to the complete output, which stays in the local encrypted memory. New agent tool `recall_output(ref, grep | start_line/end_line)` reads the needed part back (per-call and per-task token caps, scoped to the chat), so the agent no longer repeats a command to see output it already had. Works the same for every provider; the bookkeeping key never reaches a provider request.
 
 ## [2.3.0] - 2026-12-15

@@ -27,7 +27,7 @@ export const traceUIController = {
         const role = document.getElementById("rf-graph-role");
         const model = document.getElementById("rf-graph-model");
         const tools = document.getElementById("rf-graph-tools");
-        if (state) { state.textContent = "IDLE"; state.classList.remove("is-running"); }
+        if (state) { state.textContent = "Idle"; state.classList.remove("is-running"); }
         if (role) role.textContent = "Waiting for task";
         if (model) model.textContent = "—";
         if (tools) tools.replaceChildren();
@@ -65,13 +65,13 @@ export const traceUIController = {
             this._tools.set(id, { ...existing, status: "done" }); this._renderTools();
         } else if (status === "done") {
             this._setStage("deliver");
-            if (state) { state.textContent = "COMPLETE"; state.classList.remove("is-running"); }
+            if (state) { state.textContent = "Complete"; state.classList.remove("is-running"); }
         } else if (["error", "failed", "aborted"].includes(status)) {
             if (state) { state.textContent = status === "aborted" ? "STOPPED" : "ATTENTION"; state.classList.remove("is-running"); }
         }
         if (roleEl && (role || label)) roleEl.textContent = role || label;
         if (modelEl && modelName) modelEl.textContent = modelName.split("/").pop();
-        if (state && !["done", "error", "failed", "aborted"].includes(status)) { state.textContent = "LIVE"; state.classList.add("is-running"); }
+        if (state && !["done", "error", "failed", "aborted"].includes(status)) { state.textContent = "Running"; state.classList.add("is-running"); }
     },
 
     _setStage(stage) {
@@ -94,7 +94,7 @@ export const traceUIController = {
         if (!entries.length) return;
         entries.forEach((item) => {
             const chip = document.createElement("span");
-            chip.className = "rf-graph-tool " + (item.status === "running" ? "is-running" : "is-done");
+            chip.className = "rf-graph-tool" + (item.status === "running" ? "is-running" : "is-done");
             chip.textContent = (item.status === "running" ? "● " : "✓ ") + item.name;
             chip.title = item.name; root.appendChild(chip);
         });
