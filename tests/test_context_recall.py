@@ -137,3 +137,91 @@ def test_compaction_without_ref_keeps_old_behaviour():
     assert "recall_output" not in compacted
     assert compacted.startswith(text[:180]) and compacted.endswith(text[-180:])
     assert AgentLoopCoordinator._compact_tool_text("short", 180, "note") == "short"
+
+
+def test_last_tier_keeps_only_the_ref_when_outputs_still_do_not_fit(stack):
+    coordinator, memory, _ref, _ = stack
+    coordinator._llm_router = _Router(SimpleNamespace(context_window=0, max_output_tokens=4096, max_input_tokens=2000))
+    messages = [{"role": "system", "content": "rules"}, {"role": "user", "content": "build everything"}]
+    refs = []
+    for index in range(8):
+        call_id = f"call-{index}"
+        result = {"success": False, "exit_code": 1, "stdout": _big_output()}
+        ref = coordinator._persist_tool_result_memory(
+            session_id=SESSION, user_id=USER, project_id=PROJECT, tool_id=call_id,
+            tool_name="execute_command", arguments="{}", result=result)
+        refs.append(ref)
+        messages.append({"role": "assistant", "content": "", "tool_calls": [
+            {"id": call_id, "type": "function", "function": {"name": "execute_command", "arguments": "{}"}}]})
+        messages.append({"role": "tool", "tool_call_id": call_id, OUTPUT_REF_KEY: ref,
+                         "content": coordinator._untrusted_tool_content("execute_command", result)})
+    prepared, estimate, limit, removed = coordinator._prepare_messages_for_model(messages, "m", "groq", [])
+    tool_messages = [m for m in prepared if m.get("role") == "tool"]
+    assert estimate <= limit
+    assert len(tool_messages) == 8  # no output dropped: each one still has its way back
+    assert all(f'ref="{ref}"' in m["content"] for ref, m in zip(refs, tool_messages))
+    assert any(m["content"].startswith("[Tool output shortened") for m in tool_messages)
+    result = _tools(memory).recall(refs[0], PROJECT, USER, SESSION, grep="cannot import")
+    assert result["matches"] == 1
+
+
+def test_deleting_the_chat_removes_stored_outputs(stack):
+    coordinator, memory, ref, _ = stack
+    memory.graph_repo.delete_session_memory(SESSION, USER, PROJECT)
+    assert _tools(memory).recall(ref, PROJECT, USER, SESSION, grep="ERROR")["success"] is False
+
+
+def test_recall_calls_do_not_use_the_tool_call_limit(stack, monkeypatch):
+    """16 real tool calls plus recalls must finish: recall has its own budget, not the 16-call cap."""
+    import httpx
+    from app.services.agent import agent_loop_coordinator as coordinator_module
+    from app.services.llm.llm_orchestrator_service import LLMOrchestratorService
+    from app.services.llm.llm_rotation_service import LLMRotationService
+    from app.services.llm.llm_router_service import LLMRouterService
+    from tests import reliability_harness as h
+
+    _coordinator, memory, ref, _ = stack
+    real_steps = [("read_workspace_file", {"path": f"src/file_{i}.py"}) for i in range(16)]
+    recall_steps = [("recall_output", {"ref": ref, "grep": "cannot import"}),
+                    ("recall_output", {"ref": ref, "start_line": 1233, "end_line": 1235})]
+    steps = real_steps + recall_steps
+
+    class Providers(h.FakeProviders):
+        async def handle(self, request: httpx.Request) -> httpx.Response:
+            body = json.loads(request.content or b"{}")
+            done = sum(1 for m in body.get("messages", []) if m.get("role") == "tool")
+            if done < len(steps):
+                name, args = steps[done]
+                step = ("tool", name, args, True)
+            else:
+                step = ("final", f"{h.FINAL_MARKER}:recall-limit", None, True)
+            return await self._respond(request, "groq", "ok", step)
+
+    providers = Providers(h.Task("limit", "Read the source files in the workspace and find the import error.", []),
+                          h.Scenario("baseline"))
+    executed = []
+    h._install_fakes(monkeypatch, providers, executed)
+    model = h._model("groq/llama-3.3-70b-versatile", "groq")
+    rotation = LLMRotationService()
+    registry, keys = h.Registry([model]), h.ProviderKeys([model])
+    coordinator = AgentLoopCoordinator(
+        LLMOrchestratorService(keys, registry, rotation), conversation_repo=h.ConversationRepo(),
+        provider_keys_repo=keys, llm_router=LLMRouterService(registry, rotation),
+        rotation_service=rotation, graph_memory=memory,
+    )
+
+    async def run():
+        return [event async for event in coordinator.run_agent_loop(
+            session_id=SESSION, project_id=PROJECT, user_id=USER,
+            messages=[{"role": "user", "content": providers.task.prompt}],
+            driver=h.Driver(), strategy="auto", features=h.ALL_FEATURES,
+        )]
+
+    events = asyncio.run(asyncio.wait_for(run(), timeout=h.TASK_TIMEOUT_SECONDS))
+    errors = [e.get("error_code") or e.get("error") for e in events if e.get("status") == "error"]
+    assert "TOOL_BUDGET_EXCEEDED" not in errors, errors
+    assert len(executed) == 16  # recalls are served from local memory, never dispatched
+    recalls = [e for e in events if e.get("status") == "tool_end" and e.get("tool_name") == "recall_output"]
+    assert len(recalls) == 2 and "cannot import name 'parse_config'" in recalls[0]["result"]
+    answer = "".join(str(e.get("content") or "") for e in events if e.get("status") == "streaming")
+    assert f"{h.FINAL_MARKER}:recall-limit" in answer

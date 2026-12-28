@@ -347,6 +347,14 @@ class AgentLoopCoordinator:
         return "".join(parts)
 
     @staticmethod
+    def _tool_ref_only_text(output_ref: str) -> str:
+        """Smallest form of a stored tool output in the prompt: only the way back to it."""
+        return (
+            f'[Tool output shortened to fit the model context. Full output is stored locally: '
+            f'call recall_output with ref="{output_ref}" and a grep pattern or a line range.]'
+        )
+
+    @staticmethod
     def _untrusted_tool_content(tool_name: str, result: Any) -> str:
         """Wrap tool output as delimited data; JSON escaping keeps page text inside the envelope."""
         return json.dumps(
@@ -1058,6 +1066,20 @@ class AgentLoopCoordinator:
                 if not isinstance(content, str) or len(content) <= 500:
                     continue
                 compact_tool(message, 180, "Earlier tool result compacted.")
+                removed += 1
+                estimate = self._estimate_request_tokens(prepared, tools)
+        # Last lossless tier: a stored output keeps only its ref line, never its text.
+        if estimate > input_budget:
+            for message in prepared:
+                if estimate <= input_budget:
+                    break
+                ref = output_refs.get(id(message))
+                if message.get("role") != "tool" or not ref:
+                    continue
+                reference = self._tool_ref_only_text(ref)
+                if len(reference) >= len(str(message.get("content") or "")):
+                    continue
+                message["content"] = reference
                 removed += 1
                 estimate = self._estimate_request_tokens(prepared, tools)
 
@@ -2688,7 +2710,9 @@ class AgentLoopCoordinator:
                 tool_name = str(call.get("name") or "").strip()
                 if not tool_name:
                     continue
-                total_tool_executions += 1
+                if tool_name != "recall_output":
+                    # Reading stored output back is not a new action; recall has its own task budget.
+                    total_tool_executions += 1
                 tool_execution_counts[tool_name] = tool_execution_counts.get(tool_name, 0) + 1
                 args_raw = call.get("arguments", {})
                 if isinstance(args_raw, str):
